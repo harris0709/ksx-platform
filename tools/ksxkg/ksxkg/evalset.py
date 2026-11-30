@@ -338,7 +338,7 @@ def build(cfg: Config, write: bool = False) -> bool:
         if not q.get("sql"):
             continue
         try:
-            if q.get("scope"):                            # 격리·도구 계약: 조회 계정 + 사용자 세션 범위(RLS)
+            if q.get("scope") and q.get("gold_as") != "batch":   # 격리·도구 계약: 조회 계정 + 사용자 세션 범위(RLS)
                 sess = {"app.enterprise_id": cfg.ent, "app.site_id": q["scope"].get("site", "HQ"),
                         "app.plant_ids": ",".join(q["scope"]["plants"])}
                 rows = run(cfg.reader, bind(q["sql"], p), sess)

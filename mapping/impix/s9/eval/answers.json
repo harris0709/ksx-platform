@@ -7339,6 +7339,22 @@
 }
 ],
 "TC-LED-08": [],
+"TC-LED-09": [
+{
+"lotID": "E261009A2",
+"operationID": "A200",
+"rule_id": "R08b",
+"src_value": "2026-10-09T14:52:00"
+}
+],
+"TC-LED-10": [],
+"TC-LED-11": [
+{
+"lotID": "E261008B1",
+"rule_id": "R04",
+"src_value": "MO260999001"
+}
+],
 "TC-ONT-03": [
 {
 "lotID": "H261005A1"
