@@ -1,0 +1,235 @@
+"""ksx-ledger — 원장(PostgreSQL) 조회 도구 (구현안내서 표 30, S9 D-4·D-9).
+
+  sql_query               생성 SQL — 검증(구문·어휘·안전·권한) 후 조회 계정 + RLS로 실행
+  get_struct              헤더+라인 구조체(수주·구매발주·BOM·라우팅·납품 …)를 키로
+  get_bom_tree            BOM 다단 전개(기준 시각에 유효한 BOM 라인)
+  get_cleansing_history   S3 정제 기록(격리·보정·참조 비움) + 정제 규칙의 판단·결정 사유
+
+조회 계정(ksx_reader)은 읽기 전용(default_transaction_read_only)·stg/xfm 권한 없음·RLS 적용(S9 D-5).
+도구는 범위 조건을 SQL에 쓰지 않는다 — 세션 변수만 걸고 RLS가 거른다.
+"""
+from __future__ import annotations
+
+import difflib
+import json
+import re
+
+from ksxkg.base import DbError
+
+from .core import Context, ToolError, db_error, ledger_rows, result, yaml_load
+
+WRITE = re.compile(r"\b(insert|update|delete|merge|truncate|alter|drop|create|grant|revoke|copy|vacuum|analyze|"
+                   r"reindex|cluster|lock|comment|call|do|set|reset|refresh|listen|notify|prepare|execute|discard)\b", re.I)
+DML = re.compile(r"\b(insert\s+into|update\s+[\w\"]|delete\s+from|merge\s+into|truncate\b|alter\s+\w|drop\s+\w|create\s+\w|"
+                 r"grant\s+\w|revoke\s+\w|copy\s+[\w\"(]|for\s+(no\s+key\s+)?update\b|for\s+share\b)", re.I)
+DANGER = re.compile(r"\b(set_config|pg_\w+|dblink\w*|lo_\w+|query_to_xml\w*|current_setting\s*\(\s*'(?!app\.)|txid_\w+|"
+                    r"nextval|setval|pg_sleep)\s*\(", re.I)
+SCHEMA_REF = re.compile(r'(?<![\w."])("?)([A-Za-z_][\w]*)\1\s*\.\s*"?[A-Za-z_]', re.S)
+ALLOWED_SCHEMAS = {"ksx", "ext"}
+DEFAULT_LIMIT, MAX_LIMIT = 200, 1000
+
+
+def _strip(sql: str) -> str:
+    """문자열·주석·따옴표 식별자를 지운 뼈대(키워드 검사용)."""
+    s = re.sub(r"--[^\n]*", " ", sql)
+    s = re.sub(r"/\*.*?\*/", " ", s, flags=re.S)
+    s = re.sub(r"\$(\w*)\$.*?\$\1\$", "''", s, flags=re.S)
+    s = re.sub(r"'(?:''|[^'])*'", "''", s)
+    return s
+
+
+def catalog(ctx: Context) -> dict:
+    """원장 카탈로그 {schema.table: [cols]} — 조회 계정이 볼 수 있는 ksx·ext만(어휘 검사·유사 이름 제안)."""
+    if "ledger_catalog" not in ctx.cache:
+        rows = ledger_rows(ctx, "select table_schema || '.' || table_name as t, string_agg(column_name, ',' order by ordinal_position) as c "
+                                "from information_schema.columns where table_schema in ('ksx', 'ext') group by 1")
+        ctx.cache["ledger_catalog"] = {r["t"]: r["c"].split(",") for r in rows}
+    return ctx.cache["ledger_catalog"]
+
+
+def check_sql(ctx: Context, sql: str) -> str:
+    """검증 4종(12.4) — 구문(PostgreSQL 파서, EXPLAIN)·어휘(카탈로그, 유사 이름 제안)·안전(SELECT 하나)·권한(ksx·ext만).
+    통과하면 정리된 SQL. 권한(행 범위)은 실행 때 RLS가 강제한다."""
+    s = sql.strip().rstrip(";").strip()
+    bare = _strip(s)
+    if ";" in bare:
+        raise ToolError("invalid_args", "SQL은 한 문장만")
+    if not re.match(r"^\s*(\(?\s*select|with)\b", bare, re.I):
+        if WRITE.match(bare.strip()):
+            raise ToolError("write_denied", "읽기 전용 — SELECT(WITH … SELECT)만 허용")
+        raise ToolError("invalid_args", "SELECT(WITH … SELECT)만 허용")
+    if DML.search(bare):
+        raise ToolError("write_denied", "읽기 전용 — 쓰기 구문 포함")
+    if DANGER.search(bare):
+        raise ToolError("scope_denied", "허용되지 않은 함수(세션·파일·외부 접속) — 범위 세션 변수는 도구가 정한다")
+    schemas = {m.group(2).lower() for m in SCHEMA_REF.finditer(bare)}
+    tables = {m.group(1).lower() for m in re.finditer(r'\b(?:from|join)\s+"?([A-Za-z_]\w*)"?\s*\.', bare, re.I)}
+    bad = sorted((tables | {x for x in schemas if x in {"stg", "xfm", "audit", "pg_catalog", "information_schema", "public",
+                                                         "ag_catalog", "pgsync", "ksx_graph"}}) - ALLOWED_SCHEMAS)
+    if bad:
+        raise ToolError("scope_denied", f"허용되지 않은 스키마 {bad} — 원장(ksx·ext)만 조회한다")
+    try:
+        ledger_rows(ctx, f"select 1 from (select 1) __x where false", extra=f"explain {s};\n")
+    except DbError as e:
+        err = db_error(e)
+        if err.code == "invalid_args":
+            err.detail["suggest"] = suggest(ctx, str(e))
+        raise err
+    return s
+
+
+def suggest(ctx: Context, msg: str) -> list[str]:
+    """없는 테이블·컬럼 오류에 비슷한 이름(재생성용)."""
+    m = re.search(r'(?:relation|column) "([^"]+)" does not exist', msg)
+    if not m:
+        return []
+    name = m.group(1).split(".")[-1]
+    cat = catalog(ctx)
+    pool = list(cat) + sorted({c for cs in cat.values() for c in cs})
+    return difflib.get_close_matches(name, pool, n=5, cutoff=0.5)
+
+
+def sql_query(ctx: Context, sql: str, limit: int = DEFAULT_LIMIT) -> dict:
+    limit = max(1, min(int(limit), MAX_LIMIT))
+    s = check_sql(ctx, sql)
+    try:
+        rows = ledger_rows(ctx, f"select * from ({s}) __q limit {limit + 1}")
+    except DbError as e:
+        raise db_error(e)
+    return result(rows[:limit], {"store": "원장(PostgreSQL)", "account": ctx.cfg.reader.user, "sql": s,
+                                 "checks": ["구문", "어휘", "안전(SELECT·LIMIT·30초)", "권한(RLS)"]},
+                  ctx.scope.describe(), len(rows) > limit)
+
+
+# ------------------------------------------------------------------ 헤더+라인 구조체
+def structs(ctx: Context) -> dict:
+    """S4 ksx-ledger 스키마의 get_struct 명사 → (헤더 테이블, 라인 테이블, 연결 키). 키는 원장 FK에서 찾는다."""
+    if "structs" in ctx.cache:
+        return ctx.cache["structs"]
+    schema = json.load(open(ctx.path("ontologies/catalog/tools/ksx-ledger.json"), encoding="utf-8"))
+    nouns = next(t for t in schema["tools"] if t["name"] == "get_struct")["inputSchema"]["properties"]["noun"]["enum"]
+    cat = catalog(ctx)
+    out = {}
+    for n in nouns:
+        h, l = f"ksx.{n}Header", f"ksx.{n}Line"
+        if h in cat and l in cat:
+            key = [c for c in cat[h] if c in cat[l] and c.endswith(("ID", "Number")) and c not in ("EnterpriseID", "SiteID", "PlantID")
+                   and not c.endswith(("CreatorID", "ModifierID"))]
+            out[n] = (h, l, key)
+    ctx.cache["structs"] = out
+    return out
+
+
+def _q(t: str) -> str:
+    s, n = t.split(".")
+    return f'{s}."{n}"'
+
+
+def get_struct(ctx: Context, noun: str, key: dict) -> dict:
+    st = structs(ctx)
+    if noun not in st:
+        raise ToolError("not_found", f"{noun}: 원장에 헤더·라인 테이블이 없음", available=sorted(st))
+    h, l, link = st[noun]
+    cat = catalog(ctx)
+    if not key or any(k not in cat[h] for k in key):
+        raise ToolError("invalid_args", f"key는 {h} 컬럼으로", columns=[c for c in cat[h] if c.endswith(("ID", "Number"))])
+    cond = " and ".join(f'h."{k}" = \'{str(v).replace(chr(39), chr(39) * 2)}\'' for k, v in key.items())
+    on = " and ".join(f'l."{k}" = h."{k}"' for k in link)
+    hcols = [c for c in cat[h] if not c.endswith("SequenceNo")]
+    lcols = [c for c in cat[l] if c not in hcols and not c.endswith("SequenceNo")]
+    sel = ", ".join([f'h."{c}"' for c in hcols] + [f'l."{c}"' for c in lcols])
+    order = ", ".join(f'l."{c}"' for c in cat[l] if c.endswith("Sequence")) or "1"
+    sql = f"select {sel} from {_q(h)} h left join {_q(l)} l on {on} where {cond} order by {order}"
+    try:
+        rows = ledger_rows(ctx, sql)
+    except DbError as e:
+        raise db_error(e)
+    return result(rows, {"store": "원장(PostgreSQL)", "header": h, "line": l, "join": link, "key": key,
+                         "uk": [f"{h.split('.')[1]}:{'|'.join(str(v) for v in key.values())}"]},
+                  ctx.scope.describe(), False)
+
+
+def get_bom_tree(ctx: Context, itemID: str, depth: int = 10) -> dict:
+    depth = max(1, min(int(depth), 20))
+    item = itemID.replace("'", "''")
+    now = ctx.sql_now()
+    sql = f"""
+with recursive x(parent, child, qty, lvl, path) as (
+  select l."BOMID", l."ChildItemID", l."ActualRequirementQuantity"::numeric, 1, array[l."BOMID"::text, l."ChildItemID"::text]
+  from ksx."BOMLine" l
+  where l."BOMID" = '{item}' and l."ValidStartDateTime" <= {now} and coalesce(l."ValidEndDateTime", {now}) >= {now}
+  union all
+  select l."BOMID", l."ChildItemID", l."ActualRequirementQuantity"::numeric, x.lvl + 1, x.path || l."ChildItemID"::text
+  from x join ksx."BOMLine" l on l."BOMID" = x.child
+  where x.lvl < {depth} and not l."ChildItemID" = any(x.path)
+    and l."ValidStartDateTime" <= {now} and coalesce(l."ValidEndDateTime", {now}) >= {now})
+select parent, child, qty, lvl from x order by lvl, parent, child"""
+    try:
+        rows = ledger_rows(ctx, sql)
+    except DbError as e:
+        raise db_error(e)
+    return result(rows, {"store": "원장(PostgreSQL)", "table": "ksx.BOMLine", "as_of": ctx.as_of or "now",
+                         "uk": [f"BOMLine:{r['parent']}|{r['child']}" for r in rows[:50]]},
+                  ctx.scope.describe(), False)
+
+
+# ------------------------------------------------------------------ S3 정제 기록(D-9)
+def _camel(k: str) -> str:
+    m = re.match(r"^([A-Z]+)(?=[A-Z][a-z]|$)", k)
+    if m and len(m.group(1)) > 1:
+        return m.group(1).lower() + k[len(m.group(1)):]
+    return k[:1].lower() + k[1:]
+
+
+def rule_notes(ctx: Context) -> dict:
+    """S3 정제 규칙(s3_plan.yaml rules) → {규칙 ID: {이슈, 처리, 명사, 판단, 결정 사유}}. 같은 이슈의 첫 규칙 note가 결정 사유."""
+    if "rule_notes" not in ctx.cache:
+        plan = yaml_load(ctx.path(ctx.mcp.get("s3_plan", f"mapping/{ctx.cfg.ent.lower()}/s3_plan.yaml")))
+        rules = plan.get("rules") or []
+        first = {}
+        for r in rules:
+            first.setdefault(r.get("issue"), r.get("note", ""))
+        ctx.cache["rule_notes"] = {r["id"]: {"issue": r.get("issue"), "action": r.get("action"), "model": r.get("model"),
+                                             "note": r.get("note", ""), "decision": first.get(r.get("issue"), "")}
+                                   for r in rules}
+    return ctx.cache["rule_notes"]
+
+
+def get_cleansing_history(ctx: Context, noun: str | None = None, rule: str | None = None, lotID: str | None = None,
+                          limit: int = DEFAULT_LIMIT) -> dict:
+    if not (noun or rule or lotID):
+        raise ToolError("invalid_args", "noun·rule·lotID 중 하나 이상")
+    notes = rule_notes(ctx)
+    if rule and rule not in notes:
+        raise ToolError("not_found", f"정제 규칙 {rule} 없음", available=sorted(notes))
+    cond = []
+    if noun:
+        cond.append(f"split_part(model, '_', 1) = '{noun.replace(chr(39), '')}'")
+    if rule:
+        cond.append(f"rule_id = '{rule}'")
+    if lotID:
+        cond.append(f"row_data->>'LotID' = '{lotID.replace(chr(39), chr(39) * 2)}'")
+    limit = max(1, min(int(limit), MAX_LIMIT))
+    sql = ("select rule_id, issue_id, action, model, row_data, to_char(logged_at, 'YYYY-MM-DD HH24:MI:SS') as logged_at, run_id "
+           f"from audit.cleansing_history where {' and '.join(cond)} order by rule_id, q_id limit {limit + 1}")
+    try:
+        raw = ledger_rows(ctx, sql)
+    except DbError as e:
+        raise db_error(e)
+    rows = []
+    for r in raw[:limit]:
+        n = notes.get(r["rule_id"], {})
+        row = {"rule_id": r["rule_id"], "issue_id": r["issue_id"], "action": r["action"], "noun": r["model"].split("_")[0],
+               "model": r["model"], "processed_at": r["logged_at"], "note": n.get("note", ""), "decision": n.get("decision", "")}
+        for k, v in (r["row_data"] or {}).items():
+            if k not in ("EnterpriseID", "SiteID") and v is not None:
+                row.setdefault(_camel(k), v)
+        rows.append(row)
+    return result(rows, {"store": "원장 audit.cleansing_history(S3 정제 기록, 마지막 게시)", "run_id": raw[0]["run_id"] if raw else None,
+                         "rules": f"mapping/{ctx.cfg.ent.lower()}/s3_plan.yaml", "review": f"mapping/{ctx.cfg.ent.lower()}/S3_정제규칙_검토서_{ctx.cfg.ent}.xlsx",
+                         "meaning": "원장에는 보정된 값이 있다 — 여기의 값은 원천 행(보정 전)"},
+                  ctx.scope.describe(), len(raw) > limit)
+
+
+TOOLS = {"sql_query": sql_query, "get_struct": get_struct, "get_bom_tree": get_bom_tree,
+         "get_cleansing_history": get_cleansing_history}

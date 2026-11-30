@@ -1,0 +1,154 @@
+"""ksxmcp(S9 ③ MCP 도구) 회귀 시험 — 저장소 없이 도는 부분: 범위(클레임 → 허용 그래프·세션), 생성 질의 사전 검사,
+KPI 차원 규칙, 정제 기록 열 이름, 물질화 교체 기준. pytest 또는 python으로 실행.
+저장소가 필요한 시험(도구 계약 35건·KPI 원장 대조·stdio 기동)은 CI s3-load 단계에서 돈다."""
+import json
+import os
+import sys
+from types import SimpleNamespace
+
+ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
+sys.path.insert(0, os.path.join(ROOT, "tools", "ksxkg"))
+sys.path.insert(0, os.path.join(ROOT, "services", "ksxmcp"))
+
+from ksxmcp import core, kpi, ledger, ontology  # noqa: E402
+from ksxmcp.core import Scope, ToolError  # noqa: E402
+
+BASE = {"IMPIX": "https://data.impix.co.kr/graph/"}
+G = BASE["IMPIX"]
+
+
+def _ctx(plants):
+    scope = Scope.from_claims({"enterpriseId": "IMPIX", "siteId": "HQ", "plants": plants}, BASE)
+    cfg = SimpleNamespace(repo=ROOT, ent="IMPIX", data_ns="https://data.impix.co.kr/")
+    return core.Context(cfg, {"as_of": "2026-10-20 17:00"}, scope)
+
+
+def _code(fn, *a, **k):
+    try:
+        fn(*a, **k)
+    except ToolError as e:
+        return e.code
+    return None
+
+
+def test_scope_same_as_opa_policy():
+    """OPA ksx.authz와 같은 규칙: 어휘 그래프 + 기업 공통·사업장 공통·허용 공장 데이터·품질 그래프, 추론은 접두 한 단계."""
+    s = _ctx(["P1"]).scope
+    assert s.keys == ("IMPIX", "IMPIX/HQ/HQ", "IMPIX/HQ/P1")
+    for g in ("tbox/ksx9101", "tbox/inference", "shapes", "codelist", "tbox/ext/IMPIX", "IMPIX", "IMPIX/HQ/HQ", "IMPIX/HQ/P1",
+              "quality/IMPIX/HQ/P1", "inferred/IMPIX/HQ/P1/R-001", "inferred/IMPIX/R-002"):
+        assert s.allow_graph(G + g), g
+    for g in ("IMPIX/HQ/P2", "quality/IMPIX/HQ/P2", "inferred/IMPIX/HQ/P2/R-001", "inferred/IMPIX/HQ/P1/R-001/x",
+              "inferred/IMPIX/HQ/", "bod/X", "OTHER/HQ/P1"):
+        assert not s.allow_graph(G + g), g
+    assert s.session == {"app.enterprise_id": "IMPIX", "app.site_id": "HQ", "app.plant_ids": "P1"}
+    assert _ctx(["P2", "P1"]).scope.session["app.plant_ids"] == "P1,P2"
+    a = Scope.from_claims({"enterpriseId": "IMPIX", "siteId": "HQ", "plantId": "P2", "roles": ["auditor"]}, BASE, auditor_role="auditor")
+    assert a.plants == ("P2",) and a.allow_graph(G + "bod/BOD-1")
+    for bad in ({"siteId": "HQ", "plants": ["P1"]}, {"enterpriseId": "IMPIX", "siteId": "HQ"}, {"enterpriseId": "ACME", "siteId": "HQ", "plants": ["P1"]}):
+        assert _code(Scope.from_claims, bad, BASE) == "scope_denied", bad
+
+
+def test_sql_guards_before_execution():
+    """원장에 닿기 전에 거른다: 쓰기·여러 문장·세션 함수(RLS 우회)·원천 스키마."""
+    ctx = _ctx(["P1"])
+    assert _code(ledger.check_sql, ctx, 'update ksx."Lot" set "Note" = $$x$$ where false') == "write_denied"
+    assert _code(ledger.check_sql, ctx, 'with x as (delete from ksx."Lot" returning 1) select * from x') == "write_denied"
+    assert _code(ledger.check_sql, ctx, 'select 1; select 2') == "invalid_args"
+    assert _code(ledger.check_sql, ctx, "select set_config('app.plant_ids', 'P1,P2', false)") == "scope_denied"
+    assert _code(ledger.check_sql, ctx, "select pg_read_file('/etc/passwd')") == "scope_denied"
+    assert _code(ledger.check_sql, ctx, 'select * from stg."mes__tb_lot"') == "scope_denied"
+    assert _code(ledger.check_sql, ctx, 'select * from ksx."Lot" l join xfm."Lot" x using ("LotID")') == "scope_denied"
+    assert _code(ledger.check_sql, ctx, 'select * from audit.quarantine') == "scope_denied"
+    assert _code(ledger.check_sql, ctx, 'select * from ksx."Lot" for update') == "write_denied"
+    assert ledger._strip("select 'update x' as a -- delete from y") .count("update") == 0
+
+
+def test_sparql_guards():
+    """갱신·SERVICE 거부, 허용 밖 그래프 지정 거부, 온톨로지에 없는 어휘는 유사 이름과 함께 거부, LIMIT 상한."""
+    ctx = _ctx(["P1"])
+    assert _code(ontology.check_sparql, ctx, "INSERT DATA { <urn:x> <urn:y> <urn:z> }", 200) == "write_denied"
+    assert _code(ontology.check_sparql, ctx, "DELETE WHERE { ?s ?p ?o }", 200) == "write_denied"
+    assert _code(ontology.check_sparql, ctx, "SELECT * WHERE { SERVICE <http://x/sparql> { ?s ?p ?o } }", 200) == "scope_denied"
+    q = f"SELECT (COUNT(*) AS ?n) WHERE {{ GRAPH <{G}IMPIX/HQ/P2> {{ ?s a <https://ontology.impix.co.kr/ksx9101/1.0/Lot> }} }}"
+    assert _code(ontology.check_sparql, ctx, q, 200) == "scope_denied"
+    try:
+        ontology.check_sparql(ctx, "PREFIX ksx: <https://ontology.impix.co.kr/ksx9101/1.0/> SELECT ?l WHERE { ?l a ksx:Lott }", 200)
+        raise AssertionError("어휘 검사 없음")
+    except ToolError as e:
+        assert e.code == "invalid_args" and "Lot" in json.dumps(e.detail["suggest"])
+    q, sel = ontology.check_sparql(ctx, f"SELECT ?l FROM NAMED <{G}IMPIX/HQ/P1> WHERE {{ ?l a <https://ontology.impix.co.kr/ksx9101/1.0/Lot> }}", 200)
+    assert sel and q.rstrip().endswith("LIMIT 201") and "FROM NAMED" not in q          # 데이터셋은 도구가 정한다
+    q, _ = ontology.check_sparql(ctx, "SELECT ?s WHERE { ?s ?p ?o } LIMIT 5000", 1000)
+    assert q.rstrip().endswith("LIMIT 1001")
+    q, sel = ontology.check_sparql(ctx, "ASK { ?s ?p ?o }", 200)
+    assert not sel and "LIMIT" not in q
+
+
+def test_kpi_rules():
+    """카탈로그에 없는 KPI는 unknown_kpi, 산식의 첫 차원이 아닌 분석은 invalid_args(지원 차원을 알려 준다)."""
+    ctx = _ctx(["P1", "P2"])
+    ctx.mcp["kpi"] = "mapping/impix/s9/kpi_ledger.yaml"
+    assert _code(kpi.kpi_def, ctx, "XX99") == "unknown_kpi"
+    assert kpi.kpi_def(ctx, "QM05")["name"].startswith("공정 불량률")
+    try:
+        kpi.kpi_breakdown(ctx, "QM05", "equipment", "2026-10")
+        raise AssertionError("차원 검사 없음")
+    except ToolError as e:
+        assert e.code == "invalid_args" and e.detail["supported"] == ["operation"]
+    sp = kpi.spec(ctx)
+    used = set()
+    for k in sp["_catalog"]["kpis"]:
+        for name in sp["_catalog"]["datasets"]:
+            if name in k["result"]:
+                used.add(name)
+    for v in sp["_catalog"]["views"]:
+        for name in sp["_catalog"]["datasets"]:
+            if name in v:
+                used.add(name)
+    assert used <= set(sp["datasets"]), f"원장 데이터셋 없음: {sorted(used - set(sp['datasets']))}"
+    assert set(sp["expected_diff"]) <= {k["id"] for k in sp["_catalog"]["kpis"]}
+    cols, rows = kpi._code_rows(ctx, sp, {"grp_cd": "DEFECT_CD", "system": "MES"})
+    m = {(g, c): n for g, c, n in rows}
+    assert m[("DEFECT_CD", "D-LEAK")] == m[("DEFECT_STD", "FUNC-LEK")] == "누설" and ("DEFECT_STD", "미상") in m
+
+
+def test_cleansing_columns_and_view():
+    assert ledger._camel("LotID") == "lotID" and ledger._camel("OperationEndTime") == "operationEndTime"
+    assert ledger._camel("EventDateTime") == "eventDateTime" and ledger._camel("BOMID") == "bomid"
+    sys.path.insert(0, os.path.join(ROOT, "tools", "ksxload"))
+    from ksxload.rls import cleansing_view_sql
+    v = cleansing_view_sql({"ItemMaster"})
+    assert "security_barrier" in v and "app.plant_ids" in v and "grant select on audit.cleansing_history to ksx_reader" in v
+    assert "grant select on audit.quarantine" not in v                      # 원본 표는 조회 계정에 열지 않는다
+
+
+def test_materialize_delete_limit():
+    from ksxkg import materialize as M
+    assert M.delete_limit(0) == 2000 and M.delete_limit(122_078) == 2441 and M.delete_limit(1_000_000) == 20000
+
+
+def test_tool_schemas_match_contract():
+    """스키마(S4 + S9) 17종 = 구현 = 도구 계약에 나오는 도구, 모든 도구 설명에 범위 주입 문구."""
+    sch = {}
+    for p in ("ontologies/catalog/tools/ksx-ontology.json", "ontologies/catalog/tools/ksx-ledger.json"):
+        d = json.load(open(os.path.join(ROOT, p), encoding="utf-8"))
+        sch.setdefault(d["server"], {}).update({t["name"]: t for t in d["tools"]})
+    for s, ts in json.load(open(os.path.join(ROOT, "services/ksxmcp/schemas/s9_tools.json"), encoding="utf-8"))["servers"].items():
+        sch.setdefault(s, {}).update({t["name"]: t for t in ts})
+    assert sum(len(v) for v in sch.values()) == 17
+    import yaml
+    used = {q["tool"] for q in yaml.safe_load(open(os.path.join(ROOT, "mapping/impix/s9/eval/tool_contract.yaml"), encoding="utf-8"))}
+    assert used == {f"{s}.{n}" for s, ts in sch.items() for n in ts}, used ^ {f"{s}.{n}" for s, ts in sch.items() for n in ts}
+    for s, ts in sch.items():
+        for n, t in ts.items():
+            assert "토큰 클레임에서 주입" in t["description"], n
+            props = t["inputSchema"].get("properties", {})
+            assert not {"enterpriseId", "siteId", "plantId", "plants"} & set(props), n
+
+
+if __name__ == "__main__":
+    for name, fn in list(globals().items()):
+        if name.startswith("test_"):
+            fn()
+            print("PASS", name)

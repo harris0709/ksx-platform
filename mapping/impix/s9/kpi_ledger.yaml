@@ -1,0 +1,213 @@
+# S9 ③ ksx-kpi — KPI 산출을 원천에서 원장으로 옮긴다(S9 D-4: "산식은 S1 그대로, 데이터만 원장").
+#
+#   S1 KPI 정의서(mapping/impix/s1/kpi_catalog.yaml)는 원천 추출(datasets) → 메모리 sqlite → views → KPI별 result SQL.
+#   여기서는 datasets만 **원장(ksx·ext) 질의**로 바꾼다 — 열 이름·값 모양(원천 코드값·날짜 문자열)을 S1과 같게 만들어
+#   views·result SQL(산식)을 한 글자도 고치지 않고 쓴다. 산식이 한 곳(kpi_catalog.yaml)에만 있다.
+#     · 조회 계정(ksx_reader) + 호출 사용자 범위(RLS) — P1 사용자의 KPI는 P1 데이터로만 계산된다
+#     · 표준 코드 → 원천 코드: 원장은 표준 코드(RUN·CANCELLED·FAIL …)라 S1 산식이 쓰는 원천 코드로 되돌린다(codes.csv 역대응)
+#     · 날짜는 원천 형식(YYYYMMDD·YYYYMM·'YYYY-MM-DD HH24:MI:SS') — S1 산식의 d8()·substr()이 그대로 동작
+#   산식을 바꾼 KPI(결정 카드)는 overrides에 원장 기준 result SQL을 둔다 — 지금은 D-7(PR04·QM06·QM07 사내 폐기).
+#   python -m ksxmcp kpi-check: 원장 산출 vs S1 산출값(s1_kpi_IMPIX.json) 대조 → S9_KPI원장대조.md
+catalog: mapping/impix/s1/kpi_catalog.yaml
+s1_values: mapping/impix/s1/s1_kpi_IMPIX.json
+report: mapping/impix/S9_KPI원장대조.md
+codes: mapping/impix/codes.csv
+vocab: [ontologies/vocab/codelist.ttl, ontologies/vocab/impix_codelist.ttl]
+
+datasets:
+  m_out:              # 공정 완공(착공 연결) + LOT 품목 — 완공·착공은 LOT·공정마다 1건(원장 527 = 527)
+    sql: |
+      select e."LotID" as lot_no, l."ItemID" as item_cd, e."OperationID" as proc_cd, e."EquipmentID" as eqp_id,
+             to_char(s."OperationStartTime", 'YYYY-MM-DD HH24:MI:SS') as in_ts,
+             to_char(e."OperationEndTime", 'YYYY-MM-DD HH24:MI:SS') as out_ts,
+             to_char(e."OperationEndTime", 'YYYY-MM-DD') as d,
+             s."LotCreatedQuantity"::float8 as in_qty, e."ProducedQuantity"::float8 as good, e."DefectQuantity"::float8 as ng,
+             extract(epoch from e."OperationEndTime" - s."OperationStartTime")::float8 / 60 as proc_min
+      from ksx."OperationEnd" e
+      join ksx."OperationStart" s on s."LotID" = e."LotID" and s."OperationID" = e."OperationID"
+      join ksx."Lot" l on l."LotID" = e."LotID"
+  m_lot:              # LOT 현재 상태 — MES 생산 LOT만(원장 LOT에는 자재·이전 LOT도 있다)
+    sql: |
+      select l."LotID" as lot_no, l."LotType" as lot_tp, l."ItemID" as item_cd, l."ProductionOrderID" as mo_no,
+             l."ProducedQuantity"::float8 as cur_qty,
+             case l."LotState" when 'RELEASE' then 'W' when 'START' then 'R' when 'HOLD' then 'H' when 'CLOSING' then 'C'
+                               when 'SCRAP' then 'S' else l."LotState" end as lot_stat,
+             case when l."HoldIndicator" then 'Y' else 'N' end as hold_flag,
+             l."CurrentOperationID" as cur_proc_cd, l."NextOperationID" as next_proc_cd,
+             to_char(l."CreationDateTime", 'YYYY-MM-DD HH24:MI:SS') as crt_ts
+      from ksx."Lot" l join ext."LotExt" x on x."LotID" = l."LotID" where x."LotOriginType" = 'PRODUCTION'
+  m_link:             # LOT 계보(하우징 → 조립 LOT) — 생산실적 투입품목
+    sql: |
+      select i."LotID" as from_lot, pp."LotID" as to_lot, i."IssuedQuantity"::float8 as qty
+      from ksx."ProductionPerformanceItem" i
+      join ksx."ProductionPerformance" pp using ("ProductionPerformanceID", "ProductionPerformanceSequence")
+  m_stat_day:         # 설비 상태 구간을 일 단위로 자른 분. 진행 중 구간은 기준 일시까지
+    sql: |
+      select s."EquipmentID" as eqp_id, e."OperationID" as proc_cd,
+             case s."EquipmentState" when 'RUN' then '1' when 'IDLE' then '2' when 'DOWN' then '3' when 'PM' then '4'
+                                     when 'SETUP' then '5' when 'NONSCHED' then '6' else s."EquipmentState" end as stat_cd,
+             s."ErrorCode" as err_cd, to_char(g.d, 'YYYY-MM-DD') as d,
+             extract(epoch from least(coalesce(x."StateEndDateTime", timestamp '{as_of}'), g.d + interval '1 day')
+                              - greatest(x."StateStartDateTime", g.d))::float8 / 60 as min
+      from ksx."EquipmentState" s join ext."EquipmentStateExt" x using ("EquipmentStateID")
+      join ksx."Equipment" e on e."EquipmentID" = s."EquipmentID"
+      cross join lateral generate_series(date_trunc('day', x."StateStartDateTime"),
+                                         coalesce(x."StateEndDateTime", timestamp '{as_of}') - interval '1 second',
+                                         interval '1 day') as g(d)
+      where x."StateStartDateTime" < timestamp '{as_of}'
+  m_fail:             # 고장(DOWN) 사건 — 시작일 기준
+    sql: |
+      select s."EquipmentID" as eqp_id, e."OperationID" as proc_cd, s."ErrorCode" as err_cd,
+             to_char(x."StateStartDateTime", 'YYYY-MM-DD HH24:MI') as st_ts, to_char(x."StateStartDateTime", 'YYYY-MM-DD') as d,
+             extract(epoch from coalesce(x."StateEndDateTime", timestamp '{as_of}') - x."StateStartDateTime")::float8 / 60 as min
+      from ksx."EquipmentState" s join ext."EquipmentStateExt" x using ("EquipmentStateID")
+      join ksx."Equipment" e on e."EquipmentID" = s."EquipmentID"
+      where s."EquipmentState" = 'DOWN' and x."StateStartDateTime" < timestamp '{as_of}'
+  m_proc:             # 공정 — 원장에서 ERP 작업장 = MES 공정(S2 흡수)이므로 erp_wc_cd = 공정 코드
+    sql: |
+      select "OperationID" as proc_cd, "OperationName" as proc_nm, "OperationType" as proc_tp, null::text as fac_id,
+             "OperationID" as erp_wc_cd
+      from ksx."Operation"
+  m_eqp:
+    sql: |
+      select "EquipmentID" as eqp_id, "EquipmentName" as eqp_nm, "EquipmentLargeClass" as eqp_grp, "OperationID" as proc_cd,
+             case when "UseIndicator" then 'Y' else 'N' end as use_flag
+      from ksx."Equipment"
+  m_code:             # 코드 이름 — codes.csv(원천 코드 → 표준 코드) + 표준 코드 이름(vocab)
+    codes: { grp_cd: DEFECT_CD, system: MES }
+  e_rout:             # 품목별 공정 표준 작업시간(초/EA) — 라우팅(공정 = 작업장)
+    sql: |
+      select distinct h."ItemID" as item_cd, r."OperationID" as wc_cd, extract(epoch from r."RunTime")::float8 as run_sec
+      from ksx."RoutingHeader" h join ksx."RoutingLine" r on r."RoutingID" = h."RoutingID"
+  e_cost:             # 품목 표준원가(공정 단계 행 제외 — S9 D-7)
+    sql: |
+      select "ItemID" as item_cd, to_char("CostPeriodStartDate", 'YYYYMM') as cost_ym, "StandardCostAmount"::float8 as std_cost
+      from ext."StandardCost" where "OperationID" is null
+  e_vend:
+    sql: select "VendorID" as vend_cd, "VendorName" as vend_nm from ksx."VendorPartyMaster"
+  e_splan:            # 수요예측(FCST)·판매계획(PLAN)
+    sql: |
+      select to_char(p."ProjectionStartDate", 'YYYYMM') as plan_ym, x."SalesPlanType" as plan_tp, x."SalesPlanVersion" as plan_ver,
+             x."CustomerID" as cust_cd, p."ItemID" as item_cd, p."SalesProjection"::float8 as qty
+      from ksx."SalesPlan" p join ext."SalesPlanExt" x using ("SalesPlanID")
+  e_so:
+    sql: |
+      select h."SalesDocumentNumber" as so_no, l."SalesDocumentSequence" as so_seq, h."CustomerID" as cust_cd,
+             to_char(h."SalesDate", 'YYYYMMDD') as so_dt, h."SalesOrderType" as so_tp,
+             case h."SalesStatus" when 'REGISTERED' then '10' when 'CONFIRMED' then '20' when 'SHIPPED' then '40'
+                                  when 'CANCELLED' then '90' else h."SalesStatus" end as so_stat,
+             l."ItemID" as item_cd, l."ItemQuantity"::float8 as qty, x."UnitPrice"::float8 as unit_prc,
+             to_char(l."RequestedDeliveryDate", 'YYYYMMDD') as req_dlv_dt
+      from ksx."SalesOrderHeader" h join ksx."SalesOrderLine" l using ("SalesDocumentNumber")
+      left join ext."SalesOrderLineExt" x using ("SalesDocumentNumber", "SalesDocumentSequence")
+  e_dlv:              # 출하(제품 출고)
+    sql: |
+      select r."ProductReleaseID" as dlv_no, r."SalesDocumentNumber" as so_no, r."SalesDocumentSequence" as so_seq,
+             r."CustomerID" as cust_cd, r."ItemID" as item_cd, r."SalesQuantity"::float8 as qty,
+             to_char(r."InventoryTransactionDate", 'YYYYMMDD') as dlv_dt, r."LotID" as lot_no
+      from ksx."ProductRelease" r
+  e_pplan:            # 생산계획(최종 판 — S2 매핑이 최신 판만 적재)
+    sql: |
+      select to_char("ScheduleStartDateTime", 'YYYYMMDD') as plan_dt, null::text as line_cd, "ItemID" as item_cd,
+             "ProductionPlanQuantity"::float8 as qty
+      from ksx."ProductionPlanning"
+  e_rcpt:             # 생산입고(제품입고)
+    sql: |
+      select "ProductIncomingID" as rcpt_no, to_char("InventoryTransactionDate", 'YYYYMMDD') as rcpt_dt,
+             x."ProductionOrderID" as mo_no, i."ItemID" as item_cd, i."ItemUnitQuantity"::float8 as qty, null::text as src
+      from ksx."ProductIncoming" i left join ext."ProductIncomingExt" x using ("ProductIncomingID", "ProductIncomingSequence")
+  e_matchk:           # 자재 가용성 점검
+    sql: |
+      select to_char(x."AvailabilityCheckDateTime", 'YYYYMMDD') as chk_dt, x."ProductionOrderID" as mo_no, a."ItemID" as comp_cd,
+             x."MaterialRequirementQuantity"::float8 as req, a."AvailableInventoryQuantity"::float8 as avail,
+             x."ShortageQuantity"::float8 as short
+      from ksx."AvailableInventory" a join ext."AvailableInventoryExt" x using ("AvailableInventoryID")
+  e_gi:               # 출고 — 원장 GoodsIssue(자재불출·판매·재고 조정). 공정 폐기는 없음(S9 D-7)
+    sql: |
+      select g."GoodsIssueID" as gi_no, to_char(x."InventoryTransactionDate", 'YYYYMMDD') as gi_dt,
+             case g."InventoryTransactionTypeCode" when 'I100' then 'SAL' when 'I200' then 'PRD' when 'I800' then 'SCR'
+                                                   when 'A101' then 'ADJ' else g."InventoryTransactionTypeCode" end as gi_tp,
+             g."ItemID" as item_cd, g."ItemUnitQuantity"::float8 as qty, g."WarehouseID" as wh_cd
+      from ksx."GoodsIssue" g left join ext."GoodsIssueExt" x using ("GoodsIssueID")
+  e_stk:              # 일별 재고(재고 스냅숏)
+    sql: |
+      select to_char("InventorySnapshotDate", 'YYYYMMDD') as stk_dt, "WarehouseID" as wh_cd, "ItemID" as item_cd,
+             "InventoryQuantity"::float8 as qty
+      from ext."InventorySnapshot"
+  e_stklot:           # LOT 재고
+    sql: |
+      select "WarehouseID" as wh_cd, "ItemID" as item_cd, "LotID" as lot_no, to_char("GoodsReceiptDate", 'YYYYMMDD') as rcv_dt,
+             "InventoryQuantity"::float8 as qty
+      from ext."LotInventory"
+  e_cnt:              # 재고 실사
+    sql: |
+      select "InventoryCountDocumentNumber" as cnt_no, to_char("InventoryCountDateTime", 'YYYYMMDD') as cnt_dt, "WarehouseID" as wh_cd,
+             "ItemID" as item_cd, "InventoryQuantity"::float8 as book, "InventoryCountQuantity"::float8 as cnt
+      from ksx."InventoryCount"
+  q_claim:            # 고객 클레임
+    sql: |
+      select "CustomerComplaintID" as claim_no, "CustomerID" as cust_cd, "ItemID" as item_cd, "LotID" as lot_no,
+             "CustomerComplaintType" as claim_tp, to_char("OccurrenceDate", 'YYYYMMDD') as occur_dt,
+             to_char("ComplaintReceiptDate", 'YYYYMMDD') as rcv_dt, "DefectTypeDetailCode" as defect_cd,
+             "ComplaintQuantity"::float8 as qty, to_char("ResponseDueDate", 'YYYYMMDD') as resp_due_dt,
+             to_char("ResponseDate", 'YYYYMMDD') as resp_dt, to_char("CloseDate", 'YYYYMMDD') as close_dt,
+             "CustomerComplaintStatusCode" as status, "ComplaintAmount"::float8 as amt, "CauseOperationID" as cause_proc
+      from ext."CustomerComplaint"
+  q_iqc:              # 수입검사
+    sql: |
+      select r."InspectionResultID" as iqc_no, x."GoodsReceiptID" as gr_no, r."VendorID" as vend_cd, r."ItemID" as item_cd,
+             to_char(r."InspectionDate", 'YYYYMMDD') as insp_dt, g."GoodsReceiptQuantity"::float8 as rcv_qty,
+             r."InspectionQuantity"::float8 as smpl_qty, coalesce(x."DefectQuantity", 0)::float8 as ng_qty,
+             case r."InspectionResult" when 'PASS' then 'A' when 'FAIL' then 'R' when 'CONDITIONAL' then 'S' else r."InspectionResult" end as judge,
+             x."DefectTypeDetailCode" as defect_cd
+      from ksx."SupplierInspectionResult" r left join ext."SupplierInspectionResultExt" x using ("InspectionResultID")
+      left join ksx."GoodsReceipt" g on g."GoodsReceiptID" = x."GoodsReceiptID" and g."GoodsReceiptSequence" = x."GoodsReceiptSequence"
+  q_ncr:              # 협력업체 부적합 — 시정조치 요구(+결과의 완료일)
+    sql: |
+      select q."CorrectiveActionRequestID" as ncr_no, q."VendorID" as vend_cd, q."ItemID" as item_cd, x."InspectionResultID" as iqc_no,
+             x."DetectionLocationType" as found_at, to_char(x."OccurrenceDate", 'YYYYMMDD') as occur_dt,
+             x."DefectQuantity"::float8 as ng_qty, x."DefectTypeDetailCode" as defect_cd,
+             to_char(x."CorrectiveActionDueDate", 'YYYYMMDD') as car_due_dt,
+             (select to_char(min(r."CorrectiveActionDateTime"), 'YYYYMMDD') from ksx."CorrectiveActionResult" r
+               where r."CorrectiveActionRequestID" = q."CorrectiveActionRequestID") as car_cls_dt
+      from ksx."CorrectiveActionRequest" q left join ext."CorrectiveActionRequestExt" x using ("CorrectiveActionRequestID")
+  q_qcost:            # 품질비용
+    sql: |
+      select to_char("CostPeriodStartDate", 'YYYYMM') as cost_ym, "QualityCostClass" as cost_cls, "QualityCostItem" as cost_itm,
+             "QualityCostAmount"::float8 as amt
+      from ext."QualityCost"
+  q_scrap:            # 공정 불량(S9 D-7) — 완공 불량 수량 × 공정 단계 표준원가, 유형은 생산품질실적(주조·조립은 미상)
+    sql: |
+      with t as (
+        select q."LotID", q."OperationID", q."DefectTypeDetailCode" as defect, q."DefectTypeQuantity" as n
+        from ksx."ProductionPerformanceQuality" q),
+      d as (
+        select e."LotID", e."OperationID", e."OperationEndTime", l."ItemID", coalesce(t.defect, '미상') as defect,
+               coalesce(t.n, e."DefectQuantity") as n
+        from ksx."OperationEnd" e join ksx."Lot" l using ("LotID")
+        left join t on t."LotID" = e."LotID" and t."OperationID" = e."OperationID"
+        where e."DefectQuantity" > 0)
+      select d."LotID" || '-' || d."OperationID" || '-' || d.defect as scrap_no, to_char(d."OperationEndTime", 'YYYYMMDD') as scrap_dt,
+             null::text as plant_cd, d."OperationID" as proc_cd, d."ItemID" as item_cd, d."LotID" as lot_no, d.defect as defect_cd,
+             d.n::float8 as qty, c."StandardCostAmount"::float8 as unit_cost, (d.n * c."StandardCostAmount")::float8 as amt
+      from d join ext."StandardCost" c on c."ItemID" = d."ItemID" and c."OperationID" = d."OperationID"
+        and d."OperationEndTime"::date between c."CostPeriodStartDate" and c."CostPeriodEndDate"
+
+overrides:            # 결정 카드로 산식이 바뀐 KPI — 원장 기준 result(그 밖은 S1 result 그대로)
+  QM06:               # D-7: 유형 = 표준 불량 상세 코드(이름은 표준 코드 이름), 주조·조립은 '미상'
+    result: |
+      SELECT substr(d8(s.scrap_dt),1,7) AS period, s.defect_cd || ' ' || COALESCE(c.cd_nm, '') AS dim, SUM(s.qty) AS value,
+             SUM(s.amt) AS num, NULL AS den, group_concat(DISTINCT s.proc_cd) AS note
+      FROM q_scrap s LEFT JOIN m_code c ON c.grp_cd = 'DEFECT_STD' AND c.cd = s.defect_cd
+      GROUP BY 1, 2 ORDER BY 1, 4 DESC
+expected_diff:        # S1 값과 다른 것이 맞는 KPI(대조 리포트에 사유로 싣는다)
+  PR04: "S9 D-7 — 원가 기준이 QMS 폐기 단가 → 공정 단계 표준원가(품목 표준원가 배부), 수량은 완공 불량(주조·조립 포함)"
+  QM06: "S9 D-7 — 유형별 수량·금액을 완공 불량 × 공정 단계 표준원가로, 유형은 표준 코드(주조·조립 '미상')"
+  QM07: "S9 D-7 — '사내 폐기' 금액이 공정 단계 표준원가 기준"
+  PR01: "S3 정제 R07(Q009) — E260925B1 A100·A200 완공 양품 +3 과다 입력을 보정(9월)"
+  PR03: "S3 정제 R07(Q009) — 같은 보정으로 9월 A200 수율·직행률이 약간 낮아짐"
+  QM05: "S3 정제 R07(Q009) — 같은 보정으로 9월 처리수량(분모)이 3 줄어듦"
+  EQ02: "S3 정제 R07c(Q009) — 같은 보정으로 9월 ASM-02·LKT-02 양품률"
+  EQ07: "S3 정제 R07c(Q009) — 같은 보정으로 9월 ASM-02·LKT-02 성능가동률"
+  EQ08: "S3 정제 R07c(Q009) — 같은 보정으로 9월 ASM-02·LKT-02 OEE"
+  EQ01: "S3 정제 R07c(Q009)·R08(Q010) — 9월 양품 보정 + 10월 E261009A2 A200 완공 시각 보정(가공 5분 → 98분)으로 LKT-01 성능 102.9% → 99.7%(원천 값의 100% 초과가 사라짐)"

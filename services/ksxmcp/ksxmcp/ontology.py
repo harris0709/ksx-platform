@@ -1,0 +1,347 @@
+"""ksx-ontology — 명사 카드·SPARQL·추론 결과·경로 탐색 (구현안내서 표 30, S9 D-4).
+
+  get_noun_card         명사 카드(정의·식별·속성·참조·코드) — 어휘, 범위와 무관
+  sparql_query          생성 SPARQL — 검증(구문·어휘·안전·권한) 후 허용 Named Graph만으로 실행(FROM NAMED 강제)
+  get_lot_genealogy     LOT 계보(추론 R-001 consumedLot) — 위로(투입 LOT)·아래로(그 LOT을 쓴 LOT)
+  find_affected_orders  LOT·생산실적이 영향을 주는 수주(추론 R-010)
+  explain_inference     추론 사실의 근거 — 규칙 ID·규칙 질의·실행 기록·원래 경로
+  graph_path            속성 그래프(AGE) 경로 탐색 — 경로의 모든 노드가 허용 범위 안(S8 인계, D-4 추가)
+
+권한: 지식 그래프는 OPA 허용 그래프(Scope.allow_graph)를 질의의 데이터셋으로 강제하고, 질의가 직접 지정한 그래프가
+허용 밖이면 거부한다. 속성 그래프는 노드의 범위 속성(graph)이 허용 범위 키일 때만 지나간다.
+"""
+from __future__ import annotations
+
+import glob
+import json
+import os
+import re
+import urllib.error
+import urllib.parse
+import urllib.request
+
+from ksxkg.base import DbError
+
+from .core import Context, ToolError, db_error, ledger_rows, result
+
+KSX = "https://ontology.impix.co.kr/ksx9101/1.0/"
+INF = "https://ontology.impix.co.kr/inference/"
+PREFIXES = (f"PREFIX ksx: <{KSX}>\nPREFIX inf: <{INF}>\nPREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>\n"
+            "PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\nPREFIX xsd: <http://www.w3.org/2001/XMLSchema#>\n"
+            "PREFIX skos: <http://www.w3.org/2004/02/skos/core#>\n")
+UPDATE = re.compile(r"\b(INSERT|DELETE|LOAD|CLEAR|DROP|CREATE|ADD|MOVE|COPY|WITH)\b", re.I)
+FORM = re.compile(r"\b(SELECT|ASK|CONSTRUCT|DESCRIBE)\b", re.I)
+DEFAULT_LIMIT, MAX_LIMIT = 200, 1000
+
+
+# ------------------------------------------------------------------ 명사 카드
+def cards(ctx: Context) -> dict:
+    if "cards" not in ctx.cache:
+        out = {}
+        for f in sorted(glob.glob(ctx.path("ontologies/catalog/nouns/*.json"))):
+            c = json.load(open(f, encoding="utf-8"))
+            out[c["noun"]] = c
+        ctx.cache["cards"] = out
+    return ctx.cache["cards"]
+
+
+def get_noun_card(ctx: Context, noun: str) -> dict:
+    c = cards(ctx).get(noun) or cards(ctx).get(f"{ctx.cfg.ent.lower()}:{noun}")
+    if c is None:
+        raise ToolError("invalid_args", f"명사 {noun} 없음", available=sorted(cards(ctx)))
+    return result([c], {"store": "명사 카드(S4 ksxgen, ontologies/catalog/nouns)", "noun": c["noun"],
+                        "standard": f"KS X 9101 {c.get('clause', '')}".strip()}, ctx.scope.describe(), False)
+
+
+# ------------------------------------------------------------------ SPARQL
+def vocabulary(ctx: Context) -> set[str]:
+    """T-Box(Core·확장·추론)의 클래스·속성 IRI — 어휘 검사."""
+    if "vocab" not in ctx.cache:
+        terms = set()
+        for f in ["ontologies/tbox/ksx9101_core.ttl", "ontologies/tbox/impix_ext.ttl", "ontologies/inference/inf.ttl"]:
+            p = ctx.path(f)
+            if not os.path.exists(p):
+                continue
+            txt = open(p, encoding="utf-8").read()
+            pre = dict(re.findall(r"@prefix\s+(\w*):\s*<([^>]+)>", txt))
+            pre.setdefault("inf", INF)
+            for m in re.finditer(r"^(\w+):([\w.-]+)\s+a\s+(?:owl|rdf|rdfs):", txt, re.M):
+                if m.group(1) in pre:
+                    terms.add(pre[m.group(1)] + m.group(2))
+        ctx.cache["vocab"] = terms
+    return ctx.cache["vocab"]
+
+
+def _expand(q: str) -> tuple[dict, list[str]]:
+    """질의의 PREFIX와 쓰인 IRI(접두 이름 포함) 목록."""
+    pre = {"ksx": KSX, "inf": INF}
+    for m in re.finditer(r"PREFIX\s+(\w*):\s*<([^>]+)>", q, re.I):
+        pre[m.group(1)] = m.group(2)
+    body = re.sub(r"PREFIX\s+\w*:\s*<[^>]+>", " ", q, flags=re.I)
+    body = re.sub(r'"(?:\\.|[^"\\])*"', '""', body)
+    iris = re.findall(r"<([^>\s]+)>", body)
+    for p_, local in re.findall(r"(?<![\w<])(\w+):([A-Za-z_][\w.-]*)", body):
+        if p_ in pre:
+            iris.append(pre[p_] + local)
+    return pre, iris
+
+
+def existing_graphs(ctx: Context) -> list[str]:
+    if "graphs" not in ctx.cache:
+        rows = _select(ctx, "SELECT DISTINCT ?g WHERE { GRAPH ?g { ?s ?p ?o } }", [], [])
+        ctx.cache["graphs"] = sorted(r["g"] for r in rows)
+    return ctx.cache["graphs"]
+
+
+def allowed_graphs(ctx: Context) -> list[str]:
+    return [g for g in existing_graphs(ctx) if ctx.scope.allow_graph(g)]
+
+
+def _select(ctx: Context, q: str, default: list[str], named: list[str], timeout=30) -> list[dict]:
+    params = [("query", q)] + [("default-graph-uri", g) for g in default] + [("named-graph-uri", g) for g in named]
+    req = urllib.request.Request(ctx.cfg.query, data=urllib.parse.urlencode(params).encode(), method="POST",
+                                 headers={"Accept": "application/sparql-results+json",
+                                          "Content-Type": "application/x-www-form-urlencoded"})
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            js = json.load(r)
+    except urllib.error.HTTPError as e:
+        msg = e.read().decode(errors="replace")[:500]
+        raise ToolError("invalid_args", f"SPARQL 오류 {e.code}: {msg}") from e
+    except urllib.error.URLError as e:
+        raise ToolError("unavailable", f"지식 그래프 접속 실패: {e.reason}") from e
+    if "boolean" in js:
+        return [{"ask": js["boolean"]}]
+    return [{k: v["value"] for k, v in b.items()} for b in js["results"]["bindings"]]
+
+
+def run_scoped(ctx: Context, q: str, timeout=30) -> list[dict]:
+    """허용 그래프만 데이터셋으로(기본 그래프 = 허용 그래프 합집합, 이름 그래프 = 허용 그래프)."""
+    g = allowed_graphs(ctx)
+    return _select(ctx, q, g, g, timeout)
+
+
+def check_sparql(ctx: Context, query: str, limit: int) -> tuple[str, bool]:
+    """검증(12.4): 안전(SELECT·ASK·CONSTRUCT만, 갱신·SERVICE 거부)·권한(지정 그래프가 허용 안)·어휘(T-Box)·LIMIT."""
+    q = query.strip()
+    bare = re.sub(r'"(?:\\.|[^"\\])*"', '""', re.sub(r"#[^\n]*", " ", q))
+    bare_np = re.sub(r"PREFIX\s+\w*:\s*<[^>]+>", " ", bare, flags=re.I)
+    bare_np = re.sub(r"<[^>]*>", "<>", bare_np)
+    if UPDATE.search(bare_np) and not FORM.search(bare_np.split("{")[0]):
+        raise ToolError("write_denied", "읽기 전용 — SELECT·ASK·CONSTRUCT만 허용")
+    if re.search(r"\b(INSERT|DELETE)\s+(DATA|WHERE|\{)", bare_np, re.I) or re.search(r"\b(LOAD|CLEAR|DROP)\s", bare_np, re.I):
+        raise ToolError("write_denied", "읽기 전용 — 갱신 질의 거부")
+    if not FORM.search(bare_np):
+        raise ToolError("invalid_args", "SELECT·ASK·CONSTRUCT 질의만")
+    if re.search(r"\bSERVICE\b", bare_np, re.I):
+        raise ToolError("scope_denied", "SERVICE(외부 엔드포인트) 거부")
+    named = re.findall(r"\b(?:GRAPH|FROM\s+NAMED|FROM)\s*<([^>]+)>", re.sub(r'"(?:\\.|[^"\\])*"', '""', q), re.I)
+    denied = [g for g in named if not ctx.scope.allow_graph(g)]
+    if denied:
+        raise ToolError("scope_denied", "허용 범위 밖 그래프", graphs=denied, scope=ctx.scope.describe())
+    q = re.sub(r"\bFROM\s+(NAMED\s+)?<[^>]+>", " ", q, flags=re.I)        # 데이터셋은 도구가 정한다
+    _, iris = _expand(q)
+    voc = vocabulary(ctx)
+    unknown = sorted({i for i in iris if (i.startswith(KSX) or i.startswith(INF) or "/ext/" in i and i.startswith("https://ontology."))
+                      and i not in voc})
+    if unknown:
+        import difflib
+        names = sorted({v.rsplit("/", 1)[-1] for v in voc})
+        raise ToolError("invalid_args", "온톨로지에 없는 클래스·속성", unknown=unknown,
+                        suggest={u: difflib.get_close_matches(u.rsplit("/", 1)[-1], names, n=3, cutoff=0.6) for u in unknown})
+    has_select = bool(re.search(r"\bSELECT\b", bare_np, re.I))
+    if has_select:
+        m = re.search(r"\bLIMIT\s+(\d+)\s*(OFFSET\s+\d+\s*)?$", q.strip(), re.I)
+        if not m:
+            return q + f"\nLIMIT {limit + 1}", True
+        if int(m.group(1)) > limit:                                   # 모델이 쓴 LIMIT도 상한(1,000) 안으로
+            qs = q.strip()
+            q = qs[: m.start(1)] + str(limit + 1) + qs[m.end(1):]
+    return q, has_select
+
+
+def sparql_query(ctx: Context, query: str, limit: int = DEFAULT_LIMIT) -> dict:
+    limit = max(1, min(int(limit), MAX_LIMIT))
+    q, sel = check_sparql(ctx, query, limit)
+    if not re.search(r"^\s*PREFIX\s+ksx:", q, re.I | re.M):
+        q = PREFIXES + q
+    rows = run_scoped(ctx, q)
+    iris = sorted({v for r in rows for v in r.values() if isinstance(v, str) and v.startswith(ctx.cfg.data_ns)})[:50]
+    return result(rows[:limit], {"store": "지식 그래프(Fuseki)", "query": q, "graphs": len(allowed_graphs(ctx)),
+                                 "iris": iris, "checks": ["안전(읽기 전용)", "권한(허용 그래프)", "어휘(T-Box)", "LIMIT·30초"]},
+                  ctx.scope.describe(), sel and len(rows) > limit)
+
+
+# ------------------------------------------------------------------ 추론 결과(계보·영향 수주)
+def lot_iri(ctx: Context, lot: str) -> str:
+    return f"{ctx.cfg.data_ns}{ctx.cfg.ent}/Lot/{urllib.parse.quote(lot, safe='')}"
+
+
+def _lit(s: str) -> str:
+    return '"' + str(s).replace("\\", "\\\\").replace('"', '\\"') + '"'
+
+
+def get_lot_genealogy(ctx: Context, lotID: str, direction: str = "up", depth: int = 5) -> dict:
+    if direction not in ("up", "down", "both"):
+        raise ToolError("invalid_args", "direction은 up·down·both")
+    depth = max(1, min(int(depth), 10))
+    seen, frontier, rows = {lotID}, {lotID: 0}, []
+    dirs = ["up", "down"] if direction == "both" else [direction]
+    for d in dirs:
+        frontier, level = [lotID], 0
+        while frontier and level < depth:
+            level += 1
+            vals = " ".join(_lit(x) for x in frontier)
+            hop = "?a inf:consumedLot ?b" if d == "up" else "?b inf:consumedLot ?a"
+            q = PREFIXES + f"""SELECT DISTINCT ?from ?lot ?item ?g WHERE {{
+  VALUES ?from {{ {vals} }}
+  ?a ksx:lotID ?from . {hop} .
+  GRAPH ?g {{ ?b a ksx:Lot ; ksx:lotID ?lot . }}
+  OPTIONAL {{ ?b ksx:refItem ?i . ?i ksx:itemID ?item }}
+}}"""
+            nxt = []
+            for r in run_scoped(ctx, q):
+                if r["lot"] in seen:
+                    continue
+                seen.add(r["lot"])
+                nxt.append(r["lot"])
+                rows.append({"lotID": r["lot"], "itemID": r.get("item"), "direction": d, "level": level, "from": r["from"],
+                             "graph": r["g"].split("/graph/", 1)[-1]})
+            frontier = nxt
+    return result(rows, {"store": "지식 그래프 — 추론 R-001(inf:consumedLot, S7)", "rule": "R-001",
+                         "rule_query": "ontologies/rules/R-001_lot_genealogy.rq", "start": lot_iri(ctx, lotID),
+                         "note": "허용 범위 밖 공장의 LOT은 나오지 않는다(공장을 넘는 계보는 그 공장 권한이 있어야)"},
+                  ctx.scope.describe(), False)
+
+
+def find_affected_orders(ctx: Context, lotID: str | None = None, productionPerformanceID: str | None = None) -> dict:
+    if not (lotID or productionPerformanceID):
+        raise ToolError("invalid_args", "lotID 또는 productionPerformanceID")
+    if productionPerformanceID:
+        start = f"?pp ksx:productionPerformanceID {_lit(productionPerformanceID)} ."
+    else:
+        start = f"?l ksx:lotID {_lit(lotID)} . ?pp ksx:refLot ?l ."
+    q = PREFIXES + f"""SELECT DISTINCT ?so ?sdn ?sol ?seq ?cust ?pp WHERE {{
+  {start}
+  ?pp inf:affectedSalesOrder ?so .
+  ?so ksx:salesDocumentNumber ?sdn .
+  OPTIONAL {{ ?so ksx:refCustomer ?c . ?c ksx:customerID ?cust }}
+  OPTIONAL {{ ?pp inf:affectedSalesOrderLine ?sol . ?sol ksx:lineOf ?so ; ksx:salesDocumentSequence ?seq }}
+}} ORDER BY ?sdn ?seq"""
+    rows = [{"salesDocumentNumber": r["sdn"], "salesDocumentSequence": r.get("seq"), "customerID": r.get("cust"),
+             "salesOrder": r["so"], "productionPerformance": r["pp"]} for r in run_scoped(ctx, q)]
+    return result(rows, {"store": "지식 그래프 — 추론 R-010(inf:affectedSalesOrder, S7)", "rule": "R-010",
+                         "rule_query": "ontologies/rules/R-010_affected_sales_order.rq",
+                         "iris": sorted({r["salesOrder"] for r in rows})}, ctx.scope.describe(), False)
+
+
+def explain_inference(ctx: Context, subject: str, predicate: str | None = None) -> dict:
+    """추론 사실(주어[, 술어])이 어느 규칙 그래프에서 왔는지 + 규칙 질의 머리말 + 실행 기록."""
+    pfilter = f"FILTER(?p = <{predicate}>)" if predicate else ""
+    q = (f"SELECT DISTINCT ?g ?p ?o WHERE {{ GRAPH ?g {{ <{subject}> ?p ?o }} "
+         f'FILTER(STRSTARTS(STR(?g), "{ctx.cfg.data_ns}graph/inferred/")) {pfilter} }} LIMIT 200')
+    if not subject.startswith("http"):
+        raise ToolError("invalid_args", "subject는 IRI")
+    facts = run_scoped(ctx, q)
+    if not facts:
+        raise ToolError("not_found", "허용 범위 안에 이 주어의 추론 사실이 없음", subject=subject)
+    rules = {}
+    for f in facts:
+        rid = f["g"].rstrip("/").rsplit("/", 1)[-1]
+        rules.setdefault(rid, []).append(f)
+    rows = []
+    for rid, fs in sorted(rules.items()):
+        path = sorted(glob.glob(ctx.path(f"ontologies/rules/{rid}_*.rq")))
+        head = ""
+        if path:
+            head = "\n".join(x[2:].strip() for x in open(path[0], encoding="utf-8").read().splitlines() if x.startswith("#"))
+        run = []
+        try:
+            g = fs[0]["g"].replace("'", "''")
+            run = ledger_rows(ctx, "select rule_id, run_id, version, rule_file, triples, seconds, to_char(logged_at, 'YYYY-MM-DD HH24:MI') as at "
+                                   f"from audit.rule_run where rule_id = '{rid}' and graph = '{g}' order by logged_at desc limit 1")
+        except DbError:
+            run = []
+        rows.append({"rule_id": rid, "facts": [{"predicate": f["p"], "object": f["o"]} for f in fs[:20]], "n": len(fs),
+                     "graph": fs[0]["g"], "rule_query": os.path.relpath(path[0], ctx.repo) if path else None,
+                     "explanation": head, "last_run": run[0] if run else None})
+    return result(rows, {"store": "지식 그래프 — 추론 그래프 graph/inferred/{범위}/{규칙 ID}(S7)", "subject": subject,
+                         "rules": sorted(rules)}, ctx.scope.describe(), False)
+
+
+# ------------------------------------------------------------------ 속성 그래프 경로(AGE)
+def _agval(text: str):
+    """agtype 출력 문자열 → 파이썬 값(형 표기 ::vertex·::numeric 등 제거)."""
+    t = re.sub(r"::(vertex|edge|path|numeric|float|integer)\b", "", text)
+    try:
+        return json.loads(t)
+    except ValueError:
+        return t
+
+
+def _age(ctx: Context, cypher: str, cols: list[str]) -> list[dict]:
+    """조회 계정 세션으로 cypher 실행. agtype → text는 출력 함수(format '%s')로 읽는다(S8 age_dump와 같음)."""
+    g = ctx.mcp.get("age_graph", "ksx_graph")
+    decl = ", ".join(f"{c} agtype" for c in cols)
+    arr = ", ".join(f"format('%s', {c})" for c in cols)
+    sql = f"select json_build_array({arr})::text as j from cypher('{g}', $q$ {cypher} $q$) as ({decl})"
+    try:
+        rows = ledger_rows(ctx, sql, extra="set local search_path = ag_catalog, \"$user\", public;\n")
+    except DbError as e:
+        raise db_error(e)
+    return [dict(zip(cols, (_agval(v) for v in json.loads(r["j"])))) for r in rows]
+
+
+def graph_path(ctx: Context, start: dict, rel: list[str], direction: str = "out", max_hops: int = 3,
+               target_label: str | None = None) -> dict:
+    """시작 노드(라벨 + 식별 속성)에서 rel 관계를 따라 max_hops까지. 경로의 모든 노드가 허용 범위 안일 때만 지나간다.
+    결과는 도달한 노드 중 target_label(기본: 시작 라벨) — 각 노드의 최단 단계·경유 관계."""
+    if direction not in ("out", "in", "both"):
+        raise ToolError("invalid_args", "direction은 out·in·both")
+    if not isinstance(start, dict) or "label" not in start or len(start) < 2:
+        raise ToolError("invalid_args", "start = {label, 식별 속성: 값}")
+    hops = max(1, min(int(max_hops), 6))
+    lab = re.sub(r"\W", "", str(start["label"]))
+    rels = [re.sub(r"\W", "", r) for r in rel or []]
+    if not rels:
+        raise ToolError("invalid_args", "rel 관계 이름 하나 이상")
+    keys = set(ctx.scope.keys)
+    props = {k: v for k, v in start.items() if k != "label"}
+    esc = lambda v: "'" + str(v).replace("\\", "\\\\").replace("'", "\\'") + "'"   # noqa: E731
+    cond = " AND ".join(f"s.{re.sub(r'[^A-Za-z0-9_]', '', k)} = {esc(v)}" for k, v in props.items())
+    first = _age(ctx, f"MATCH (s:{lab}) WHERE {cond} RETURN id(s), s.graph", ["id", "g"])
+    first = [r for r in first if r["g"] in keys]
+    if not first:
+        return result([], {"store": "속성 그래프(AGE ksx_graph)", "start": start, "note": "시작 노드가 없거나 허용 범위 밖"},
+                      ctx.scope.describe(), False)
+    seen = {r["id"]: 0 for r in first}
+    frontier, found = [r["id"] for r in first], {}
+    want = re.sub(r"\W", "", target_label or lab)
+    for level in range(1, hops + 1):
+        if not frontier:
+            break
+        ids = ", ".join(str(int(i)) for i in frontier)
+        nxt = []
+        for r in rels:
+            pats = {"out": [f"(a)-[:{r}]->(b)"], "in": [f"(a)<-[:{r}]-(b)"], "both": [f"(a)-[:{r}]->(b)", f"(a)<-[:{r}]-(b)"]}[direction]
+            for pat in pats:
+                got = _age(ctx, f"MATCH {pat} WHERE id(a) IN [{ids}] RETURN id(b), label(b), b.graph, properties(b)",
+                           ["id", "l", "g", "p"])
+                for x in got:
+                    if x["g"] not in keys or x["id"] in seen:
+                        continue
+                    seen[x["id"]] = level
+                    nxt.append(x["id"])
+                    if x["l"] == want:
+                        p = x["p"] or {}
+                        found[x["id"]] = {"label": x["l"], "level": level, "via": r, "graph": x["g"],
+                                          **{k: v for k, v in p.items() if not k.startswith("iri") and not isinstance(v, (dict, list))}}
+        frontier = nxt
+    rows = sorted(found.values(), key=lambda r: (r["level"], json.dumps(r, ensure_ascii=False, sort_keys=True)))
+    return result(rows, {"store": "속성 그래프(AGE ksx_graph, S8 — 지식 그래프의 탐색용 파생본)", "start": start, "rel": rels,
+                         "direction": direction, "max_hops": hops, "scope_keys": sorted(keys)},
+                  ctx.scope.describe(), False)
+
+
+TOOLS = {"get_noun_card": get_noun_card, "sparql_query": sparql_query, "get_lot_genealogy": get_lot_genealogy,
+         "find_affected_orders": find_affected_orders, "explain_inference": explain_inference, "graph_path": graph_path}

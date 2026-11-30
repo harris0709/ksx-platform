@@ -89,3 +89,25 @@ revoke all on all tables in schema stg, xfm from ksx_reader;
 revoke usage on schema stg, xfm from ksx_reader;
 alter default privileges for role ksx_owner in schema stg, xfm revoke select on tables from ksx_reader;
 """
+
+
+def cleansing_view_sql(common: set[str]) -> str:
+    """S3 정제 기록 읽기 전용 뷰(S9 D-9) — 조회 계정(MCP ksx-ledger.get_cleansing_history)용.
+    마지막 게시(publish) 실행의 격리·보정 행만, 범위는 원천 행(row_data)의 기업·사업장·공장으로 RLS와 같은 규칙.
+    기업 공통 기준정보 명사는 공장과 무관하게 보인다. 세션 변수가 없으면 0행(기본 거부)."""
+    cm = ", ".join("'" + c + "'" for c in sorted(common)) or "''"
+    return f"""
+create or replace view audit.cleansing_history with (security_barrier) as
+select q.q_id, q.run_id, q.rule_id, q.issue_id, q.action, q.model, q.row_data, q.logged_at
+from audit.quarantine q
+where q.run_id = (select x.run_id from audit.quarantine x order by x.logged_at desc limit 1)
+  and {ENT} is not null and {ENT} <> ''
+  and coalesce(q.row_data->>'EnterpriseID', {ENT}) = {ENT}
+  and coalesce(q.row_data->>'SiteID', {SITE}) = {SITE}
+  and (split_part(q.model, '_', 1) in ({cm})
+       or coalesce(q.row_data->>'PlantID', q.row_data->>'SiteID', {SITE}) = {SITE}
+       or q.row_data->>'PlantID' = any({PLANTS}));
+comment on view audit.cleansing_history is 'S3 정제 기록(마지막 게시) — 조회 계정 범위 필터(S9 D-9)';
+grant usage on schema audit to ksx_reader;
+grant select on audit.cleansing_history to ksx_reader;
+"""

@@ -5,6 +5,7 @@
   3. 그래프별 반영 — 다시 실행해도 결과가 같다. 이번에 만들지 않은 기업 데이터 그래프는 지운다
        · 비어 있는 그래프: 추가(POST)
        · 지난번 적재본(out/kg/loaded/)과 Fuseki 트리플 수가 같음: 차이만 반영(DELETE DATA·POST) — 대용량 삭제를 피함
+         단, 지울 트리플이 delete_limit(현재 수의 2%, 최소 2,000)를 넘으면 그래프 단위 교체(PUT) — DELETE DATA가 느리다
        · 그 밖(적재본 없음·수 불일치·--full): 그래프 단위 교체(PUT)
   4. T-Box·확장 T-Box·셰이프·코드 그래프도 같은 방식으로 교체(구현안내서 8.2 표 21)
   5. 그래프별 트리플 수를 audit.kg_load에 남긴다
@@ -173,6 +174,14 @@ def delete_data(cfg: Config, g: str, path: str, batch=5000):
     flush()
 
 
+DELETE_MIN, DELETE_RATIO = 2000, 0.02
+
+
+def delete_limit(current: int) -> int:
+    """차이 반영에서 DELETE DATA로 지울 수 있는 최대 트리플 수 — 넘으면 그래프 단위 교체(PUT)."""
+    return max(DELETE_MIN, int(current * DELETE_RATIO))
+
+
 def load_graph(cfg: Config, g: str, path: str, n: int, full=False) -> tuple[str, dict]:
     """그래프 하나를 새 파일(path, 정렬·중복 제거된 N-Triples)과 같게 만든다. (방식, 세부)"""
     key = os.path.basename(path)
@@ -185,13 +194,18 @@ def load_graph(cfg: Config, g: str, path: str, n: int, full=False) -> tuple[str,
     elif not full and os.path.exists(prev) and _lines(prev) == cur:
         add = _comm("-13", prev, path, path + ".add")
         rem = _comm("-23", prev, path, path + ".del")
-        if rem:
-            delete_data(cfg, g, path + ".del")
-        if add:
-            post_graph(cfg.gsp, g, path + ".add", "application/n-triples")
+        if rem > delete_limit(cur):
+            # 삭제가 많으면(공장 간 이동 등) DELETE DATA 묶음이 TDB2에서 매우 느리다 — 그래프 단위 교체가 빠르다(2026-11-30 PC 실행)
+            put_graph(cfg.gsp, g, path, "application/n-triples")
+            mode, d = "전체 교체(삭제 많음)", {"added": add, "deleted": rem, "before": cur}
+        else:
+            if rem:
+                delete_data(cfg, g, path + ".del")
+            if add:
+                post_graph(cfg.gsp, g, path + ".add", "application/n-triples")
+            mode, d = ("변경 없음" if not add and not rem else "차이 반영"), {"added": add, "deleted": rem}
         os.remove(path + ".add")
         os.remove(path + ".del")
-        mode, d = ("변경 없음" if not add and not rem else "차이 반영"), {"added": add, "deleted": rem}
     else:
         put_graph(cfg.gsp, g, path, "application/n-triples")
         mode, d = "전체 교체", {"before": cur}
