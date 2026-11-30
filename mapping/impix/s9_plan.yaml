@@ -44,3 +44,11 @@ eval:                                # ② 평가 세트(D-3 A안)
       title: 홀드아웃 독립성의 한계
       detail: "현업이 참여하지 않아 질문·정답을 같은 개발자가 만들었고, 홀드아웃 정답 질의도 저장소에 있다. 시드 고정 추출 + 지문(sha256) 봉인 + 신규 질문의 홀드아웃 바꿔 묻기 금지(검사)로 보완 — S9 승인기록에 남긴다"
       next: "승인 시 장홍관 표본 확인(홀드아웃 중 무작위 10건 이상)"
+
+mcp:                                 # ③ MCP 도구(services/ksxmcp) — 서버 5개 · 도구 17종(D-4·D-9)
+  as_of: "2026-10-20 17:00"          # 실습 데이터 기준 시각(평가 세트와 같음) — 운영은 비우면 현재 시각
+  kpi: mapping/impix/s9/kpi_ledger.yaml           # KPI 원장 데이터셋(산식은 S1 kpi_catalog.yaml 그대로)
+  s3_plan: mapping/impix/s3_plan.yaml             # 정제 규칙 판단·결정 사유(get_cleansing_history)
+  age_graph: ksx_graph
+  all_plants: [P1, P2]
+  contract_report: mapping/impix/S9_도구계약결과.md

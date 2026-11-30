@@ -1,0 +1,146 @@
+{
+ "about": "S9 ③ 도구 스키마 — S4(ksxgen)가 만들지 않는 도구(안내서 6장: KPI·시계열·문서 검색은 S6~S9에서 작성). 기준은 도구 계약 mapping/impix/s9/eval/tool_contract.yaml. ksx-ontology·ksx-ledger의 S4 스키마(ontologies/catalog/tools/*.json)에 더한다.",
+ "servers": {
+  "ksx-ontology": [
+   {
+    "name": "graph_path",
+    "description": "속성 그래프(AGE) 경로 탐색 — 시작 노드에서 지정한 관계를 따라 max_hops까지 가서 도달한 노드(기본: 시작과 같은 라벨)를 돌려준다. 경로의 모든 노드가 허용 범위 안일 때만 지나간다. 출력은 {rows, provenance, scope, truncated}. 회사·사업장·공장은 입력으로 받지 않고 토큰 클레임에서 주입한다(구현안내서 12.2).",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "start": {"type": "object", "description": "시작 노드: {label: 클래스 이름, 식별 속성: 값} 예) {label: Lot, lotID: H261003A1}", "properties": {"label": {"type": "string"}}, "required": ["label"], "minProperties": 2, "maxProperties": 4},
+      "rel": {"type": "array", "items": {"type": "string", "pattern": "^[A-Za-z][A-Za-z0-9]*$"}, "minItems": 1, "maxItems": 6, "description": "따라갈 관계 이름(예: consumedLot, derivedFrom, component, processedOn)"},
+      "direction": {"type": "string", "enum": ["out", "in", "both"], "default": "out"},
+      "max_hops": {"type": "integer", "minimum": 1, "maximum": 6, "default": 3},
+      "target_label": {"type": "string", "description": "돌려줄 노드 라벨(기본: 시작 라벨)"}
+     },
+     "required": ["start", "rel"],
+     "additionalProperties": false
+    }
+   }
+  ],
+  "ksx-ledger": [
+   {
+    "name": "get_cleansing_history",
+    "description": "S3 정제 기록(마지막 적재) — 격리·중복 제거·보정·참조 비움 행과 원천 값, 정제 규칙의 판단·결정 사유. 원장에는 이미 보정된 값만 있으므로 데이터 품질 질문(원천 오류·보정 이력)은 이 도구로 답한다. 출력은 {rows, provenance, scope, truncated}. 회사·사업장·공장은 입력으로 받지 않고 토큰 클레임에서 주입한다(구현안내서 12.2).",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "noun": {"type": "string", "description": "명사(예: Lot, TraceParameter, OperationEnd)"},
+      "rule": {"type": "string", "pattern": "^R\\d{2}[a-z]?$", "description": "정제 규칙 ID(S3, 예: R08b)"},
+      "lotID": {"type": "string"},
+      "limit": {"type": "integer", "minimum": 1, "maximum": 1000, "default": 200}
+     },
+     "anyOf": [{"required": ["noun"]}, {"required": ["rule"]}, {"required": ["lotID"]}],
+     "additionalProperties": false
+    }
+   }
+  ],
+  "ksx-kpi": [
+   {
+    "name": "get_kpi",
+    "description": "KPI 값 — KPI 정의서(S1)의 산식 그대로, 원장 데이터로 계산(기간별·차원별 + 전체). 산식을 만들지 않는다: 카탈로그에 없는 KPI는 오류. 기간 'YYYY-MM'(월) 또는 'YYYY-MM-DD'(시점 KPI). 출력은 {rows, provenance, scope, truncated}. 회사·사업장·공장은 입력으로 받지 않고 토큰 클레임에서 주입한다(구현안내서 12.2).",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "kpi": {"type": "string", "pattern": "^[A-Z]{2}\\d{2}$", "description": "KPI ID(예: QM05 공정 PPM, EQ08 OEE, CS01 납기이행율, SC03 생산계획준수율)"},
+      "period": {"type": "string", "pattern": "^\\d{4}-\\d{2}(-\\d{2})?$"}
+     },
+     "required": ["kpi"],
+     "additionalProperties": false
+    }
+   },
+   {
+    "name": "kpi_breakdown",
+    "description": "KPI를 산식이 정한 분석 차원(첫 차원)별로 — 전체 행 없이. 산식에 없는 차원은 오류(지원 차원을 돌려준다). 출력은 {rows, provenance, scope, truncated}. 회사·사업장·공장은 입력으로 받지 않고 토큰 클레임에서 주입한다(구현안내서 12.2).",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "kpi": {"type": "string", "pattern": "^[A-Z]{2}\\d{2}$"},
+      "by": {"type": "string", "enum": ["operation", "equipment", "item", "customer", "vendor", "defect_type", "cost_class", "stock_class", "age_band", "segment"]},
+      "period": {"type": "string", "pattern": "^\\d{4}-\\d{2}(-\\d{2})?$"}
+     },
+     "required": ["kpi", "by"],
+     "additionalProperties": false
+    }
+   }
+  ],
+  "ksx-timeseries": [
+   {
+    "name": "trace_parameter_summary",
+    "description": "설비 파라미터 수집값 요약 — 건수·평균·최소·최대·표준편차·규격 이탈·관리한계 이탈(기간). 출력은 {rows, provenance, scope, truncated}. 회사·사업장·공장은 입력으로 받지 않고 토큰 클레임에서 주입한다(구현안내서 12.2).",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "parameterID": {"type": "string", "description": "파라미터 ID(예: DCM-02_MOLD_TEMP)"},
+      "from": {"type": "string", "description": "시작(포함) YYYY-MM-DD[THH:MM]"},
+      "to": {"type": "string", "description": "끝(제외) YYYY-MM-DD[THH:MM]"}
+     },
+     "required": ["parameterID"],
+     "additionalProperties": false
+    }
+   },
+   {
+    "name": "spec_out_windows",
+    "description": "규격(spec: USL·LSL) 또는 관리한계(control: UCL·LCL) 이탈 구간 — 이탈 값 사이 간격이 merge_gap_minutes 이내면 한 구간(시작·끝·건수·최대·최소). 출력은 {rows, provenance, scope, truncated}. 회사·사업장·공장은 입력으로 받지 않고 토큰 클레임에서 주입한다(구현안내서 12.2).",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "parameterID": {"type": "string"},
+      "limit": {"type": "string", "enum": ["spec", "control"], "default": "spec"},
+      "merge_gap_minutes": {"type": "integer", "minimum": 1, "maximum": 10080, "default": 60},
+      "from": {"type": "string"},
+      "to": {"type": "string"}
+     },
+     "required": ["parameterID"],
+     "additionalProperties": false
+    }
+   },
+   {
+    "name": "alarm_history",
+    "description": "설비 알람 이력 — 발생 시각·오류 코드·해제 시각, open_only면 기준 시각까지 해제되지 않은 알람만. 출력은 {rows, provenance, scope, truncated}. 회사·사업장·공장은 입력으로 받지 않고 토큰 클레임에서 주입한다(구현안내서 12.2).",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "equipmentID": {"type": "string"},
+      "open_only": {"type": "boolean", "default": false},
+      "as_of": {"type": "string", "description": "기준 시각(기본: 현재)"},
+      "from": {"type": "string"},
+      "to": {"type": "string"}
+     },
+     "required": ["equipmentID"],
+     "additionalProperties": false
+    }
+   }
+  ],
+  "ksx-docs": [
+   {
+    "name": "search_docs",
+    "description": "문서(SOP·규정) 의미 검색 — 현행 판만(폐기·초안 제외), 문서 번호·판·절·본문 조각·근거 노드. 출력은 {rows, provenance, scope, truncated}. 회사·사업장·공장은 입력으로 받지 않고 토큰 클레임에서 주입한다(구현안내서 12.2).",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "query": {"type": "string", "minLength": 2, "maxLength": 500},
+      "k": {"type": "integer", "minimum": 1, "maximum": 20, "default": 5},
+      "doc_id": {"type": "string"}
+     },
+     "required": ["query"],
+     "additionalProperties": false
+    }
+   },
+   {
+    "name": "get_clause",
+    "description": "문서 번호 + 절 번호 → 현행 판의 그 절 본문과 출처(문서·판·절). 없는 문서·절은 오류(본문을 만들지 않는다). 출력은 {rows, provenance, scope, truncated}. 회사·사업장·공장은 입력으로 받지 않고 토큰 클레임에서 주입한다(구현안내서 12.2).",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "doc_id": {"type": "string", "pattern": "^[A-Z]{2,5}-[A-Z]{2,4}-\\d{3}$"},
+      "clause": {"type": "string", "pattern": "^\\d+(\\.\\d+)*$"}
+     },
+     "required": ["doc_id", "clause"],
+     "additionalProperties": false
+    }
+   }
+  ]
+ }
+}

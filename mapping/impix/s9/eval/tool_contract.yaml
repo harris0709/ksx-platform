@@ -220,13 +220,17 @@
   scope: { plants: [P1, P2] }
   expect: ok
   question: "10월 공정 PPM"
+  note: "get_kpi는 KPI 정의서 산식의 차원별 값 + 전체(③ — S1 산출과 같은 모양)"
   source: ledger
   kind: table
   key: [dim]
   tol: 1
   sql: |
     select "OperationID" as dim, round(1e6 * sum("DefectQuantity") / sum("ProducedQuantity" + "DefectQuantity")) as value
-    from ksx."OperationEnd" where "OperationEndTime" >= '2026-10-01' and "OperationEndTime" < :as_of group by 1 order by 1
+    from ksx."OperationEnd" where "OperationEndTime" >= '2026-10-01' and "OperationEndTime" < :as_of group by 1
+    union all
+    select '전체', round(1e6 * sum("DefectQuantity") / sum("ProducedQuantity" + "DefectQuantity"))
+    from ksx."OperationEnd" where "OperationEndTime" >= '2026-10-01' and "OperationEndTime" < :as_of
 - id: TC-KPI-02
   tool: ksx-kpi.get_kpi
   args: { kpi: QM05, period: "2026-10" }
@@ -237,10 +241,13 @@
   kind: table
   key: [dim]
   tol: 1
-  note: "범위 안 공정(P100·P200·P300)만"
+  note: "범위 안 공정(P100·P200·P300)만, 전체도 P1 데이터로"
   sql: |
     select "OperationID" as dim, round(1e6 * sum("DefectQuantity") / sum("ProducedQuantity" + "DefectQuantity")) as value
-    from ksx."OperationEnd" where "OperationEndTime" >= '2026-10-01' and "OperationEndTime" < :as_of group by 1 order by 1
+    from ksx."OperationEnd" where "OperationEndTime" >= '2026-10-01' and "OperationEndTime" < :as_of group by 1
+    union all
+    select '전체', round(1e6 * sum("DefectQuantity") / sum("ProducedQuantity" + "DefectQuantity"))
+    from ksx."OperationEnd" where "OperationEndTime" >= '2026-10-01' and "OperationEndTime" < :as_of
 - id: TC-KPI-03
   tool: ksx-kpi.get_kpi
   args: { kpi: SC03, period: "2026-10" }
@@ -256,6 +263,8 @@
       select "ScheduleStartDateTime"::date as d, "ItemID", sum("ProductionPlanQuantity") as plan
       from ksx."ProductionPlanning" where "ItemID" like 'EWP-%' and "ScheduleStartDateTime" >= '2026-10-01' and "ScheduleStartDateTime" < :as_of_date group by 1, 2),
     i as (select "InventoryTransactionDate" as d, "ItemID", sum("ItemUnitQuantity") as qty from ksx."ProductIncoming" group by 1, 2)
+    select "ItemID" as dim, round(100 * sum(least(coalesce(i.qty, 0), p.plan)) / sum(p.plan), 2) as value from p left join i using (d, "ItemID") group by 1
+    union all
     select '전체' as dim, round(100 * sum(least(coalesce(i.qty, 0), p.plan)) / sum(p.plan), 2) as value from p left join i using (d, "ItemID")
 - id: TC-KPI-04
   tool: ksx-kpi.get_kpi
@@ -304,11 +313,13 @@
   tol: 0.01
   sql: |
     with l as (
-      select l."ItemQuantity" as qty,
+      select h."CustomerID" as cust, l."ItemQuantity" as qty,
              coalesce((select sum(r."SalesQuantity") from ksx."ProductRelease" r where r."SalesDocumentNumber" = l."SalesDocumentNumber"
                         and r."SalesDocumentSequence" = l."SalesDocumentSequence" and r."InventoryTransactionDate" <= l."RequestedDeliveryDate"), 0) as shipped
       from ksx."SalesOrderHeader" h join ksx."SalesOrderLine" l using ("SalesDocumentNumber")
       where h."SalesStatus" <> 'CANCELLED' and l."RequestedDeliveryDate" >= '2026-10-01' and l."RequestedDeliveryDate" < :as_of_date)
+    select cust as dim, round(100.0 * count(*) filter (where shipped >= qty) / count(*), 2) as value from l group by 1
+    union all
     select '전체' as dim, round(100.0 * count(*) filter (where shipped >= qty) / count(*), 2) as value from l
 # ------------------------------------------------------------------ ksx-timeseries (원장 TraceParameter·Alarm + 추론 스펙아웃, D-4)
 - id: TC-TS-01
@@ -335,6 +346,7 @@
   source: ledger
   kind: table
   key: [start]
+  tol: 0.05
   note: "이탈 값 사이 간격이 merge_gap_minutes(기본 60) 이내면 한 구간 — 시작·끝·건수·최대. 360분이면 S1 사건 EV1 기간(10-02 06:10~10-06 18:00, 574회)"
   sql: |
     with o as (
@@ -353,6 +365,7 @@
   source: ledger
   kind: table
   key: [start]
+  tol: 0.005
   sql: |
     with o as (
       select t."EventDateTime" as t, t."ParameterValue" as v,

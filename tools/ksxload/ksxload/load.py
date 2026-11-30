@@ -59,13 +59,14 @@ def ensure_batch_role(cfg: Config, out=print):
 def scope_rls(cfg: Config, out=print) -> dict:
     """표준·확장 테이블 전부에 범위 RLS(S9 D-5) + 배치 계정 권한. 다시 실행 가능."""
     import yaml
-    from .rls import BATCH_GRANTS, build_sql
+    from .rls import BATCH_GRANTS, build_sql, cleansing_view_sql
     gen = yaml.safe_load(open(rel(cfg.repo, cfg.raw.get("ksxgen", "ksxgen.yaml")), encoding="utf-8"))
     common = set(gen.get("common_graph_nouns") or [])
     texts = [open(rel(cfg.repo, p), encoding="utf-8").read() for p in cfg.raw["ddl"]]
     sql, kinds = build_sql(texts, common)
     psql(cfg.owner, BATCH_GRANTS)
     psql(cfg.owner, sql)
+    psql(cfg.owner, cleansing_view_sql(common))
     out("  범위 격리(RLS): " + " · ".join(f"{k} {n}" for k, n in sorted(kinds.items())) + " — 조회 계정은 세션 범위의 행만")
     return kinds
 

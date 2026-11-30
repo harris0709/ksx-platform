@@ -43,6 +43,8 @@ jobs:
         run: python tests/coverage/test_ksxgen.py
       - name: ksxkg 회귀 시험(S5 사업장 그래프 배정·N-Quads 분할·Ontop 합본)
         run: python tests/coverage/test_ksxkg.py
+      - name: ksxmcp 회귀 시험(S9 ③ 범위·생성 질의 검사·KPI 규칙·도구 스키마)
+        run: python tests/coverage/test_ksxmcp.py
       - name: S2 표준 매핑 완료 기준·최신 여부 (automap check)
         run: PYTHONPATH=tools/automap python -m automap check --plan mapping/impix/s2_plan.yaml
       - name: automap 회귀 시험
@@ -239,6 +241,23 @@ jobs:
           cat mapping/impix/S8_기능점검결과.md
           python -m ksxkg sync --skip-vectors | tee s8e.txt
           grep -q "속성 그래프 노드 .*(추가 0 · 변경 0 · 삭제 0)" s8e.txt && grep -q "속성 그래프 관계 .*(추가 0 · 변경 0 · 삭제 0)" s8e.txt
+      - name: S9 ③ MCP 도구 의존성(mcp SDK·jsonschema)
+        run: pip install "mcp>=1.9,<3" "jsonschema>=4.20"
+      - name: S9 ③ KPI 원장 대조(ksxmcp kpi-check — S1 산식 그대로 원장 데이터로, S1 값과 차이는 사유 필수)
+        env: { PYTHONPATH: "services/ksxmcp:tools/ksxkg" }
+        run: |
+          python -m ksxmcp kpi-check || { cat mapping/impix/S9_KPI원장대조.md; exit 1; }
+      - name: S9 ③ MCP 도구 계약 시험(ksxmcp contract — 서버 5개·도구 17종, 35건 전건)
+        timeout-minutes: 20
+        env: { FUSEKI_URL: "http://localhost:3030/ksx", PYTHONPATH: "services/ksxmcp:tools/ksxkg",
+               QDRANT_URL: "http://localhost:6333", EMBED_URL: "http://localhost:8082", RERANK_URL: "http://localhost:8083" }
+        run: |
+          set -o pipefail
+          python -m ksxmcp contract | tee mcp.txt || { cat mapping/impix/S9_도구계약결과.md; exit 1; }
+          cat mapping/impix/S9_도구계약결과.md
+      - name: S9 ③ MCP 서버 기동(stdio — 도구 목록·호출 한 번, 클레임 없으면 기동 거부)
+        env: { FUSEKI_URL: "http://localhost:3030/ksx", PYTHONPATH: "services/ksxmcp:tools/ksxkg" }
+        run: python tests/mcp/smoke_stdio.py
       - name: S5~S8 실패 시 Fuseki·Ontop·Qdrant·임베딩 로그
         if: failure()
         run: |
