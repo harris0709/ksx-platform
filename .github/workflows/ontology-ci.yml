@@ -124,6 +124,10 @@ jobs:
       - name: S9 원장 범위 격리(RLS — 조회 계정은 세션 범위의 행만, 적재 계정 기준값과 대조)
         run: bash tests/e2e/check_scope_rls.sh IMPIX HQ
         env: { PGUSER: "", PGPASSWORD: "" }
+      - name: S9 평가 세트(ksxkg evalset — 구조·정답 재산출 = answers.json·홀드아웃 봉인, D-3)
+        env: { PYTHONPATH: tools/ksxkg }
+        run: |
+          python -m ksxkg evalset --plan mapping/impix/s9_plan.yaml || { cat mapping/impix/S9_평가세트.md; exit 1; }
       - name: SC06-03 LOT 추적(표준 원장)
         run: |
           psql -d ksx -U ksx_loader -f etl/checks/impix/sc06_03_claim_lot_trace.sql | tee trace.txt

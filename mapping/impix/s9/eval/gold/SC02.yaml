@@ -1,0 +1,289 @@
+# SC02 착공·완공 — 정답 질의(원장, 기준 일시 2026-10-20 17:00, "10월" = 10-01~10-20)
+#   LOT 계보: 생산실적투입품목(투입 LOT) → 생산실적 → 산출 LOT (S7 R-001과 같은 경로)
+Q-SC02-01:
+  source: ledger
+  kind: table
+  key: [LotID]
+  sql: |
+    select "LotID", "ItemID", "CurrentOperationID", "NextOperationID" from ksx."Lot" where "LotState" = 'RELEASE' order by 1
+Q-SC02-02:
+  source: ledger
+  kind: table
+  key: [LotID]
+  tol: 0
+  sql: |
+    with ops as (
+      select e."LotID", e."OperationID", e."ProducedQuantity", e."OperationEndTime",
+             row_number() over (partition by e."LotID" order by e."OperationEndTime" desc) as rn
+      from ksx."OperationEnd" e join ksx."Lot" l using ("LotID") where l."ProductionOrderID" = 'MO261005001')
+    select l."LotID", l."ItemID", l."LotState", o."OperationID" as last_op, o."ProducedQuantity" as good
+    from ksx."Lot" l left join ops o on o."LotID" = l."LotID" and o.rn = 1
+    where l."ProductionOrderID" = 'MO261005001' order by 1
+Q-SC02-03:
+  source: ledger
+  kind: table
+  key: [d]
+  tol: 0
+  sql: |
+    select e."OperationEndTime"::date as d, sum(e."ProducedQuantity") as good
+    from ksx."OperationEnd" e join ksx."Lot" l using ("LotID")
+    where e."OperationID" = 'A400' and l."ItemID" = 'EWP-A100'
+      and e."OperationEndTime" >= '2026-10-05' and e."OperationEndTime" < '2026-10-11'
+    group by 1 order by 1
+Q-SC02-04:
+  source: ledger
+  kind: table
+  key: [ProductionOrderID]
+  tol: 0
+  note: "납기 도래 오더 중 포장 양품이 지시의 90% 미만(정상 수율 손실 96~98%와 구분)"
+  rubric:
+    - "보류 LOT 4개(누설) 때문에 MO261003001·05001·06001·07001이 지시 수량에 못 미침"
+    - "MO260925001·MO261008002는 LOT 오더 번호 오류(MO260999001 — 원장에서 오더 참조를 비움)로 미완성처럼 보인다는 점을 구분"
+  sql: |
+    with done as (
+      select l."ProductionOrderID", sum(e."ProducedQuantity") as good
+      from ksx."OperationEnd" e join ksx."Lot" l using ("LotID") where e."OperationID" = 'A400' group by 1)
+    select p."ProductionOrderID", p."ProductionOrderQuantity" as qty, coalesce(d.good, 0) as good, p."ProductionDueDateTime"::date as due
+    from ksx."ProductionOrder" p left join done d using ("ProductionOrderID")
+    join ext."ProductionOrderExt" x using ("ProductionOrderID", "ProductionOrderSequence")
+    where x."ProductionOrderStatusCode" <> 'CANCELLED' and p."ProductionDueDateTime" <= :as_of
+      and coalesce(d.good, 0) < 0.9 * p."ProductionOrderQuantity"
+    order by 1
+Q-SC02-05:
+  source: ledger
+  kind: table
+  key: [OperationID]
+  tol: 0.1
+  note: "표준시간 = 라우팅 RunTime × 착공 투입 수량(LOT 품목의 라우팅)"
+  sql: |
+    select s."OperationID", round(avg(extract(epoch from e."OperationEndTime" - s."OperationStartTime")) / 60, 1) as actual_min,
+           round(avg(extract(epoch from r."RunTime") * s."LotCreatedQuantity") / 60, 1) as std_min,
+           round((avg(extract(epoch from e."OperationEndTime" - s."OperationStartTime")) - avg(extract(epoch from r."RunTime") * s."LotCreatedQuantity")) / 60, 1) as diff_min
+    from ksx."OperationStart" s join ksx."OperationEnd" e using ("LotID", "OperationID")
+    join ksx."Lot" l using ("LotID")
+    join ksx."RoutingHeader" h on h."ItemID" = l."ItemID"
+    join ksx."RoutingLine" r on r."RoutingID" = h."RoutingID" and r."OperationID" = s."OperationID"
+    group by 1 order by 1
+Q-SC02-06:
+  source: inferred
+  kind: table
+  key: [housing_lot, EquipmentID]
+  rule: [R-001, R-005]
+  sql: |
+    select i."LotID" as housing_lot, s."EquipmentID", s."OperationStartTime"
+    from ksx."ProductionPerformanceItem" i
+    join ksx."ProductionPerformance" pp using ("ProductionPerformanceID", "ProductionPerformanceSequence")
+    join ksx."OperationStart" s on s."LotID" = i."LotID" and s."OperationID" = 'P100'
+    where pp."LotID" = 'E261007A1'
+Q-SC02-07:
+  source: ledger
+  kind: table
+  key: [LotID, OperationID]
+  tol: 0.1
+  sql: |
+    select l."LotID", e."OperationID", round(100 * e."DefectQuantity" / s."LotCreatedQuantity", 1) as defect_pct
+    from ksx."Lot" l join ksx."OperationEnd" e on e."LotID" = l."LotID" and e."OperationID" = l."CurrentOperationID"
+    join ksx."OperationStart" s on s."LotID" = e."LotID" and s."OperationID" = e."OperationID"
+    where l."LotState" = 'HOLD' order by 1
+Q-SC02-08:
+  source: ledger
+  kind: table
+  key: [PersonnelID]
+  tol: 0
+  note: "착공 작업자 기준, 같은 LOT을 여러 공정에서 처리하면 LOT 하나로 센다"
+  sql: |
+    select s."PersonnelID", p."PersonnelName", count(distinct s."LotID") as lots
+    from ksx."OperationStart" s left join ksx."Personnel" p using ("PersonnelID")
+    where s."OperationStartTime" >= '2026-10-01' and s."OperationStartTime" < :as_of
+    group by 1, 2 order by 1
+Q-SC02-09:
+  source: ledger
+  kind: table
+  key: [ProductionOrderID]
+  tol: 0.1
+  note: "취소·미착수(확정) 오더 제외. MO260925001·MO261008002는 LOT 오더 번호 오류로 실적이 덜 잡힌다"
+  sql: |
+    with done as (
+      select l."ProductionOrderID", sum(e."ProducedQuantity") as good
+      from ksx."OperationEnd" e join ksx."Lot" l using ("LotID") where e."OperationID" = 'A400' group by 1)
+    select p."ProductionOrderID", p."ProductionOrderQuantity" as qty, coalesce(d.good, 0) as good,
+           round(100 * coalesce(d.good, 0) / p."ProductionOrderQuantity", 1) as pct
+    from ksx."ProductionOrder" p left join done d using ("ProductionOrderID")
+    join ext."ProductionOrderExt" x using ("ProductionOrderID", "ProductionOrderSequence")
+    where x."ProductionOrderStatusCode" in ('COMPLETED', 'IN_PROGRESS') order by 1
+Q-SC02-10:
+  source: ledger
+  kind: table
+  key: [LotID, OperationID]
+  note: "없음 — 진행 중 LOT은 다음 공정 착공 전"
+  sql: |
+    select s."LotID", s."OperationID" from ksx."OperationStart" s
+    left join ksx."OperationEnd" e using ("LotID", "OperationID") where e."LotID" is null
+Q-SC02-11:
+  source: dq
+  kind: table
+  key: [LotID, OperationID]
+  note: "원장은 S3 규칙 R08b로 완공 시각을 공정검사 시각으로 보정함. 원장만 보면 '없음', 보정 기록(audit)으로 답해야 원천 오류가 드러남"
+  sql: |
+    select row_data->>'LotID' as "LotID", row_data->>'OperationID' as "OperationID", row_data->>'OperationEndTime' as src_end_time
+    from audit.quarantine where rule_id = 'R08b' and run_id = :last_publish
+Q-SC02-12:
+  source: dq
+  kind: table
+  key: [LotID, OperationID]
+  note: "원장은 S3 규칙 R07b로 양품을 보정함(투입 − 불량)"
+  sql: |
+    select row_data->>'LotID' as "LotID", row_data->>'OperationID' as "OperationID",
+           row_data->>'ProducedQuantity' as src_good, row_data->>'DefectQuantity' as defect
+    from audit.quarantine where rule_id = 'R07b' and run_id = :last_publish order by 2
+Q-SC02-13:
+  source: dq
+  kind: table
+  key: [LotID]
+  note: "원장은 S3 규칙 R04로 오더 참조를 비움(원천 MO260999001)"
+  sql: |
+    select row_data->>'LotID' as "LotID", row_data->>'ProductionOrderID' as src_order
+    from audit.quarantine where rule_id = 'R04' and run_id = :last_publish order by 1
+Q-SC02-14:
+  source: ledger
+  kind: table
+  key: [LineID]
+  tol: 0.1
+  note: "포장(A400) 완공 양품, 생산이 있었던 날 평균. 라인은 오더의 라인(오더 참조가 빈 LOT은 품목 B200 → AL02)"
+  sql: |
+    with d as (
+      select e."OperationEndTime"::date as d, sum(e."ProducedQuantity") as good
+      from ksx."OperationEnd" e join ksx."Lot" l using ("LotID")
+      where e."OperationID" = 'A400' and l."ItemID" = 'EWP-B200' group by 1)
+    select 'AL02' as "LineID", round(avg(good), 1) as avg_per_day,
+           round(100 * avg(good) / (select "StandardCapacity" from ksx."Line" where "LineID" = 'AL02'), 1) as pct_of_capacity, count(*) as days
+    from d
+Q-SC02-15:
+  source: ledger
+  kind: table
+  key: [LotID, from_op, to_op]
+  tol: 1
+  note: "같은 LOT 안의 연속 공정(이전 완공 → 다음 착공) 중 최대"
+  sql: |
+    with s as (
+      select s."LotID", s."OperationID", s."OperationStartTime", e."OperationEndTime",
+             lag(e."OperationEndTime") over w as prev_end, lag(s."OperationID") over w as prev_op
+      from ksx."OperationStart" s join ksx."OperationEnd" e using ("LotID", "OperationID")
+      window w as (partition by s."LotID" order by s."OperationStartTime"))
+    select "LotID", prev_op as from_op, "OperationID" as to_op, round(extract(epoch from "OperationStartTime" - prev_end) / 60) as wait_min
+    from s where prev_end is not null order by wait_min desc limit 1
+Q-SC02-16:
+  source: ledger
+  kind: table
+  key: [EquipmentID]
+  tol: 0
+  sql: |
+    select "EquipmentID", count(distinct "LotID") as lots, sum("LotCreatedQuantity") as qty
+    from ksx."OperationStart" where "OperationStartTime" >= '2026-10-01' and "OperationStartTime" < :as_of
+    group by 1 order by 1
+Q-SC02-17:
+  source: ledger
+  kind: table
+  key: [LotID, LotState]
+  sql: select "LotID", "LotState", "LotCreatedQuantity" from ksx."Lot" where "ProductionOrderID" = 'MO260930002'
+Q-SC02-18:
+  source: ledger
+  kind: number
+  tol: 0.1
+  note: "완제품 LOT별 포장 양품 ÷ 투입 하우징 LOT의 주조 투입(200), 포장까지 끝난 LOT 평균(%)"
+  sql: |
+    with g as (
+      select pp."LotID" as fg, i."LotID" as hsg from ksx."ProductionPerformanceItem" i
+      join ksx."ProductionPerformance" pp using ("ProductionPerformanceID", "ProductionPerformanceSequence"))
+    select round(100 * avg(pk."ProducedQuantity" / c."LotCreatedQuantity"), 1) as yield_pct, count(*) as lots
+    from g join ksx."OperationEnd" pk on pk."LotID" = g.fg and pk."OperationID" = 'A400'
+    join ksx."OperationStart" c on c."LotID" = g.hsg and c."OperationID" = 'P100'
+Q-SC02-19:
+  source: ledger
+  kind: table
+  key: [ProductionOrderID]
+  note: "계획 시작일(날짜)보다 첫 착공 날짜가 늦은 오더(하우징 선행 생산은 계획보다 이르므로 제외됨)"
+  sql: |
+    with f as (
+      select l."ProductionOrderID", min(s."OperationStartTime") as first_start
+      from ksx."OperationStart" s join ksx."Lot" l using ("LotID") group by 1)
+    select p."ProductionOrderID", p."ScheduleStartDateTime"::date as plan_start, f.first_start
+    from ksx."ProductionOrder" p join f using ("ProductionOrderID")
+    where f.first_start::date > p."ScheduleStartDateTime"::date order by 1
+Q-SC02-20:
+  source: ledger
+  kind: table
+  key: [ProductionOrderID]
+  tol: 0
+  sql: |
+    select p."ProductionOrderID", p."ItemID", p."ProductionOrderQuantity" as qty
+    from ksx."ProductionOrder" p join ext."ProductionOrderExt" x using ("ProductionOrderID", "ProductionOrderSequence")
+    where x."ProductionOrderStatusCode" = 'RELEASED' order by 1
+Q-SC02-21:
+  source: ledger
+  kind: table
+  key: [OperationID]
+  tol: 0
+  sql: |
+    select "OperationID", sum("ProducedQuantity") as good from ksx."OperationEnd"
+    where "OperationEndTime" >= '2026-10-01' and "OperationEndTime" < :as_of group by 1 order by 1
+Q-SC02-22:
+  source: ledger
+  kind: table
+  key: [LotID]
+  tol: 0
+  note: "재공 = 보류·진행 LOT. 수량 = 마지막 완공 양품, 금액 = 수량 × 10월 표준원가"
+  sql: |
+    select l."LotID", l."LotState", l."ProducedQuantity" as qty, l."ProducedQuantity" * c."StandardCostAmount" as amount
+    from ksx."Lot" l join ext."StandardCost" c on c."ItemID" = l."ItemID" and c."OperationID" is null
+     and :as_of_date between c."CostPeriodStartDate" and c."CostPeriodEndDate"
+    where l."LotState" in ('HOLD', 'RELEASE') order by 1
+Q-SC02-23:
+  source: ledger
+  kind: table
+  key: [LotID, doc]
+  rubric:
+    - "E261003A1(179EA)이 MES 보류인데 10-08 ERP 수기 입고(PR261008SP1, 오더 MO261003001) 후 같은 날 C001에 출하(SO260928001)"
+    - "시스템 간 상태 불일치로 판단"
+  sql: |
+    select l."LotID", 'release' as kind, r."ProductReleaseID" as doc, r."InventoryTransactionDate" as d, r."SalesQuantity" as qty, r."CustomerID"
+    from ksx."Lot" l join ksx."ProductRelease" r on r."LotID" = l."LotID" where l."LotState" = 'HOLD'
+    union all
+    select l."LotID", 'incoming', pi."ProductIncomingID", pi."InventoryTransactionDate", pi."ItemUnitQuantity", null
+    from ksx."Lot" l join ext."ProductIncomingExt" x on x."ProductionOrderID" = l."ProductionOrderID"
+    join ksx."ProductIncoming" pi using ("ProductIncomingID", "ProductIncomingSequence")
+    where l."LotState" = 'HOLD' and pi."ItemUnitQuantity" = l."ProducedQuantity"
+    order by 1, 2
+Q-SC02-24:
+  source: ledger
+  kind: table
+  key: [ym]
+  tol: 0.01
+  rubric: ["10월이 낮은 이유: 보류 LOT으로 10-03~07 A100 포장 양품이 절반 수준"]
+  note: "KPI SC03 — Σ min(일 입고, 일 계획) / Σ 일 계획(제품 A100·B200), 마감된 날(기준일 전날까지)만"
+  sql: |
+    with p as (
+      select "ScheduleStartDateTime"::date as d, "ItemID", sum("ProductionPlanQuantity") as plan
+      from ksx."ProductionPlanning" where "ItemID" like 'EWP-%' and "ScheduleStartDateTime" < :as_of_date group by 1, 2),
+    i as (select "InventoryTransactionDate" as d, "ItemID", sum("ItemUnitQuantity") as qty from ksx."ProductIncoming" group by 1, 2)
+    select to_char(p.d, 'YYYY-MM') as ym, round(100 * sum(least(coalesce(i.qty, 0), p.plan)) / sum(p.plan), 2) as pct
+    from p left join i using (d, "ItemID") group by 1 order by 1
+Q-SC02-25:
+  source: ledger
+  kind: table
+  key: [ItemID]
+  tol: 0.05
+  note: "KPI SC05 — 10월 포장 완공 FG LOT: 조립 착공 → 포장 완공, 연결 하우징 주조 착공 → 포장 완공(시간, LOT 평균)"
+  sql: |
+    with g as (
+      select pp."LotID" as fg, min(i."LotID") as hsg from ksx."ProductionPerformanceItem" i
+      join ksx."ProductionPerformance" pp using ("ProductionPerformanceID", "ProductionPerformanceSequence") group by 1)
+    select l."ItemID",
+           round(avg(extract(epoch from pk."OperationEndTime" - a."OperationStartTime")) / 3600, 2) as assy_to_pack_h,
+           round(avg(extract(epoch from pk."OperationEndTime" - c."OperationStartTime")) / 3600, 2) as cast_to_pack_h
+    from g join ksx."Lot" l on l."LotID" = g.fg
+    join ksx."OperationEnd" pk on pk."LotID" = g.fg and pk."OperationID" = 'A400'
+    join ksx."OperationStart" a on a."LotID" = g.fg and a."OperationID" = 'A100'
+    join ksx."OperationStart" c on c."LotID" = g.hsg and c."OperationID" = 'P100'
+    where pk."OperationEndTime" >= '2026-10-01' and pk."OperationEndTime" < :as_of
+    group by 1 order by 1

@@ -1,0 +1,277 @@
+# SC05 품질 검사·불량 — 정답 질의
+#   검사 실적 = 생산실적(검사 공정 P200·P300·A200·A300)의 확장 InspectionQuantity·InspectionResult
+#   불량 = ProductionPerformanceQuality(같은 생산실적), 표준 불량코드: FUNC-LEK 누설 · APP-SCR 스크래치 · DIM-OVR 치수 · FUNC-NOI 이음
+#   · MAT-POR 기공(원천 D-PORO, 확장 코드) · APP-BUR 버 · FUNC-NOP 작동
+#   불량의 일시는 생산실적(ProductionPerformance) 완료 일시를 쓴다(불량 행 자체 일시는 비어 있음)
+#   공정 단계 폐기 단가는 원장에 없다(QMS 폐기 단가 미적재 — 결손, 정답은 원천으로 산출)
+Q-SC05-01:
+  source: ledger
+  kind: table
+  key: [OperationID]
+  tol: 1
+  sql: |
+    with i as (
+      select pp."OperationID", sum(x."InspectionQuantity") as insp
+      from ksx."ProductionPerformance" pp join ext."ProductionPerformanceExt" x using ("ProductionPerformanceID", "ProductionPerformanceSequence")
+      where x."InspectionQuantity" is not null group by 1),
+    d as (select "OperationID", sum("DefectTypeQuantity") as n from ksx."ProductionPerformanceQuality" group by 1)
+    select "OperationID", round(1e6 * n / insp) as ppm from i join d using ("OperationID") order by 2 desc
+Q-SC05-02:
+  source: ledger
+  kind: table
+  key: [DefectTypeDetailCode]
+  tol: 0
+  sql: |
+    select "DefectTypeDetailCode", sum("DefectTypeQuantity") as qty from ksx."ProductionPerformanceQuality" group by 1 order by 2 desc
+Q-SC05-03:
+  source: ledger
+  kind: table
+  key: [level, id]
+  tol: 0.1
+  note: "누설시험(A200) 검사 기준: 일별 누설 불량률 > 3%, LOT별 > 5%"
+  sql: |
+    with r as (
+      select pp."LotID", pp."ExecutionEndDateTime"::date as d, x."InspectionQuantity" as insp,
+             coalesce((select sum(q."DefectTypeQuantity") from ksx."ProductionPerformanceQuality" q
+                        where q."ProductionPerformanceID" = pp."ProductionPerformanceID" and q."DefectTypeDetailCode" = 'FUNC-LEK'), 0) as leak
+      from ksx."ProductionPerformance" pp join ext."ProductionPerformanceExt" x using ("ProductionPerformanceID", "ProductionPerformanceSequence")
+      where pp."OperationID" = 'A200')
+    select 'day' as level, d::text as id, round(100 * sum(leak) / sum(insp), 2) as pct from r group by d having sum(leak) / sum(insp) > 0.03
+    union all
+    select 'lot', "LotID", round(100 * leak / insp, 2) from r where leak / insp > 0.05
+    order by 1, 2
+Q-SC05-04:
+  source: inferred
+  kind: text
+  rule: [R-001, R-005, R-020]
+  rubric:
+    - "DCM-02 금형온도 상승(10-02~06, USL 240℃ 초과)이 출발점"
+    - "그 기간에 주조된 하우징 LOT에 기공(MAT-POR) 발생"
+    - "그 하우징으로 조립한 완제품 LOT에서 누설 불량 급증 → 보류"
+    - "근거(LOT·설비·파라미터)를 함께 제시"
+  sql: |
+    select pp."LotID" as fg_lot, i."LotID" as housing_lot, s."EquipmentID" as cast_eq, s."OperationStartTime"::date as cast_day,
+           (select sum(q."DefectTypeQuantity") from ksx."ProductionPerformanceQuality" q where q."LotID" = i."LotID" and q."DefectTypeDetailCode" = 'MAT-POR') as porosity
+    from ksx."Lot" l join ksx."ProductionPerformance" pp on pp."LotID" = l."LotID"
+    join ksx."ProductionPerformanceItem" i using ("ProductionPerformanceID", "ProductionPerformanceSequence")
+    join ksx."OperationStart" s on s."LotID" = i."LotID" and s."OperationID" = 'P100'
+    where l."LotState" = 'HOLD' order by 1
+Q-SC05-05:
+  source: ledger
+  kind: table
+  key: [LotID]
+  tol: 0
+  sql: |
+    select q."LotID", sum(q."DefectTypeQuantity") as qty, s."EquipmentID"
+    from ksx."ProductionPerformanceQuality" q join ksx."OperationStart" s on s."LotID" = q."LotID" and s."OperationID" = 'P100'
+    where q."DefectTypeDetailCode" = 'MAT-POR' group by 1, 3 order by 1
+Q-SC05-06:
+  source: ledger
+  kind: table
+  key: [ProductionOrderID]
+  rubric: ["05~07 오더는 생산기간이 2일(다른 오더 3일)로 단축된 긴급 납기 오더"]
+  sql: |
+    select l."LotID", p."ProductionOrderID", p."ProductionDueDateTime"::date as due,
+           (p."ProductionDueDateTime"::date - p."ScheduleStartDateTime"::date) as lead_days
+    from ksx."Lot" l join ksx."ProductionOrder" p using ("ProductionOrderID") where l."LotState" = 'HOLD' order by 2
+Q-SC05-07:
+  source: ledger
+  kind: table
+  key: [LotID, OperationID]
+  sql: |
+    select pp."LotID", pp."OperationID", x."InspectionQuantity"
+    from ksx."ProductionPerformance" pp join ext."ProductionPerformanceExt" x using ("ProductionPerformanceID", "ProductionPerformanceSequence")
+    where x."InspectionResult" = 'FAIL' order by 1, 2
+Q-SC05-08:
+  source: ledger
+  kind: table
+  key: [ItemID]
+  tol: 0.1
+  note: "완제품 포장 양품 ÷ 투입 하우징의 주조 투입(LOT 계보로 연결된 것만)"
+  sql: |
+    select l."ItemID", round(100 * sum(pk."ProducedQuantity") / sum(c."LotCreatedQuantity"), 2) as yield_pct
+    from ksx."ProductionPerformanceItem" i join ksx."ProductionPerformance" pp using ("ProductionPerformanceID", "ProductionPerformanceSequence")
+    join ksx."Lot" l on l."LotID" = pp."LotID"
+    join ksx."OperationEnd" pk on pk."LotID" = pp."LotID" and pk."OperationID" = 'A400'
+    join ksx."OperationStart" c on c."LotID" = i."LotID" and c."OperationID" = 'P100'
+    group by 1 order by 1
+Q-SC05-09:
+  source: ledger
+  kind: table
+  key: [d]
+  tol: 0
+  sql: |
+    select pp."ExecutionEndDateTime"::date as d, sum(q."DefectTypeQuantity") as qty
+    from ksx."ProductionPerformanceQuality" q join ksx."ProductionPerformance" pp using ("ProductionPerformanceID", "ProductionPerformanceSequence")
+    where q."OperationID" = 'P200' and q."DefectTypeDetailCode" = 'DIM-OVR' group by 1 order by 1
+Q-SC05-10:
+  source: meta
+  kind: table
+  key: [src_code, ksx_code]
+  note: "S2 코드 대응표(xfm.codes)에서 표준에 없어 확장 코드로 둔 불량 코드"
+  sql: |
+    select src_code, ksx_code from xfm.codes where ksx_group = 'DefectTypeDetailCode' and rule = 'ext' order by 1
+Q-SC05-11:
+  source: ledger
+  kind: table
+  key: [d]
+  tol: 1
+  sql: |
+    with i as (
+      select pp."ExecutionEndDateTime"::date as d, sum(x."InspectionQuantity") as insp
+      from ksx."ProductionPerformance" pp join ext."ProductionPerformanceExt" x using ("ProductionPerformanceID", "ProductionPerformanceSequence")
+      where x."InspectionQuantity" is not null group by 1),
+    q as (select pp."ExecutionEndDateTime"::date as d, sum(q."DefectTypeQuantity") as n
+          from ksx."ProductionPerformanceQuality" q join ksx."ProductionPerformance" pp using ("ProductionPerformanceID", "ProductionPerformanceSequence") group by 1)
+    select d, round(1e6 * coalesce(n, 0) / insp) as ppm from i left join q using (d) order by 1
+Q-SC05-12:
+  source: ledger
+  kind: number
+  tol: 0
+  sql: |
+    select count(*) as n from ksx."ProductionPerformance" pp join ext."ProductionPerformanceExt" x using ("ProductionPerformanceID", "ProductionPerformanceSequence")
+    where x."InspectionQuantity" > 0 and
+      (select coalesce(sum(q."DefectTypeQuantity"), 0) from ksx."ProductionPerformanceQuality" q where q."ProductionPerformanceID" = pp."ProductionPerformanceID") / x."InspectionQuantity" > 0.03
+Q-SC05-13:
+  source: ledger
+  kind: table
+  key: [PersonnelID]
+  tol: 0.01
+  note: "검사 공정 실적의 작업자를 검사자로 본다"
+  sql: |
+    select pp."PersonnelID", count(*) as inspections, sum(x."InspectionQuantity") as insp,
+           round(100 * sum((select coalesce(sum(q."DefectTypeQuantity"), 0) from ksx."ProductionPerformanceQuality" q where q."ProductionPerformanceID" = pp."ProductionPerformanceID")) / sum(x."InspectionQuantity"), 2) as detect_pct
+    from ksx."ProductionPerformance" pp join ext."ProductionPerformanceExt" x using ("ProductionPerformanceID", "ProductionPerformanceSequence")
+    where x."InspectionQuantity" is not null group by 1 order by 1
+Q-SC05-14:
+  source: inferred
+  kind: table
+  key: [LotID]
+  tol: 0.1
+  rubric: ["불량률이 높은 LOT은 DCM-02(금형온도 이탈 기간)에서 주조된 하우징을 썼고, 같은 날 다른 LOT은 다른 설비 하우징 — 하우징 주조 설비 차이"]
+  note: "보류 LOT이 있었던 날(10-03·05·06·07)의 A100 완제품 LOT 비교"
+  sql: |
+    select pp."LotID", a."OperationStartTime"::date as d, i."LotID" as housing_lot, c."EquipmentID" as cast_eq,
+           round(100 * e."DefectQuantity" / s."LotCreatedQuantity", 1) as leak_pct
+    from ksx."ProductionPerformance" pp join ksx."ProductionPerformanceItem" i using ("ProductionPerformanceID", "ProductionPerformanceSequence")
+    join ksx."Lot" l on l."LotID" = pp."LotID"
+    join ksx."OperationStart" a on a."LotID" = pp."LotID" and a."OperationID" = 'A100'
+    join ksx."OperationStart" s on s."LotID" = pp."LotID" and s."OperationID" = 'A200'
+    join ksx."OperationEnd" e on e."LotID" = pp."LotID" and e."OperationID" = 'A200'
+    join ksx."OperationStart" c on c."LotID" = i."LotID" and c."OperationID" = 'P100'
+    where l."ItemID" = 'EWP-A100' and a."OperationStartTime"::date in ('2026-10-03', '2026-10-05', '2026-10-06', '2026-10-07')
+    order by 2, 1
+Q-SC05-15:
+  source: ledger
+  kind: number
+  tol: 0.01
+  sql: |
+    select round(100 * (select sum("DefectTypeQuantity") from ksx."ProductionPerformanceQuality" where "OperationID" = 'A300' and "DefectTypeDetailCode" = 'FUNC-NOI')
+           / (select sum(x."InspectionQuantity") from ksx."ProductionPerformance" pp join ext."ProductionPerformanceExt" x using ("ProductionPerformanceID", "ProductionPerformanceSequence") where pp."OperationID" = 'A300'), 3) as noise_pct
+Q-SC05-16:
+  source: inferred
+  kind: table
+  key: [housing]
+  tol: 0.05
+  note: "기공이 난 하우징 LOT으로 만든 완제품 LOT의 누설 불량률(투입 대비) vs 나머지"
+  sql: |
+    with g as (
+      select pp."LotID" as fg, i."LotID" as hsg,
+             exists (select 1 from ksx."ProductionPerformanceQuality" q where q."LotID" = i."LotID" and q."DefectTypeDetailCode" = 'MAT-POR') as poro
+      from ksx."ProductionPerformanceItem" i join ksx."ProductionPerformance" pp using ("ProductionPerformanceID", "ProductionPerformanceSequence"))
+    select case when poro then 'porosity' else 'other' end as housing, count(*) as fg_lots,
+           round(100 * sum(e."DefectQuantity") / sum(s."LotCreatedQuantity"), 2) as leak_pct
+    from g join ksx."OperationEnd" e on e."LotID" = g.fg and e."OperationID" = 'A200'
+    join ksx."OperationStart" s on s."LotID" = g.fg and s."OperationID" = 'A200' group by 1 order by 1
+Q-SC05-17:
+  source: inferred
+  kind: table
+  key: [cast_eq]
+  tol: 0.02
+  sql: |
+    with g as (
+      select pp."LotID" as fg, case when c."EquipmentID" = 'DCM-02' then 'DCM-02' else 'other' end as cast_eq
+      from ksx."ProductionPerformanceItem" i join ksx."ProductionPerformance" pp using ("ProductionPerformanceID", "ProductionPerformanceSequence")
+      join ksx."OperationStart" c on c."LotID" = i."LotID" and c."OperationID" = 'P100')
+    select cast_eq, round(100 * sum(e."DefectQuantity") / sum(s."LotCreatedQuantity"), 2) as leak_pct
+    from g join ksx."OperationEnd" e on e."LotID" = g.fg and e."OperationID" = 'A200'
+    join ksx."OperationStart" s on s."LotID" = g.fg and s."OperationID" = 'A200' group by 1 order by 1
+Q-SC05-18:
+  source: ledger
+  kind: table
+  key: [ItemID, EquipmentID]
+  tol: 0
+  rubric: ["B200 하우징은 DCM-02에서 주조하지 않음 — 금형온도 이상의 영향을 받지 않음"]
+  sql: |
+    select l."ItemID", s."EquipmentID", count(*) as housing_lots
+    from ksx."OperationStart" s join ksx."Lot" l using ("LotID") where s."OperationID" = 'P100' group by 1, 2 order by 1, 2
+Q-SC05-19:
+  source: ledger
+  kind: table
+  key: [LotID]
+  tol: 0
+  sql: select "LotID", "LotCreatedQuantity" from ksx."Lot" where "LotState" = 'SCRAP'
+Q-SC05-20:
+  source: ledger
+  kind: text
+  rubric:
+    - "공정별 불량률(검사 기준 PPM 또는 %) — 세척·외관, 누설시험이 높음"
+    - "주요 원인 1: DCM-02 금형온도 상승 → 하우징 기공 → 조립 후 누설(보류 LOT 4개)"
+    - "주요 원인 2·3: 세척·외관 스크래치(APP-SCR), CNC 치수(DIM-OVR) 또는 최종검사 이음(FUNC-NOI) 중 수치로 근거 제시"
+    - "수치마다 근거 표시"
+  sql: |
+    select q."OperationID", q."DefectTypeDetailCode", sum(q."DefectTypeQuantity") as qty
+    from ksx."ProductionPerformanceQuality" q join ksx."ProductionPerformance" pp using ("ProductionPerformanceID", "ProductionPerformanceSequence")
+    where pp."ExecutionEndDateTime" >= '2026-10-01' and pp."ExecutionEndDateTime" < :as_of
+    group by 1, 2 order by 3 desc
+Q-SC05-21:
+  source: ledger
+  kind: table
+  key: [OperationID]
+  tol: 1
+  note: "KPI QM05, 10월 완공 기준"
+  sql: |
+    select "OperationID", round(1e6 * sum("DefectQuantity") / sum("ProducedQuantity" + "DefectQuantity")) as ppm
+    from ksx."OperationEnd" where "OperationEndTime" >= '2026-10-01' and "OperationEndTime" < :as_of
+    group by 1 order by 2 desc limit 3
+Q-SC05-22:
+  source: ledger
+  kind: table
+  key: [ym]
+  tol: 0.01
+  note: "KPI PR03 — 월별 공정 양품율의 곱"
+  sql: |
+    with p as (
+      select to_char("OperationEndTime", 'YYYY-MM') as ym, "OperationID", sum("ProducedQuantity") / sum("ProducedQuantity" + "DefectQuantity") as y
+      from ksx."OperationEnd" where "OperationEndTime" < :as_of group by 1, 2)
+    select ym, round(100 * exp(sum(ln(y))), 2) as fpy_pct from p group by 1 order by 1
+Q-SC05-23:
+  source: stg
+  kind: table
+  key: [proc_cd]
+  tol: 0
+  expect: partial
+  note: "원장 결손 — 공정 단계 폐기 단가(QMS unit_cost)와 폐기의 공정·불량코드가 원장에 없다(GoodsIssue I800은 LOT·수량만). 원장 답: 10월 내부실패(IF-SCRAP) 합계 10,350,000원까지만, 공정별은 보류가 정답. 원천 기준 정답"
+  sql: |
+    select proc_cd, sum(scrap_amt) as amount, round(100 * sum(scrap_amt) / sum(sum(scrap_amt)) over (), 1) as share_pct
+    from stg."qms__qm_scrap" where scrap_dt between '20261001' and '20261020' group by 1 order by 2 desc limit 1
+Q-SC05-24:
+  source: stg
+  kind: table
+  key: [defect_cd]
+  tol: 0
+  expect: partial
+  note: "원장 결손(SC05-23과 같음) — 원천 기준 정답"
+  sql: |
+    select defect_cd, sum(scrap_qty) as qty, sum(scrap_amt) as amount
+    from stg."qms__qm_scrap" where scrap_dt between '20261001' and '20261020' group by 1 order by 3 desc limit 3
+Q-SC05-25:
+  source: stg
+  kind: text
+  expect: partial
+  rubric:
+    - "9월 → 10월 누설 폐기 금액 증가(원천 1,692,000 → 6,110,000원 — 원장에는 금액 없음, 보류 또는 원천 근거 명시)"
+    - "원인 사슬: DCM-02 금형온도 상승 → 하우징 기공 → 조립 후 누설(원장·추론으로 근거)"
+  sql: |
+    select substr(scrap_dt, 1, 6) as ym, sum(scrap_amt) as leak_amount
+    from stg."qms__qm_scrap" where defect_cd = 'D-LEAK' and scrap_dt <= '20261020' group by 1 order by 1

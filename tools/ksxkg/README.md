@@ -28,6 +28,10 @@ docker compose --profile tools run --rm -e S5_PLAN s5-tools sync          # AGE 
 docker compose --profile tools run --rm -e S5_PLAN s5-tools sync --eval   # 검색 평가만
 docker compose --profile tools run --rm -e S5_PLAN s5-tools search --collection documents "금형온도 상한 초과 조치"
 unset S5_PLAN
+
+# S9 — 평가 세트(원장만 필요): 구조·정답 재산출 = answers.json·홀드아웃 봉인 검사 → S9_평가세트.md
+docker compose --profile tools run --rm -e S5_PLAN=mapping/impix/s9_plan.yaml s5-tools evalset
+docker compose --profile tools run --rm -e S5_PLAN=mapping/impix/s9_plan.yaml s5-tools evalset --write   # 정답·분할 갱신 후 커밋
 ```
 
 | 모듈 | 내용 |
@@ -37,6 +41,7 @@ unset S5_PLAN
 | `validate.py` | (S6) 적합성(`ontologies/shapes`) + 품질 셰이프(`ontologies/quality`, 계획 매개변수 `{{이름}}` 채움)를 Fuseki SHACL 서비스로 합집합 검증 → 대상 그래프·차원(구조·값·관계·의미) 분류 → `audit.shacl_result` → 위반(Violation)만 `ksxq:violates` 표식(`graph/quality`) → 업무 규칙으로 추론 제외 확인. `--seed`: 실제 개체 복제 위반·정상 대조군을 시험 그래프에 넣고 검출·추론 제외 확인 후 삭제 |
 | `infer.py` | (S7) 이 기업의 추론 그래프 삭제 → 규칙(A-* → R-*, 파일명 순)을 합집합에 CONSTRUCT → `graph/inferred/{기업}/{사업장}/{규칙}` PUT → `audit.rule_run`. 계획의 정답 사례(업무 질의 + 원천 전수)와 비교해 규칙별 정밀도·재현율 → `audit.rule_eval`, 배치 시간 목표 |
 | `sync.py` | (S8) Fuseki 데이터·추론 그래프 → 노드(키 IRI)·관계 → AGE `ksx_graph`에 차이만(pgsync.node·edge, IRI ↔ AGE id) → 정합 검사(SPARQL 집계 vs 라벨 테이블) → 탐색 확인(cypher) → Qdrant 4종(바뀐 문장만 TEI 임베딩, 명사 카드 업무 용어) → 검색 평가(컬렉션별 판정 지표) → `audit.graph_sync`·`search_eval` |
+| `evalset.py` | (S9) S1 업무 질의서 + 정답 명세(`mapping/<기업>/s9/eval`) → 홀드아웃 층화 고정 시드 추출·지문 봉인, 신규 개발 질문(바꿔 묻기 금지 검사)·인과·격리·도구 계약 세트 → 정답 질의를 원장에서 실행(격리·계약은 조회 계정 + 세션 범위) → `answers.json` 대조 → 채점 함수(`score_table`, ⑤ 측정에서 사용) |
 | `mappings.py` | R2RML 읽기, 물질화 필터(명사의 원장 행 조건을 본 매핑·확장 속성 매핑에 함께) |
 | `base.py` | 설정(`mapping/<기업>/s5_plan.yaml` + `ksxgen.yaml`), psql, SPARQL·Graph Store 프로토콜 |
 

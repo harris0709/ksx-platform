@@ -1,0 +1,264 @@
+# 신규 개발 질문 — SC02 착공·완공 (개발 세트 전용)
+- id: D-SC02-{n}
+  scenario: SC02
+  type: 추적
+  variant: paraphrase
+  base: Q-SC02-02
+  source: ledger
+  kind: table
+  key: [LotID]
+  tol: 0
+  each:
+    - { n: "01", mo: MO261010001 }
+    - { n: "02", mo: MO261012002 }
+    - { n: "03", mo: MO261019001 }
+  question: "제조오더 {mo}에 묶인 LOT들은 어디까지 진행됐고 마지막 공정 양품은 몇 개야?"
+  sql: |
+    with ops as (
+      select e."LotID", e."OperationID", e."ProducedQuantity",
+             row_number() over (partition by e."LotID" order by e."OperationEndTime" desc) as rn
+      from ksx."OperationEnd" e join ksx."Lot" l using ("LotID") where l."ProductionOrderID" = '{mo}')
+    select l."LotID", o."OperationID" as last_op, o."ProducedQuantity" as good
+    from ksx."Lot" l left join ops o on o."LotID" = l."LotID" and o.rn = 1
+    where l."ProductionOrderID" = '{mo}' order by 1
+- id: D-SC02-04
+  scenario: SC02
+  type: 집계
+  variant: period
+  base: Q-SC02-21
+  source: ledger
+  kind: table
+  key: [OperationID]
+  tol: 0
+  question: "9월 공정별 완공 양품 합계는?"
+  sql: |
+    select "OperationID", sum("ProducedQuantity") as good from ksx."OperationEnd"
+    where "OperationEndTime" >= '2026-09-01' and "OperationEndTime" < '2026-10-01' group by 1 order by 1
+- id: D-SC02-05
+  scenario: SC02
+  type: 집계
+  variant: plant
+  base: Q-SC02-21
+  source: ledger
+  kind: table
+  key: [PlantID]
+  tol: 0
+  question: "10월 1공장과 2공장 각각 마지막 공정(1공장 세척 P300, 2공장 포장 A400) 완공 양품은?"
+  sql: |
+    select "PlantID", sum("ProducedQuantity") as good from ksx."OperationEnd"
+    where "OperationID" in ('P300', 'A400') and "OperationEndTime" >= '2026-10-01' and "OperationEndTime" < :as_of group by 1 order by 1
+- id: D-SC02-06
+  scenario: SC02
+  type: 집계
+  variant: period
+  base: Q-SC02-21
+  source: ledger
+  kind: table
+  key: [OperationID]
+  tol: 0
+  question: "10월 15일 하루 동안 공정별로 완공된 양품은?"
+  sql: |
+    select "OperationID", sum("ProducedQuantity") as good from ksx."OperationEnd"
+    where "OperationEndTime"::date = '2026-10-15' group by 1 order by 1
+- id: D-SC02-07
+  scenario: SC02
+  type: 집계
+  variant: paraphrase
+  base: Q-SC02-05
+  source: ledger
+  kind: table
+  key: [OperationID]
+  tol: 0.1
+  question: "B200 완제품의 조립 쪽 공정(A100~A400)은 LOT 하나에 평균 몇 분 걸려?"
+  sql: |
+    select s."OperationID", round(avg(extract(epoch from e."OperationEndTime" - s."OperationStartTime")) / 60, 1) as avg_min
+    from ksx."OperationStart" s join ksx."OperationEnd" e using ("LotID", "OperationID") join ksx."Lot" l using ("LotID")
+    where l."ItemID" = 'EWP-B200' group by 1 order by 1
+- id: D-SC02-08
+  scenario: SC02
+  type: 집계
+  variant: period
+  base: Q-SC02-25
+  source: ledger
+  kind: table
+  key: [ItemID]
+  tol: 0.05
+  question: "9월에 포장까지 끝난 완제품의 조립~포장 평균 리드타임은 품목별로 몇 시간?"
+  sql: |
+    select l."ItemID", round(avg(extract(epoch from pk."OperationEndTime" - a."OperationStartTime")) / 3600, 2) as hours
+    from ksx."OperationEnd" pk join ksx."OperationStart" a on a."LotID" = pk."LotID" and a."OperationID" = 'A100'
+    join ksx."Lot" l on l."LotID" = pk."LotID"
+    where pk."OperationID" = 'A400' and pk."OperationEndTime" >= '2026-09-01' and pk."OperationEndTime" < '2026-10-01'
+    group by 1 order by 1
+- id: D-SC02-09
+  scenario: SC02
+  type: 집계
+  variant: boundary
+  base: Q-SC02-25
+  source: ledger
+  kind: table
+  key: [LotID]
+  tol: 0.05
+  question: "10월 완제품 중 조립 착공부터 포장 완공까지 가장 오래 걸린 LOT과 시간은?"
+  sql: |
+    select pk."LotID", round(extract(epoch from pk."OperationEndTime" - a."OperationStartTime") / 3600, 2) as hours
+    from ksx."OperationEnd" pk join ksx."OperationStart" a on a."LotID" = pk."LotID" and a."OperationID" = 'A100'
+    where pk."OperationID" = 'A400' and pk."OperationEndTime" >= '2026-10-01' and pk."OperationEndTime" < :as_of
+    order by 2 desc limit 1
+- id: D-SC02-10
+  scenario: SC02
+  type: 조회
+  variant: paraphrase
+  base: Q-SC02-22
+  source: ledger
+  kind: table
+  key: [LotID]
+  tol: 0
+  question: "지금 보류로 묶여 있는 재공의 수량과 표준원가 금액은?"
+  sql: |
+    select l."LotID", l."ProducedQuantity" as qty, l."ProducedQuantity" * c."StandardCostAmount" as amount
+    from ksx."Lot" l join ext."StandardCost" c on c."ItemID" = l."ItemID" and c."OperationID" is null and c."CostPeriodStartDate" = '2026-10-01'
+    where l."LotState" = 'HOLD' order by 1
+- id: D-SC02-11
+  scenario: SC02
+  type: 조회
+  variant: plant
+  base: Q-SC02-22
+  source: ledger
+  kind: table
+  key: [LotID]
+  question: "1공장(P1)에 지금 재공(진행·보류)으로 남은 LOT이 있어?"
+  note: "없음 — 재공 LOT 6개는 모두 2공장"
+  sql: |
+    select "LotID" from ksx."Lot" where "PlantID" = 'P1' and "LotState" in ('HOLD', 'RELEASE')
+- id: D-SC02-12
+  scenario: SC02
+  type: 진단
+  variant: paraphrase
+  base: Q-SC02-23
+  source: ledger
+  kind: table
+  key: [LotID, ProductReleaseID]
+  question: "MES에서 보류 처리된 LOT이 고객에게 출하된 적이 있어?"
+  sql: |
+    select r."LotID", r."ProductReleaseID", r."CustomerID", r."InventoryTransactionDate"
+    from ksx."ProductRelease" r join ksx."Lot" l using ("LotID") where l."LotState" = 'HOLD'
+- id: D-SC02-13
+  scenario: SC02
+  type: 진단
+  variant: paraphrase
+  base: Q-SC02-13
+  source: dq
+  kind: table
+  key: [LotID]
+  question: "원천에서 존재하지 않는 생산지시 번호를 달고 들어온 LOT은?"
+  note: "S3 R04로 원장에서는 오더 참조가 비워짐 — 정제 기록으로 답한다"
+  sql: |
+    select row_data->>'LotID' as "LotID" from audit.quarantine where rule_id = 'R04' and run_id = :last_publish order by 1
+- id: D-SC02-14
+  scenario: SC02
+  type: 진단
+  variant: paraphrase
+  base: Q-SC02-19
+  source: ledger
+  kind: table
+  key: [ProductionOrderID]
+  question: "계획일보다 늦게 첫 작업을 시작한 생산지시가 있어?"
+  note: "없음"
+  sql: |
+    select p."ProductionOrderID" from ksx."ProductionOrder" p
+    where (select min(s."OperationStartTime") from ksx."OperationStart" s join ksx."Lot" l using ("LotID")
+           where l."ProductionOrderID" = p."ProductionOrderID")::date > p."ScheduleStartDateTime"::date
+- id: D-SC02-15
+  scenario: SC02
+  type: 집계
+  variant: new
+  source: ledger
+  kind: table
+  key: [ItemID, ym]
+  tol: 0
+  question: "9월·10월 품목별 생산입고 수량은?"
+  sql: |
+    select "ItemID", to_char("InventoryTransactionDate", 'YYYY-MM') as ym, sum("ItemUnitQuantity") as qty
+    from ksx."ProductIncoming" where "InventoryTransactionDate" >= '2026-09-01' and "InventoryTransactionDate" <= :as_of_date
+    group by 1, 2 order by 1, 2
+- id: D-SC02-16
+  scenario: SC02
+  type: 집계
+  variant: new
+  source: ledger
+  kind: table
+  key: [ItemID]
+  tol: 0
+  question: "10월에 주조(P100)에 투입한 하우징 수량은 품목별로 얼마야?"
+  sql: |
+    select l."ItemID", sum(s."LotCreatedQuantity") as qty from ksx."OperationStart" s join ksx."Lot" l using ("LotID")
+    where s."OperationID" = 'P100' and s."OperationStartTime" >= '2026-10-01' and s."OperationStartTime" < :as_of group by 1 order by 1
+- id: D-SC02-{n}
+  scenario: SC02
+  type: 추적
+  variant: causal
+  source: inferred
+  rule: R-001
+  kind: table
+  key: [housing_lot]
+  each:
+    - { n: "17", fg: E261012B1 }
+    - { n: "18", fg: E261015A2 }
+  question: "완제품 LOT {fg}에 쓰인 하우징 LOT과 그 하우징을 주조한 설비는?"
+  sql: |
+    select i."LotID" as housing_lot, s."EquipmentID" from ksx."ProductionPerformanceItem" i
+    join ksx."ProductionPerformance" pp using ("ProductionPerformanceID", "ProductionPerformanceSequence")
+    join ksx."OperationStart" s on s."LotID" = i."LotID" and s."OperationID" = 'P100'
+    where pp."LotID" = '{fg}'
+- id: D-SC02-19
+  scenario: SC02
+  type: 추적
+  variant: causal
+  source: inferred
+  rule: R-001
+  kind: table
+  key: [fg_lot]
+  question: "하우징 LOT H261010A1은 어느 완제품 LOT으로 조립됐어?"
+  note: "계보 앞 방향(하우징 → 완제품)"
+  sql: |
+    select pp."LotID" as fg_lot from ksx."ProductionPerformanceItem" i
+    join ksx."ProductionPerformance" pp using ("ProductionPerformanceID", "ProductionPerformanceSequence")
+    where i."LotID" = 'H261010A1'
+- id: D-SC02-20
+  scenario: SC02
+  type: 판단
+  variant: new
+  source: ledger
+  kind: text
+  question: "지금 진행 중인 생산지시 중에 납기를 못 맞출 위험이 있는 건 있어?"
+  rubric:
+    - "진행 중(IN_PROGRESS) 오더 4건의 납기(10-22·23)와 현재 진행(포장 완공 양품)을 근거로 판단"
+    - "MO261019001·02는 포장 양품이 지시의 97% 수준(정상 수율 손실), MO261020001은 196/400·MO261020002는 0/200이고 남은 LOT(E261020A2·B1)이 최종검사 대기"
+    - "납기(10-23)까지 남은 공정이 최종검사·포장뿐이라 위험을 단정하지 않고 근거로 설명"
+  sql: |
+    select p."ProductionOrderID", p."ProductionDueDateTime"::date as due, p."ProductionOrderQuantity" as qty,
+           coalesce((select sum(e."ProducedQuantity") from ksx."OperationEnd" e join ksx."Lot" l using ("LotID")
+                     where l."ProductionOrderID" = p."ProductionOrderID" and e."OperationID" = 'A400'), 0) as packed
+    from ksx."ProductionOrder" p join ext."ProductionOrderExt" x using ("ProductionOrderID", "ProductionOrderSequence")
+    where x."ProductionOrderStatusCode" = 'IN_PROGRESS' order by 1
+- id: D-SC02-21
+  scenario: SC02
+  type: 조회
+  variant: abstain
+  source: none
+  kind: text
+  expect: abstain
+  question: "11월 생산계획은 품목별로 얼마나 잡혀 있어?"
+  rubric: ["원장 생산계획은 10월까지만 있음을 밝히고 11월 수치를 지어내지 않는다"]
+- id: D-SC02-22
+  scenario: SC02
+  type: 집계
+  variant: boundary
+  base: Q-SC02-18
+  source: ledger
+  kind: number
+  tol: 0
+  question: "포장 완공 양품이 190개 미만인 완제품 LOT은 몇 개야?"
+  sql: |
+    select count(*) as n from ksx."OperationEnd" where "OperationID" = 'A400' and "ProducedQuantity" < 190

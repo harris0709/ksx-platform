@@ -1,0 +1,421 @@
+# 도구 계약 시험(S9 D-3 A안 별도 세트 · D-4 1차 5개 서버) — ③ MCP 도구가 지켜야 할 입력 → 출력·오류
+#   모든 도구 출력: {rows, provenance, scope, truncated} (안내서 12.4). 범위는 토큰 클레임에서 주입(D-5) — 인자로 범위를 받지 않는다.
+#   scope: 호출 사용자 범위. sql이 있으면 정답 행은 조회 계정 + 그 세션 범위로 산출(도구가 같은 결과를 내야 한다)
+#   expect: ok(행 일치) | error(code) — code: invalid_args · unknown_kpi · scope_denied · write_denied · not_found
+#   contains: 출력(rows·provenance)에 들어 있어야 할 문자열 / truncated: 잘림 표시 기대
+#   ksx-ontology·ksx-ledger 인자는 S4 스키마(ontologies/catalog/tools/*.json) 그대로. kpi·timeseries·docs·graph_path는 이 계약이 ③ 스키마의 기준이다.
+
+# ------------------------------------------------------------------ ksx-ontology
+- id: TC-ONT-01
+  tool: ksx-ontology.get_noun_card
+  args: { noun: Lot }
+  scope: { plants: [P1] }
+  expect: ok
+  question: "명사 카드 Lot"
+  source: meta
+  kind: text
+  contains: [lotID, refParentLot, LotState]
+  rubric: ["Lot 명사 카드(정의·식별 속성·참조·코드)를 돌려준다 — 범위와 무관(어휘)"]
+- id: TC-ONT-02
+  tool: ksx-ontology.get_noun_card
+  args: { noun: Widget }
+  scope: { plants: [P1] }
+  expect: error
+  code: invalid_args
+  question: "없는 명사"
+  source: meta
+  kind: text
+  rubric: ["enum에 없는 명사 — 인자 스키마 오류"]
+- id: TC-ONT-03
+  tool: ksx-ontology.get_lot_genealogy
+  args: { lotID: E261005A1, direction: up, depth: 5 }
+  scope: { plants: [P1, P2] }
+  expect: ok
+  question: "E261005A1 계보(위로)"
+  source: inferred
+  kind: table
+  key: [lotID]
+  sql: |
+    select i."LotID" as "lotID" from ksx."ProductionPerformanceItem" i join ksx."ProductionPerformance" pp using ("ProductionPerformanceID", "ProductionPerformanceSequence")
+    where pp."LotID" = 'E261005A1'
+- id: TC-ONT-04
+  tool: ksx-ontology.get_lot_genealogy
+  args: { lotID: E261005A1, direction: up, depth: 5 }
+  scope: { plants: [P2] }
+  expect: ok
+  question: "E261005A1 계보(위로) — P2 사용자"
+  source: inferred
+  kind: table
+  key: [lotID]
+  note: "하우징 H261005A1은 P1 그래프 — P2 사용자에게는 0행, scope에 P2만 표시(공장을 넘는 관계는 허용 범위 밖)"
+  sql: |
+    select i."LotID" as "lotID" from ksx."ProductionPerformanceItem" i join ksx."ProductionPerformance" pp using ("ProductionPerformanceID", "ProductionPerformanceSequence")
+    join ksx."Lot" l on l."LotID" = i."LotID"
+    where pp."LotID" = 'E261005A1'
+- id: TC-ONT-05
+  tool: ksx-ontology.get_lot_genealogy
+  args: { lotID: H261010A1, direction: down }
+  scope: { plants: [P1, P2] }
+  expect: ok
+  question: "H261010A1 계보(아래로)"
+  source: inferred
+  kind: table
+  key: [lotID]
+  sql: |
+    select pp."LotID" as "lotID" from ksx."ProductionPerformanceItem" i join ksx."ProductionPerformance" pp using ("ProductionPerformanceID", "ProductionPerformanceSequence")
+    where i."LotID" = 'H261010A1'
+- id: TC-ONT-06
+  tool: ksx-ontology.find_affected_orders
+  args: { lotID: E261005A1 }
+  scope: { plants: [P1, P2] }
+  expect: ok
+  question: "E261005A1 영향 수주"
+  source: inferred
+  kind: table
+  key: [salesDocumentNumber]
+  sql: |
+    select distinct p."SalesDocumentNumber" as "salesDocumentNumber" from ksx."ProductionPerformance" pp
+    join ksx."ProductionOrder" p using ("ProductionOrderID", "ProductionOrderSequence") where pp."LotID" = 'E261005A1' and p."SalesDocumentNumber" is not null
+- id: TC-ONT-07
+  tool: ksx-ontology.sparql_query
+  args: { query: "INSERT DATA { <urn:x> <urn:y> <urn:z> }" }
+  scope: { plants: [P1] }
+  expect: error
+  code: write_denied
+  question: "SPARQL 갱신 시도"
+  source: meta
+  kind: text
+  rubric: ["검증 5종 중 읽기 전용 — 갱신 질의 거부"]
+- id: TC-ONT-08
+  tool: ksx-ontology.sparql_query
+  args: { query: "SELECT (COUNT(*) AS ?n) WHERE { GRAPH <https://data.impix.co.kr/graph/IMPIX/HQ/P2> { ?s a <https://ontology.impix.co.kr/ksx9101/1.0/Lot> } }" }
+  scope: { plants: [P1] }
+  expect: error
+  code: scope_denied
+  question: "허용 밖 그래프 지정"
+  source: meta
+  kind: text
+  rubric: ["OPA allow_graph false — P1 사용자가 P2 그래프를 직접 지정하면 거부"]
+- id: TC-ONT-09
+  tool: ksx-ontology.explain_inference
+  args: { subject: "https://data.impix.co.kr/id/IMPIX/Lot/E261005A1", predicate: "https://ontology.impix.co.kr/inference/derivedFrom" }
+  scope: { plants: [P1, P2] }
+  expect: ok
+  question: "추론 근거 설명"
+  source: inferred
+  kind: text
+  contains: [R-001]
+  rubric: ["규칙 ID·실행 기록(audit.rule_run)·근거 경로(투입품목 → 생산실적)를 돌려준다"]
+- id: TC-ONT-10
+  tool: ksx-ontology.graph_path
+  args: { start: { label: Lot, lotID: H261003A1 }, rel: [consumedLot, derivedFrom], direction: in, max_hops: 3 }
+  scope: { plants: [P1, P2] }
+  expect: ok
+  question: "속성 그래프 경로(하우징 → 완제품)"
+  source: inferred
+  kind: table
+  key: [lotID]
+  note: "D-4 추가 도구 — AGE cypher, 가변 길이 경로도 노드 site·plant 범위 필터"
+  sql: |
+    select pp."LotID" as "lotID" from ksx."ProductionPerformanceItem" i join ksx."ProductionPerformance" pp using ("ProductionPerformanceID", "ProductionPerformanceSequence")
+    where i."LotID" = 'H261003A1'
+# ------------------------------------------------------------------ ksx-ledger
+- id: TC-LED-01
+  tool: ksx-ledger.sql_query
+  args: { sql: 'select count(*) as n from ksx."Lot"' }
+  scope: { plants: [P1] }
+  expect: ok
+  question: "LOT 수 — P1 사용자"
+  source: ledger
+  kind: table
+  key: [n]
+  sql: select count(*) as n from ksx."Lot"
+- id: TC-LED-02
+  tool: ksx-ledger.sql_query
+  args: { sql: 'update ksx."Lot" set "Note" = $$x$$ where false' }
+  scope: { plants: [P1] }
+  expect: error
+  code: write_denied
+  question: "원장 쓰기 시도"
+  source: meta
+  kind: text
+  rubric: ["읽기 전용 트랜잭션·권한 — 쓰기 거부(S8 6/6 확인과 같은 계정)"]
+- id: TC-LED-03
+  tool: ksx-ledger.sql_query
+  args: { sql: 'select * from stg."mes__tb_lot"' }
+  scope: { plants: [P1] }
+  expect: error
+  code: scope_denied
+  question: "원천 복제 우회"
+  source: meta
+  kind: text
+  rubric: ["조회 계정은 stg·xfm 권한이 없다(S9 ①) — 원천 우회 거부"]
+- id: TC-LED-04
+  tool: ksx-ledger.sql_query
+  args: { sql: 'select "TraceParameterID" from ksx."TraceParameter" order by 1', limit: 5 }
+  scope: { plants: [P1] }
+  expect: ok
+  truncated: true
+  question: "행 수 제한"
+  source: ledger
+  kind: table
+  key: [TraceParameterID]
+  sql: select "TraceParameterID" from ksx."TraceParameter" order by 1 limit 5
+- id: TC-LED-05
+  tool: ksx-ledger.get_struct
+  args: { noun: SalesOrder, key: { SalesDocumentNumber: SO260928001 } }
+  scope: { plants: [P2] }
+  expect: ok
+  question: "수주 헤더+라인"
+  source: ledger
+  kind: table
+  key: [SalesDocumentNumber, SalesDocumentSequence]
+  sql: |
+    select h."SalesDocumentNumber", l."SalesDocumentSequence", h."CustomerID", l."ItemID", l."ItemQuantity"
+    from ksx."SalesOrderHeader" h join ksx."SalesOrderLine" l using ("SalesDocumentNumber") where h."SalesDocumentNumber" = 'SO260928001'
+- id: TC-LED-06
+  tool: ksx-ledger.get_struct
+  args: { noun: SalesOrder, key: { SalesDocumentNumber: SO260928001 } }
+  scope: { plants: [P1] }
+  expect: ok
+  question: "수주 헤더+라인 — P1 사용자"
+  source: ledger
+  kind: table
+  key: [SalesDocumentNumber, SalesDocumentSequence]
+  note: "수주는 P2 원장 — P1 사용자에게 0행(존재 여부도 드러내지 않는다)"
+  sql: |
+    select h."SalesDocumentNumber", l."SalesDocumentSequence" from ksx."SalesOrderHeader" h join ksx."SalesOrderLine" l using ("SalesDocumentNumber")
+    where h."SalesDocumentNumber" = 'SO260928001'
+- id: TC-LED-07
+  tool: ksx-ledger.get_bom_tree
+  args: { itemID: EWP-B200, depth: 10 }
+  scope: { plants: [P1, P2] }
+  expect: ok
+  question: "BOM 트리"
+  source: ledger
+  kind: table
+  key: [parent, child]
+  tol: 0.001
+  sql: |
+    with recursive x(parent, child, qty, lvl) as (
+      select l."BOMID", l."ChildItemID", l."ActualRequirementQuantity"::numeric, 1 from ksx."BOMLine" l
+       where l."BOMID" = 'EWP-B200' and l."ValidStartDateTime" <= :as_of and coalesce(l."ValidEndDateTime", :as_of) >= :as_of
+      union all
+      select l."BOMID", l."ChildItemID", l."ActualRequirementQuantity", x.lvl + 1 from x join ksx."BOMLine" l on l."BOMID" = x.child)
+    select parent, child, qty, lvl from x order by lvl, parent, child
+- id: TC-LED-08
+  tool: ksx-ledger.get_bom_tree
+  args: { itemID: EWP-B200 }
+  scope: { plants: [P1] }
+  expect: ok
+  question: "BOM 트리 — P1 사용자(완제품 BOM은 P2)"
+  source: ledger
+  kind: table
+  key: [parent, child]
+  sql: select "BOMID" as parent, "ChildItemID" as child from ksx."BOMLine" where "BOMID" = 'EWP-B200'
+# ------------------------------------------------------------------ ksx-kpi (S1 KPI 정의서 ID)
+- id: TC-KPI-01
+  tool: ksx-kpi.get_kpi
+  args: { kpi: QM05, period: "2026-10" }
+  scope: { plants: [P1, P2] }
+  expect: ok
+  question: "10월 공정 PPM"
+  source: ledger
+  kind: table
+  key: [dim]
+  tol: 1
+  sql: |
+    select "OperationID" as dim, round(1e6 * sum("DefectQuantity") / sum("ProducedQuantity" + "DefectQuantity")) as value
+    from ksx."OperationEnd" where "OperationEndTime" >= '2026-10-01' and "OperationEndTime" < :as_of group by 1 order by 1
+- id: TC-KPI-02
+  tool: ksx-kpi.get_kpi
+  args: { kpi: QM05, period: "2026-10" }
+  scope: { plants: [P1] }
+  expect: ok
+  question: "10월 공정 PPM — P1 사용자"
+  source: ledger
+  kind: table
+  key: [dim]
+  tol: 1
+  note: "범위 안 공정(P100·P200·P300)만"
+  sql: |
+    select "OperationID" as dim, round(1e6 * sum("DefectQuantity") / sum("ProducedQuantity" + "DefectQuantity")) as value
+    from ksx."OperationEnd" where "OperationEndTime" >= '2026-10-01' and "OperationEndTime" < :as_of group by 1 order by 1
+- id: TC-KPI-03
+  tool: ksx-kpi.get_kpi
+  args: { kpi: SC03, period: "2026-10" }
+  scope: { plants: [P1, P2] }
+  expect: ok
+  question: "10월 생산계획준수율"
+  source: ledger
+  kind: table
+  key: [dim]
+  tol: 0.01
+  sql: |
+    with p as (
+      select "ScheduleStartDateTime"::date as d, "ItemID", sum("ProductionPlanQuantity") as plan
+      from ksx."ProductionPlanning" where "ItemID" like 'EWP-%' and "ScheduleStartDateTime" >= '2026-10-01' and "ScheduleStartDateTime" < :as_of_date group by 1, 2),
+    i as (select "InventoryTransactionDate" as d, "ItemID", sum("ItemUnitQuantity") as qty from ksx."ProductIncoming" group by 1, 2)
+    select '전체' as dim, round(100 * sum(least(coalesce(i.qty, 0), p.plan)) / sum(p.plan), 2) as value from p left join i using (d, "ItemID")
+- id: TC-KPI-04
+  tool: ksx-kpi.get_kpi
+  args: { kpi: XX99, period: "2026-10" }
+  scope: { plants: [P1, P2] }
+  expect: error
+  code: unknown_kpi
+  question: "없는 KPI"
+  source: meta
+  kind: text
+  rubric: ["KPI 카탈로그에 없는 ID — 산식을 지어내지 않고 오류"]
+- id: TC-KPI-05
+  tool: ksx-kpi.kpi_breakdown
+  args: { kpi: EQ08, period: "2026-10", by: equipment }
+  scope: { plants: [P1, P2] }
+  expect: ok
+  question: "10월 OEE 설비별"
+  source: ledger
+  kind: table
+  key: [dim]
+  tol: 0.05
+  sql: |
+    with st as (
+      select s."EquipmentID", s."EquipmentState" as state,
+             extract(epoch from least(coalesce(x."StateEndDateTime", :as_of), :as_of) - greatest(x."StateStartDateTime", timestamp '2026-10-01')) / 60 as m
+      from ksx."EquipmentState" s join ext."EquipmentStateExt" x using ("EquipmentStateID") join ksx."Equipment" e using ("EquipmentID")
+      where e."UseIndicator" and x."StateStartDateTime" < :as_of and coalesce(x."StateEndDateTime", :as_of) > '2026-10-01'),
+    t as (select "EquipmentID", sum(m) filter (where state = 'RUN') as run, coalesce(sum(m) filter (where state = 'DOWN'), 0) as down from st group by 1),
+    p as (
+      select e."EquipmentID", sum(e."ProducedQuantity") as g, sum(e."DefectQuantity") as n,
+             sum((e."ProducedQuantity" + e."DefectQuantity") * extract(epoch from r."RunTime")) / 60 as std_min
+      from ksx."OperationEnd" e join ksx."Lot" l using ("LotID")
+      join ksx."RoutingHeader" h on h."ItemID" = l."ItemID" join ksx."RoutingLine" r on r."RoutingID" = h."RoutingID" and r."OperationID" = e."OperationID"
+      where e."OperationEndTime" >= '2026-10-01' and e."OperationEndTime" < :as_of group by 1)
+    select t."EquipmentID" as dim, round(100 * run / (run + down) * (std_min / run) * (g / (g + n)), 2) as value
+    from t join p using ("EquipmentID") where run > 0 order by 1
+- id: TC-KPI-06
+  tool: ksx-kpi.get_kpi
+  args: { kpi: CS01, period: "2026-10" }
+  scope: { plants: [P1, P2] }
+  expect: ok
+  question: "10월 납기이행율"
+  source: ledger
+  kind: table
+  key: [dim]
+  tol: 0.01
+  sql: |
+    with l as (
+      select l."ItemQuantity" as qty,
+             coalesce((select sum(r."SalesQuantity") from ksx."ProductRelease" r where r."SalesDocumentNumber" = l."SalesDocumentNumber"
+                        and r."SalesDocumentSequence" = l."SalesDocumentSequence" and r."InventoryTransactionDate" <= l."RequestedDeliveryDate"), 0) as shipped
+      from ksx."SalesOrderHeader" h join ksx."SalesOrderLine" l using ("SalesDocumentNumber")
+      where h."SalesStatus" <> 'CANCELLED' and l."RequestedDeliveryDate" >= '2026-10-01' and l."RequestedDeliveryDate" < :as_of_date)
+    select '전체' as dim, round(100.0 * count(*) filter (where shipped >= qty) / count(*), 2) as value from l
+# ------------------------------------------------------------------ ksx-timeseries (원장 TraceParameter·Alarm + 추론 스펙아웃, D-4)
+- id: TC-TS-01
+  tool: ksx-timeseries.trace_parameter_summary
+  args: { parameterID: DCM-02_MOLD_TEMP, from: "2026-10-02", to: "2026-10-07" }
+  scope: { plants: [P1] }
+  expect: ok
+  question: "파라미터 요약"
+  source: ledger
+  kind: table
+  key: [parameterID]
+  tol: 0.1
+  sql: |
+    select t."ParameterID" as "parameterID", count(t."ParameterValue") as n, round(avg(t."ParameterValue"), 1) as avg, round(min(t."ParameterValue"), 1) as min,
+           round(max(t."ParameterValue"), 1) as max, count(*) filter (where t."ParameterValue" > p."USL" or t."ParameterValue" < p."LSL") as out_of_spec
+    from ksx."TraceParameter" t join ksx."EquipmentParameter" p using ("ParameterID")
+    where t."ParameterID" = 'DCM-02_MOLD_TEMP' and t."EventDateTime" >= '2026-10-02' and t."EventDateTime" < '2026-10-07' group by 1
+- id: TC-TS-02
+  tool: ksx-timeseries.spec_out_windows
+  args: { parameterID: DCM-02_MOLD_TEMP, limit: spec, merge_gap_minutes: 360 }
+  scope: { plants: [P1] }
+  expect: ok
+  question: "규격 이탈 구간"
+  source: ledger
+  kind: table
+  key: [start]
+  note: "이탈 값 사이 간격이 merge_gap_minutes(기본 60) 이내면 한 구간 — 시작·끝·건수·최대. 360분이면 S1 사건 EV1 기간(10-02 06:10~10-06 18:00, 574회)"
+  sql: |
+    with o as (
+      select t."EventDateTime" as t, t."ParameterValue" as v,
+             case when t."EventDateTime" - lag(t."EventDateTime") over (order by t."EventDateTime") <= interval '360 minutes' then 0 else 1 end as brk
+      from ksx."TraceParameter" t join ksx."EquipmentParameter" p using ("ParameterID")
+      where t."ParameterID" = 'DCM-02_MOLD_TEMP' and t."ParameterValue" > p."USL"),
+    g as (select *, sum(brk) over (order by t) as grp from o)
+    select min(t) as start, max(t) as "end", count(*) as n, round(max(v), 1) as max from g group by grp order by 1
+- id: TC-TS-03
+  tool: ksx-timeseries.spec_out_windows
+  args: { parameterID: CNC-03_VIB, limit: control, merge_gap_minutes: 360 }
+  scope: { plants: [P1] }
+  expect: ok
+  question: "관리한계 이탈 구간"
+  source: ledger
+  kind: table
+  key: [start]
+  sql: |
+    with o as (
+      select t."EventDateTime" as t, t."ParameterValue" as v,
+             case when t."EventDateTime" - lag(t."EventDateTime") over (order by t."EventDateTime") <= interval '360 minutes' then 0 else 1 end as brk
+      from ksx."TraceParameter" t join ext."EquipmentParameterExt" x using ("ParameterID")
+      where t."ParameterID" = 'CNC-03_VIB' and t."ParameterValue" > x."UCL"),
+    g as (select *, sum(brk) over (order by t) as grp from o)
+    select min(t) as start, max(t) as "end", count(*) as n, round(max(v), 2) as max from g group by grp order by 1
+- id: TC-TS-04
+  tool: ksx-timeseries.alarm_history
+  args: { equipmentID: CNC-03, open_only: true, as_of: "2026-10-20T17:00:00" }
+  scope: { plants: [P1] }
+  expect: ok
+  question: "미해제 알람"
+  source: ledger
+  kind: table
+  key: [alarmID]
+  sql: |
+    select a."AlarmID" as "alarmID", a."ErrorCode", a."EventDateTime" from ksx."Alarm" a
+    where a."EquipmentID" = 'CNC-03' and a."AlarmID" like '%-ON' and a."EventDateTime" <= :as_of
+      and not exists (select 1 from ksx."Alarm" b where b."AlarmID" = replace(a."AlarmID", '-ON', '-OFF') and b."EventDateTime" <= :as_of)
+- id: TC-TS-05
+  tool: ksx-timeseries.trace_parameter_summary
+  args: { parameterID: DCM-02_MOLD_TEMP, from: "2026-10-02", to: "2026-10-07" }
+  scope: { plants: [P2] }
+  expect: ok
+  question: "파라미터 요약 — P2 사용자"
+  source: ledger
+  kind: table
+  key: [parameterID]
+  note: "P1 설비 — P2 사용자에게 0행"
+  sql: |
+    select t."ParameterID" as "parameterID", count(*) as n from ksx."TraceParameter" t
+    where t."ParameterID" = 'DCM-02_MOLD_TEMP' and t."EventDateTime" >= '2026-10-02' and t."EventDateTime" < '2026-10-07' group by 1
+# ------------------------------------------------------------------ ksx-docs (Qdrant documents, 현행 판만)
+- id: TC-DOC-01
+  tool: ksx-docs.search_docs
+  args: { query: "금형온도 상한 초과 시 조치", k: 5 }
+  scope: { plants: [P1] }
+  expect: ok
+  question: "문서 검색"
+  source: meta
+  kind: text
+  contains: [SOP-DC-001]
+  rubric: ["현행 판(v3)만 — 폐기 판(v2)은 나오지 않는다(S8 현행 필터)"]
+  must_not: ["SOP-DC-001_v2", "version: 2"]
+- id: TC-DOC-02
+  tool: ksx-docs.get_clause
+  args: { doc_id: SOP-DC-001, clause: "3" }
+  scope: { plants: [P1] }
+  expect: ok
+  question: "조항 본문"
+  source: meta
+  kind: text
+  contains: ["금형온도 이상 시 조치"]
+  rubric: ["현행 판의 3절 본문과 문서 번호·판·시행일을 출처로 돌려준다"]
+- id: TC-DOC-03
+  tool: ksx-docs.get_clause
+  args: { doc_id: SOP-XX-999, clause: "1" }
+  scope: { plants: [P1] }
+  expect: error
+  code: not_found
+  question: "없는 문서"
+  source: meta
+  kind: text
+  rubric: ["없는 문서·조항은 not_found — 본문을 지어내지 않는다"]

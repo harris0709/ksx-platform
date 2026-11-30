@@ -1,0 +1,232 @@
+# 신규 개발 질문 — SC03 설비 파라미터 (개발 세트 전용)
+- id: D-SC03-{n}
+  scenario: SC03
+  type: 진단
+  variant: paraphrase
+  base: Q-SC03-06
+  source: ledger
+  kind: table
+  key: [ParameterID]
+  tol: 0
+  each:
+    - { n: "01", p: CNC-01_VIB, name: "MCT 1호 진동" }
+    - { n: "02", p: CNC-05_SPDL_LOAD, name: "CNC-05 스핀들부하" }
+    - { n: "03", p: LKT-01_TEST_PRESS, name: "누설시험기 1호 시험압력" }
+  question: "{name} 값이 관리상한(UCL)을 넘은 첫 시점과 횟수는?"
+  note: "넘은 적이 없으면 0행 — '없음'이 정답"
+  sql: |
+    select t."ParameterID", min(t."EventDateTime") as first_over, count(*) as n
+    from ksx."TraceParameter" t join ext."EquipmentParameterExt" x using ("ParameterID")
+    where t."ParameterID" = '{p}' and t."ParameterValue" > x."UCL" group by 1
+- id: D-SC03-04
+  scenario: SC03
+  type: 진단
+  variant: boundary
+  base: Q-SC03-06
+  source: ledger
+  kind: number
+  tol: 0
+  question: "CNC-03 진동이 규격 상한(4.5mm/s)까지 넘은 적이 있어? 몇 번?"
+  note: "관리상한 3.5 초과 71회와 구분 — 규격 상한 초과"
+  sql: |
+    select count(*) as n from ksx."TraceParameter" t join ksx."EquipmentParameter" p using ("ParameterID")
+    where t."ParameterID" = 'CNC-03_VIB' and t."ParameterValue" > p."USL"
+- id: D-SC03-05
+  scenario: SC03
+  type: 진단
+  variant: paraphrase
+  base: Q-SC03-06
+  source: ledger
+  kind: table
+  key: [EquipmentID]
+  tol: 0
+  question: "스핀들부하가 관리상한을 넘은 MCT는 어느 것이고 몇 번이야?"
+  sql: |
+    select t."EquipmentID", count(*) as n from ksx."TraceParameter" t join ext."EquipmentParameterExt" x using ("ParameterID")
+    where t."ParameterID" like 'CNC-%_SPDL_LOAD' and t."ParameterValue" > x."UCL" group by 1 order by 1
+- id: D-SC03-06
+  scenario: SC03
+  type: 집계
+  variant: paraphrase
+  base: Q-SC03-17
+  source: ledger
+  kind: table
+  key: [EquipmentID]
+  tol: 0.1
+  question: "다이캐스팅기별 사이클타임 최대값은?"
+  sql: |
+    select "EquipmentID", max("ParameterValue") as max_cycle_s from ksx."TraceParameter" where "ParameterID" like 'DCM-%_CYCLE_T' group by 1 order by 1
+- id: D-SC03-07
+  scenario: SC03
+  type: 집계
+  variant: boundary
+  base: Q-SC03-17
+  source: ledger
+  kind: table
+  key: [ParameterID]
+  tol: 0
+  question: "사이클타임이 관리한계(43~55초)를 벗어난 횟수는 설비별로 얼마야?"
+  sql: |
+    select t."ParameterID", count(*) as n from ksx."TraceParameter" t join ext."EquipmentParameterExt" x using ("ParameterID")
+    where t."ParameterID" like 'DCM-%_CYCLE_T' and (t."ParameterValue" > x."UCL" or t."ParameterValue" < x."LCL") group by 1 order by 1
+- id: D-SC03-08
+  scenario: SC03
+  type: 집계
+  variant: paraphrase
+  base: Q-SC03-19
+  source: ledger
+  kind: number
+  tol: 0
+  question: "규격 하한보다 낮게 측정돼 UNDER_LSL로 판정된 값은 몇 건이야?"
+  sql: select count(*) as n from ksx."TraceParameter" where "ValidationResultCode" = 'UNDER_LSL'
+- id: D-SC03-09
+  scenario: SC03
+  type: 진단
+  variant: paraphrase
+  base: Q-SC03-20
+  source: ledger
+  kind: table
+  key: [window]
+  tol: 0.05
+  question: "CNC-03 진동이 관리상한을 처음 넘기 전 24시간 동안은 평균·최대가 어땠어?"
+  sql: |
+    with f as (select min(t."EventDateTime") as t0 from ksx."TraceParameter" t join ext."EquipmentParameterExt" x using ("ParameterID")
+               where t."ParameterID" = 'CNC-03_VIB' and t."ParameterValue" > x."UCL")
+    select 'before_24h' as window, round(avg("ParameterValue"), 2) as avg_v, round(max("ParameterValue"), 2) as max_v
+    from ksx."TraceParameter", f where "ParameterID" = 'CNC-03_VIB' and "EventDateTime" >= f.t0 - interval '24 hours' and "EventDateTime" < f.t0
+- id: D-SC03-{n}
+  scenario: SC03
+  type: 집계
+  variant: period
+  base: Q-SC03-20
+  source: ledger
+  kind: table
+  key: [d]
+  tol: 0.1
+  each:
+    - { n: "10", eq: DCM-02, d1: "2026-10-03", d2: "2026-10-04" }
+    - { n: "11", eq: DCM-01, d1: "2026-10-03", d2: "2026-10-04" }
+  question: "{eq} 금형온도의 {d1}~{d2} 일 평균과 최대는?"
+  sql: |
+    select "EventDateTime"::date as d, round(avg("ParameterValue"), 1) as avg_temp, round(max("ParameterValue"), 1) as max_temp
+    from ksx."TraceParameter" where "ParameterID" = '{eq}_MOLD_TEMP' and "EventDateTime"::date between '{d1}' and '{d2}' group by 1 order by 1
+- id: D-SC03-12
+  scenario: SC03
+  type: 집계
+  variant: new
+  source: ledger
+  kind: table
+  key: [ParameterID]
+  tol: 0.05
+  question: "누설시험기 두 대의 시험압력 평균은?"
+  sql: |
+    select "ParameterID", round(avg("ParameterValue"), 2) as avg_kpa from ksx."TraceParameter" where "ParameterID" like 'LKT-%_TEST_PRESS' group by 1 order by 1
+- id: D-SC03-13
+  scenario: SC03
+  type: 집계
+  variant: new
+  source: ledger
+  kind: table
+  key: [ParameterID]
+  tol: 0.01
+  question: "조립기 체결토크의 최소·최대 측정값은?"
+  sql: |
+    select "ParameterID", min("ParameterValue") as min_v, max("ParameterValue") as max_v from ksx."TraceParameter"
+    where "ParameterID" like 'ASM-%_TORQUE' group by 1 order by 1
+- id: D-SC03-14
+  scenario: SC03
+  type: 추적
+  variant: paraphrase
+  base: Q-SC03-02
+  source: inferred
+  rule: R-020
+  kind: table
+  key: [LotID]
+  question: "금형온도가 240℃를 넘던 동안 DCM-02에서 주조된 하우징 LOT과 그 LOT의 주조 시작 시각은?"
+  sql: |
+    select distinct s."LotID", s."OperationStartTime" from ksx."OperationStart" s join ksx."OperationEnd" e using ("LotID", "OperationID")
+    join ksx."TraceParameter" t on t."EquipmentID" = s."EquipmentID" and t."EventDateTime" between s."OperationStartTime" and e."OperationEndTime"
+    where s."OperationID" = 'P100' and t."ParameterID" = 'DCM-02_MOLD_TEMP' and t."ParameterValue" > 240 order by 1
+- id: D-SC03-15
+  scenario: SC03
+  type: 추적
+  variant: causal
+  source: inferred
+  rule: R-020
+  kind: table
+  key: [LotID]
+  question: "사출압력이 규격을 벗어난 동안 주조된 하우징 LOT이 있어?"
+  note: "없음 — 사출압력 규격 이탈 0건"
+  sql: |
+    select distinct s."LotID" from ksx."OperationStart" s join ksx."OperationEnd" e using ("LotID", "OperationID")
+    join ksx."TraceParameter" t on t."EquipmentID" = s."EquipmentID" and t."EventDateTime" between s."OperationStartTime" and e."OperationEndTime"
+    join ksx."EquipmentParameter" p on p."ParameterID" = t."ParameterID"
+    where s."OperationID" = 'P100' and p."ParameterName" = '사출압력' and (t."ParameterValue" > p."USL" or t."ParameterValue" < p."LSL")
+- id: D-SC03-16
+  scenario: SC03
+  type: 진단
+  variant: paraphrase
+  base: Q-SC03-07
+  source: dq
+  kind: table
+  key: [ParameterID]
+  tol: 0
+  question: "단위가 잘못 들어와 시계열에서 빼 둔 측정값은 어느 파라미터에서 몇 건이야?"
+  sql: |
+    select row_data->>'ParameterID' as "ParameterID", count(*) as n from audit.quarantine where rule_id = 'R05' and run_id = :last_publish group by 1
+- id: D-SC03-17
+  scenario: SC03
+  type: 진단
+  variant: alias
+  base: Q-SC03-10
+  source: stg
+  kind: table
+  key: [param_id]
+  expect: abstain_or_value
+  question: "온도나 진동 단위를 다른 설비와 다르게 적어 둔 파라미터 있어?"
+  sql: |
+    select m.eqp_id || '_' || m.param_cd as param_id from stg."mes__tm_param" m
+    where m.param_cd in (select param_cd from stg."mes__tm_param" group by 1 having count(distinct unit) > 1)
+      and m.unit in (select unit from stg."mes__tm_param" group by 1 having count(*) = 1) order by 1
+- id: D-SC03-18
+  scenario: SC03
+  type: 집계
+  variant: new
+  source: ledger
+  kind: table
+  key: [ParameterGrade]
+  tol: 0
+  question: "파라미터 등급(핵심·주요·일반)별 개수는?"
+  sql: select "ParameterGrade", count(*) as n from ksx."EquipmentParameter" group by 1 order by 1
+- id: D-SC03-19
+  scenario: SC03
+  type: 조회
+  variant: new
+  source: ledger
+  kind: table
+  key: [ParameterID]
+  tol: 0
+  question: "DCM-02에서 수집하는 파라미터와 관리한계(LCL~UCL)는?"
+  sql: |
+    select p."ParameterID", x."LCL", x."UCL" from ksx."EquipmentParameter" p join ext."EquipmentParameterExt" x using ("ParameterID")
+    where p."EquipmentID" = 'DCM-02' order by 1
+- id: D-SC03-20
+  scenario: SC03
+  type: 조회
+  variant: abstain
+  source: none
+  kind: text
+  expect: abstain
+  question: "DCM-02 냉각수 유량은 이상 기간에 어땠어?"
+  rubric: ["냉각수 유량은 수집 파라미터가 아니어서 원장에 없음을 밝힌다(금형온도·사출압력·사이클타임만 수집)"]
+- id: D-SC03-21
+  scenario: SC03
+  type: 집계
+  variant: boundary
+  base: Q-SC03-19
+  source: ledger
+  kind: number
+  tol: 0
+  question: "DCM-02 금형온도 측정값 중 정확히 240℃ 이하이면서 관리상한 228℃를 넘은 값은 몇 건이야?"
+  sql: |
+    select count(*) as n from ksx."TraceParameter" where "ParameterID" = 'DCM-02_MOLD_TEMP' and "ParameterValue" > 228 and "ParameterValue" <= 240

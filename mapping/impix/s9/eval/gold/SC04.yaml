@@ -1,0 +1,316 @@
+# SC04 설비 상태·알람 — 정답 질의(원장 EquipmentState·EquipmentStateExt 구간, Alarm ON/OFF 쌍)
+#   상태 구간은 기준 일시(10-20 17:00)에서 자르고, "10월"은 10-01 00:00부터. 사용 중 설비만.
+#   상태: RUN 가동 · IDLE 대기 · DOWN 고장 · PM 보전 · NONSCHED 계획 비가동 (셋업 상태 없음)
+#   설비 KPI(EQ01~EQ08)는 S1 KPI 정의서 산식과 같다.
+Q-SC04-01:
+  source: ledger
+  kind: table
+  key: [EquipmentID]
+  tol: 0.05
+  sql: |
+    with st as (
+      select s."EquipmentID", s."EquipmentState" as state,
+             extract(epoch from least(coalesce(x."StateEndDateTime", :as_of), :as_of) - greatest(x."StateStartDateTime", timestamp '2026-10-01')) / 60 as m
+      from ksx."EquipmentState" s join ext."EquipmentStateExt" x using ("EquipmentStateID") join ksx."Equipment" e using ("EquipmentID")
+      where e."UseIndicator" and x."StateStartDateTime" < :as_of and coalesce(x."StateEndDateTime", :as_of) > '2026-10-01')
+    select "EquipmentID", round(100 * sum(m) filter (where state = 'RUN') / nullif(sum(m) filter (where state <> 'NONSCHED'), 0), 2) as pct
+    from st group by 1 order by 1
+Q-SC04-02:
+  source: ledger
+  kind: table
+  key: [EquipmentID]
+  tol: 1
+  rubric: ["정지시간 1위 DCM-02(4건 4시간 38분), 건수는 WSH-01·CNC-05도 4건으로 같음"]
+  sql: |
+    select s."EquipmentID", count(*) as fails, round(sum(extract(epoch from coalesce(x."StateEndDateTime", :as_of) - x."StateStartDateTime")) / 60) as down_min
+    from ksx."EquipmentState" s join ext."EquipmentStateExt" x using ("EquipmentStateID")
+    where s."EquipmentState" = 'DOWN' and x."StateStartDateTime" < :as_of group by 1 order by 3 desc, 2 desc
+Q-SC04-03:
+  source: ledger
+  kind: table
+  key: [ErrorCode, start]
+  tol: 1
+  note: "표준 오류코드 EQ-003 = 원천 E03(온도이상), EQ-006 = E06, EQ-001 = E01"
+  sql: |
+    select s."ErrorCode", x."StateStartDateTime" as start, round(extract(epoch from x."StateEndDateTime" - x."StateStartDateTime") / 60) as down_min
+    from ksx."EquipmentState" s join ext."EquipmentStateExt" x using ("EquipmentStateID")
+    where s."EquipmentID" = 'DCM-02' and s."EquipmentState" = 'DOWN' order by 2
+Q-SC04-04:
+  source: ledger
+  kind: table
+  key: [EquipmentID, kind]
+  note: "기준 일시에 해제(OFF)되지 않은 알람 + 설비별 현재 상태"
+  sql: |
+    select a."EquipmentID", 'open_alarm' as kind, a."ErrorCode" || ' ' || a."ErrorMessage" as detail, a."EventDateTime" as since
+    from ksx."Alarm" a where a."AlarmID" like '%-ON' and a."EventDateTime" <= :as_of
+      and not exists (select 1 from ksx."Alarm" b where b."AlarmID" = replace(a."AlarmID", '-ON', '-OFF') and b."EventDateTime" <= :as_of)
+    union all
+    select s."EquipmentID", 'state', s."EquipmentState", x."StateStartDateTime"
+    from ksx."EquipmentState" s join ext."EquipmentStateExt" x using ("EquipmentStateID")
+    where x."StateStartDateTime" <= :as_of and coalesce(x."StateEndDateTime", 'infinity') > :as_of
+    order by 2, 1
+Q-SC04-05:
+  source: ledger
+  kind: table
+  key: [ErrorCode]
+  tol: 0
+  sql: |
+    select s."ErrorCode", count(*) as fails from ksx."EquipmentState" s join ext."EquipmentStateExt" x using ("EquipmentStateID")
+    where s."EquipmentState" = 'DOWN' and x."StateStartDateTime" < :as_of group by 1 order by 1
+Q-SC04-06:
+  source: ledger
+  kind: table
+  key: [dow, start_time, hours]
+  tol: 0
+  sql: |
+    select to_char(x."StateStartDateTime", 'ID') as dow, to_char(x."StateStartDateTime", 'HH24:MI') as start_time,
+           round(extract(epoch from x."StateEndDateTime" - x."StateStartDateTime") / 3600, 1) as hours, count(*) as n
+    from ksx."EquipmentState" s join ext."EquipmentStateExt" x using ("EquipmentStateID")
+    where s."EquipmentState" = 'PM' group by 1, 2, 3 order by 4 desc
+Q-SC04-07:
+  source: ledger
+  kind: table
+  key: [ErrorCode, ErrorMessage]
+  tol: 0
+  sql: |
+    select a."ErrorCode", a."ErrorMessage", count(*) as n
+    from ksx."EquipmentState" s join ext."EquipmentStateExt" x using ("EquipmentStateID")
+    join ksx."Alarm" a on a."EquipmentID" = s."EquipmentID" and a."AlarmID" like '%-ON'
+     and a."EventDateTime" >= x."StateStartDateTime" - interval '30 minutes' and a."EventDateTime" < x."StateStartDateTime"
+    where s."EquipmentState" = 'DOWN' group by 1, 2 order by 3 desc, 1
+Q-SC04-08:
+  source: ledger
+  kind: table
+  key: [hour]
+  tol: 0
+  note: "원천 A101(금형온도 상한 초과)은 표준 EQ-003으로 대응되고 E03 고장과 코드가 같다 → 메시지 '(USL 240)'로 구분. 발생(ON) 기준, 시간대(시) 분포"
+  sql: |
+    select extract(hour from "EventDateTime")::int as hour, count(*) as n from ksx."Alarm"
+    where "AlarmID" like '%-ON' and "ErrorCode" = 'EQ-003' and "ErrorMessage" like '%(USL 240)%' group by 1 order by 1
+Q-SC04-09:
+  source: ledger
+  kind: table
+  key: [EquipmentID]
+  tol: 0.1
+  note: "10월 기준. MTBF = 가동시간(시간) ÷ 고장 건수, MTTR = 고장시간(분) ÷ 고장 건수. 고장 없는 설비는 값 없음"
+  sql: |
+    with st as (
+      select s."EquipmentID", s."EquipmentState" as state, x."StateStartDateTime" as t0,
+             extract(epoch from least(coalesce(x."StateEndDateTime", :as_of), :as_of) - greatest(x."StateStartDateTime", timestamp '2026-10-01')) / 60 as m,
+             extract(epoch from coalesce(x."StateEndDateTime", :as_of) - x."StateStartDateTime") / 60 as full_m
+      from ksx."EquipmentState" s join ext."EquipmentStateExt" x using ("EquipmentStateID") join ksx."Equipment" e using ("EquipmentID")
+      where e."UseIndicator" and x."StateStartDateTime" < :as_of and coalesce(x."StateEndDateTime", :as_of) > '2026-10-01')
+    select "EquipmentID", count(*) filter (where state = 'DOWN' and t0 >= '2026-10-01') as fails,
+           round((sum(m) filter (where state = 'RUN') / 60 / nullif(count(*) filter (where state = 'DOWN' and t0 >= '2026-10-01'), 0))::numeric, 1) as mtbf_h,
+           round((sum(full_m) filter (where state = 'DOWN' and t0 >= '2026-10-01') / nullif(count(*) filter (where state = 'DOWN' and t0 >= '2026-10-01'), 0))::numeric, 1) as mttr_min
+    from st group by 1 order by 1
+Q-SC04-10:
+  source: ledger
+  kind: table
+  key: [EquipmentID]
+  tol: 0.1
+  note: "대기(IDLE) 누적 시간 상위 3대와 대기가 가장 많이 시작된 시각(시)"
+  sql: |
+    with i as (
+      select s."EquipmentID", x."StateStartDateTime" as t0, extract(epoch from coalesce(x."StateEndDateTime", :as_of) - x."StateStartDateTime") / 3600 as h
+      from ksx."EquipmentState" s join ext."EquipmentStateExt" x using ("EquipmentStateID")
+      where s."EquipmentState" = 'IDLE' and x."StateStartDateTime" < :as_of)
+    select "EquipmentID", round(sum(h)::numeric, 1) as idle_h,
+           mode() within group (order by extract(hour from t0)) as top_start_hour
+    from i group by 1 order by 2 desc limit 3
+Q-SC04-11:
+  source: ledger
+  kind: table
+  key: [EquipmentID, a_state, b_state, a_start]
+  sql: |
+    with st as (
+      select s."EquipmentID", s."EquipmentStateID", s."EquipmentState", x."StateStartDateTime" as t0, coalesce(x."StateEndDateTime", :as_of) as t1
+      from ksx."EquipmentState" s join ext."EquipmentStateExt" x using ("EquipmentStateID"))
+    select a."EquipmentID", a."EquipmentState" as a_state, b."EquipmentState" as b_state, a.t0 as a_start, b.t0 as b_start
+    from st a join st b on a."EquipmentID" = b."EquipmentID" and a."EquipmentStateID" < b."EquipmentStateID" and a.t0 < b.t1 and b.t0 < a.t1
+    order by 1, 4
+Q-SC04-12:
+  source: ledger
+  kind: table
+  key: [EquipmentID, LotID]
+  sql: |
+    select s."EquipmentID", os."LotID", x."StateStartDateTime" as down_start
+    from ksx."EquipmentState" s join ext."EquipmentStateExt" x using ("EquipmentStateID")
+    join ksx."OperationStart" os on os."EquipmentID" = s."EquipmentID"
+    join ksx."OperationEnd" oe on oe."LotID" = os."LotID" and oe."OperationID" = os."OperationID"
+    where s."EquipmentState" = 'DOWN' and os."OperationStartTime" < x."StateEndDateTime" and oe."OperationEndTime" > x."StateStartDateTime"
+    order by 3
+Q-SC04-13:
+  source: ledger
+  kind: table
+  key: [OperationID]
+  tol: 0
+  sql: |
+    select e."OperationID", count(*) as alarms from ksx."Alarm" a join ksx."Equipment" e using ("EquipmentID")
+    where a."AlarmID" like '%-ON' group by 1 order by 2 desc limit 1
+Q-SC04-14:
+  source: ledger
+  kind: table
+  key: [EquipmentControlMode]
+  tol: 0.1
+  note: "10월 상태 구간 시간 비율(계획 비가동 포함 전체)"
+  sql: |
+    with st as (
+      select s."EquipmentControlMode" as mode,
+             extract(epoch from least(coalesce(x."StateEndDateTime", :as_of), :as_of) - greatest(x."StateStartDateTime", timestamp '2026-10-01')) / 60 as m
+      from ksx."EquipmentState" s join ext."EquipmentStateExt" x using ("EquipmentStateID")
+      where x."StateStartDateTime" < :as_of and coalesce(x."StateEndDateTime", :as_of) > '2026-10-01')
+    select mode as "EquipmentControlMode", round(100 * sum(m) / sum(sum(m)) over (), 1) as pct from st group by 1 order by 1
+Q-SC04-15:
+  source: ledger
+  kind: table
+  key: [EquipmentID]
+  tol: 0.05
+  note: "10월, 가동 / (전체 − 계획 비가동 − 보전)"
+  sql: |
+    with st as (
+      select s."EquipmentID", s."EquipmentState" as state,
+             extract(epoch from least(coalesce(x."StateEndDateTime", :as_of), :as_of) - greatest(x."StateStartDateTime", timestamp '2026-10-01')) / 60 as m
+      from ksx."EquipmentState" s join ext."EquipmentStateExt" x using ("EquipmentStateID") join ksx."Equipment" e using ("EquipmentID")
+      where e."UseIndicator" and x."StateStartDateTime" < :as_of and coalesce(x."StateEndDateTime", :as_of) > '2026-10-01')
+    select "EquipmentID", round(100 * sum(m) filter (where state = 'RUN') / nullif(sum(m) filter (where state not in ('NONSCHED', 'PM')), 0), 2) as pct
+    from st group by 1 order by 1
+Q-SC04-16:
+  source: ledger
+  kind: number
+  tol: 0.5
+  note: "진동 관리상한 첫 초과 → 공구마모 고장(원천 E07, 표준 EQ-007) 시작, 시간"
+  sql: |
+    select round(extract(epoch from (select min(x."StateStartDateTime") from ksx."EquipmentState" s join ext."EquipmentStateExt" x using ("EquipmentStateID")
+                                      where s."EquipmentID" = 'CNC-03' and s."EquipmentState" = 'DOWN' and s."ErrorCode" = 'EQ-007')
+                                   - (select min(t."EventDateTime") from ksx."TraceParameter" t join ext."EquipmentParameterExt" p using ("ParameterID")
+                                      where t."ParameterID" = 'CNC-03_VIB' and t."ParameterValue" > p."UCL")) / 3600, 1) as hours
+Q-SC04-17:
+  source: ledger
+  kind: number
+  tol: 0.5
+  sql: |
+    select round(avg(extract(epoch from off."EventDateTime" - a."EventDateTime") / 60), 1) as avg_clear_min, count(*) as n
+    from ksx."Alarm" a join ext."AlarmExt" x using ("AlarmID")
+    join ksx."Alarm" off on off."AlarmID" = replace(a."AlarmID", '-ON', '-OFF')
+    where a."AlarmID" like '%-ON' and x."AlarmSeverityCode" = 'HIGH'
+Q-SC04-18:
+  source: ledger
+  kind: table
+  key: [EquipmentState]
+  tol: 0
+  rubric: ["셋업 상태 기록 없음 — 원천 공백, 셋업 시간은 대기(IDLE)로 기록됨"]
+  sql: |
+    select "EquipmentState", count(*) as n from ksx."EquipmentState" group by 1 order by 1
+Q-SC04-19:
+  source: ledger
+  kind: table
+  key: [grp]
+  tol: 0
+  note: "설비 소분류 값이 비어 있어 설비 ID 앞자리(DCM·CNC·WSH·ASM·LKT·VIS·PKG)로 묶는다"
+  sql: |
+    select split_part(s."EquipmentID", '-', 1) as grp, count(*) as fails
+    from ksx."EquipmentState" s join ext."EquipmentStateExt" x using ("EquipmentStateID")
+    where s."EquipmentState" = 'DOWN' and x."StateStartDateTime" < :as_of group by 1 order by 2 desc, 1
+Q-SC04-20:
+  source: ledger
+  kind: table
+  key: [metric]
+  tol: 0.05
+  rubric: ["설비별 고장 건수와 그 설비가 처리한 LOT 불량률의 상관을 제시하고 '고장이 잦다고 불량률이 높다'고 단정하지 않음(DCM-02는 금형온도 이상이 원인)"]
+  sql: |
+    with f as (
+      select s."EquipmentID", count(*) as fails from ksx."EquipmentState" s where s."EquipmentState" = 'DOWN' group by 1),
+    d as (
+      select e."EquipmentID", sum(e."DefectQuantity") / sum(s."LotCreatedQuantity") * 100 as defect_pct
+      from ksx."OperationEnd" e join ksx."OperationStart" s using ("LotID", "OperationID") group by 1)
+    select 'corr' as metric, round(corr(coalesce(f.fails, 0), d.defect_pct)::numeric, 2) as value, count(*) as equipment
+    from d left join f using ("EquipmentID")
+Q-SC04-21:
+  source: ledger
+  kind: table
+  key: [EquipmentID]
+  tol: 0.05
+  note: "KPI EQ08 = 시간가동율(EQ06) × 성능가동율(EQ07) × 양품율(EQ02), 10월. 하위 3대 + 전체"
+  sql: |
+    with st as (
+      select s."EquipmentID", s."EquipmentState" as state,
+             extract(epoch from least(coalesce(x."StateEndDateTime", :as_of), :as_of) - greatest(x."StateStartDateTime", timestamp '2026-10-01')) / 60 as m
+      from ksx."EquipmentState" s join ext."EquipmentStateExt" x using ("EquipmentStateID") join ksx."Equipment" e using ("EquipmentID")
+      where e."UseIndicator" and x."StateStartDateTime" < :as_of and coalesce(x."StateEndDateTime", :as_of) > '2026-10-01'),
+    t as (select "EquipmentID", sum(m) filter (where state = 'RUN') as run, coalesce(sum(m) filter (where state = 'DOWN'), 0) as down from st group by 1),
+    p as (
+      select e."EquipmentID", sum(e."ProducedQuantity") as g, sum(e."DefectQuantity") as n,
+             sum((e."ProducedQuantity" + e."DefectQuantity") * extract(epoch from r."RunTime")) / 60 as std_min
+      from ksx."OperationEnd" e join ksx."Lot" l using ("LotID")
+      join ksx."RoutingHeader" h on h."ItemID" = l."ItemID" join ksx."RoutingLine" r on r."RoutingID" = h."RoutingID" and r."OperationID" = e."OperationID"
+      where e."OperationEndTime" >= '2026-10-01' and e."OperationEndTime" < :as_of group by 1),
+    k as (
+      select t."EquipmentID", run / (run + down) as a, std_min / run as pf, g / (g + n) as q from t join p using ("EquipmentID") where run > 0),
+    o as (select "EquipmentID", round(100 * a * pf * q, 2) as oee from k)
+    (select * from o order by oee limit 3)
+    union all
+    select '전체', round(100 * (select sum(run) / sum(run + down) from t join p using ("EquipmentID"))
+                          * (select sum(std_min) / sum(run) from t join p using ("EquipmentID"))
+                          * (select sum(g) / sum(g + n) from p), 2)
+Q-SC04-22:
+  source: ledger
+  kind: table
+  key: [EquipmentID]
+  tol: 0.1
+  sql: |
+    with st as (
+      select s."EquipmentID", s."EquipmentState" as state, x."StateStartDateTime" as t0,
+             extract(epoch from least(coalesce(x."StateEndDateTime", :as_of), :as_of) - greatest(x."StateStartDateTime", timestamp '2026-10-01')) / 60 as m
+      from ksx."EquipmentState" s join ext."EquipmentStateExt" x using ("EquipmentStateID")
+      where s."EquipmentID" = 'DCM-02' and x."StateStartDateTime" < :as_of and coalesce(x."StateEndDateTime", :as_of) > '2026-10-01')
+    select "EquipmentID",
+           round(100 * sum(m) filter (where state = 'RUN') / sum(m) filter (where state in ('RUN', 'DOWN')), 2) as availability_pct,
+           round(sum(m) filter (where state = 'RUN') / 60 / count(*) filter (where state = 'DOWN'), 1) as mtbf_h,
+           count(*) filter (where state = 'DOWN') as fails,
+           round(sum(m) filter (where state = 'DOWN') / count(*) filter (where state = 'DOWN'), 1) as mttr_min
+    from st group by 1
+Q-SC04-23:
+  source: ledger
+  kind: table
+  key: [EquipmentID]
+  tol: 0.05
+  rubric: ["100% 초과는 표준 작업시간이 실제보다 느슨하다는 뜻 — 기준 재설정 대상"]
+  note: "KPI EQ07, 10월"
+  sql: |
+    with st as (
+      select s."EquipmentID", extract(epoch from least(coalesce(x."StateEndDateTime", :as_of), :as_of) - greatest(x."StateStartDateTime", timestamp '2026-10-01')) / 60 as m
+      from ksx."EquipmentState" s join ext."EquipmentStateExt" x using ("EquipmentStateID")
+      where s."EquipmentState" = 'RUN' and x."StateStartDateTime" < :as_of and coalesce(x."StateEndDateTime", :as_of) > '2026-10-01'),
+    t as (select "EquipmentID", sum(m) as run from st group by 1),
+    p as (
+      select e."EquipmentID", sum((e."ProducedQuantity" + e."DefectQuantity") * extract(epoch from r."RunTime")) / 60 as std_min
+      from ksx."OperationEnd" e join ksx."Lot" l using ("LotID")
+      join ksx."RoutingHeader" h on h."ItemID" = l."ItemID" join ksx."RoutingLine" r on r."RoutingID" = h."RoutingID" and r."OperationID" = e."OperationID"
+      where e."OperationEndTime" >= '2026-10-01' and e."OperationEndTime" < :as_of group by 1)
+    select "EquipmentID", round(100 * std_min / run, 2) as perf_pct from t join p using ("EquipmentID") where std_min > run order by 2 desc
+Q-SC04-24:
+  source: ledger
+  kind: table
+  key: [EquipmentID]
+  tol: 0.02
+  note: "KPI EQ01, 10월: 실제 UPM = 처리수량 ÷ LOT 처리시간(착공~완공, 분), 표준 UPM = 처리수량 ÷ 표준 분"
+  sql: |
+    select e."EquipmentID",
+           round(sum(e."ProducedQuantity" + e."DefectQuantity") / sum(extract(epoch from e."OperationEndTime" - s."OperationStartTime") / 60), 2) as actual_upm,
+           round(sum(e."ProducedQuantity" + e."DefectQuantity") / sum((e."ProducedQuantity" + e."DefectQuantity") * extract(epoch from r."RunTime") / 60), 2) as std_upm,
+           round(100 * sum((e."ProducedQuantity" + e."DefectQuantity") * extract(epoch from r."RunTime")) / sum(extract(epoch from e."OperationEndTime" - s."OperationStartTime")), 2) as pct
+    from ksx."OperationEnd" e join ksx."OperationStart" s using ("LotID", "OperationID") join ksx."Lot" l using ("LotID")
+    join ksx."RoutingHeader" h on h."ItemID" = l."ItemID" join ksx."RoutingLine" r on r."RoutingID" = h."RoutingID" and r."OperationID" = e."OperationID"
+    where e."EquipmentID" = 'LKT-02' and e."OperationEndTime" >= '2026-10-01' and e."OperationEndTime" < :as_of group by 1
+Q-SC04-25:
+  source: ledger
+  kind: table
+  key: [EquipmentID]
+  tol: 0.1
+  sql: |
+    select s."EquipmentID",
+           round(sum(extract(epoch from least(coalesce(x."StateEndDateTime", :as_of), :as_of) - greatest(x."StateStartDateTime", timestamp '2026-10-01'))) / 3600, 1) as run_h
+    from ksx."EquipmentState" s join ext."EquipmentStateExt" x using ("EquipmentStateID")
+    where s."EquipmentState" = 'RUN' and x."StateStartDateTime" < :as_of and coalesce(x."StateEndDateTime", :as_of) > '2026-10-01'
+    group by 1 order by 2 desc limit 3

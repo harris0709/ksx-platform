@@ -1,0 +1,7427 @@
+{
+"CAU-00": [
+{
+"fg_lot": "E261003A1",
+"housing_lot": "H261003A1",
+"leak_defects": 13.0
+},
+{
+"fg_lot": "E261005A1",
+"housing_lot": "H261005A1",
+"leak_defects": 17.0
+},
+{
+"fg_lot": "E261006A1",
+"housing_lot": "H261006A1",
+"leak_defects": 18.0
+},
+{
+"fg_lot": "E261007A1",
+"housing_lot": "H261007A1",
+"leak_defects": 18.0
+}
+],
+"CAU-01": [
+{
+"LotID": "H261003A1"
+},
+{
+"LotID": "H261005A1"
+},
+{
+"LotID": "H261006A1"
+},
+{
+"LotID": "H261007A1"
+}
+],
+"CAU-02": [
+{
+"LotID": "H261006A1",
+"max_temp": 256.903,
+"n": 14.0
+}
+],
+"CAU-03": [
+{
+"LotID": "H261003A1"
+},
+{
+"LotID": "H261005A1"
+}
+],
+"CAU-04": [
+{
+"fg_lot": "E261012A1"
+}
+],
+"CAU-05": [
+{
+"housing_lot": "H261020B1"
+}
+],
+"CAU-06": [
+{
+"fg_lot": "E261010A1",
+"housing_lot": "H261010A1"
+},
+{
+"fg_lot": "E261010A2",
+"housing_lot": "H261010A2"
+},
+{
+"fg_lot": "E261010B1",
+"housing_lot": "H261010B1"
+}
+],
+"CAU-07": [
+{
+"EquipmentID": "ASM-01",
+"LotID": "E261005A2",
+"OperationID": "A100"
+},
+{
+"EquipmentID": "CNC-03",
+"LotID": "H261005A2",
+"OperationID": "P200"
+},
+{
+"EquipmentID": "DCM-03",
+"LotID": "H261005A2",
+"OperationID": "P100"
+},
+{
+"EquipmentID": "LKT-01",
+"LotID": "E261005A2",
+"OperationID": "A200"
+},
+{
+"EquipmentID": "PKG-01",
+"LotID": "E261005A2",
+"OperationID": "A400"
+},
+{
+"EquipmentID": "VIS-01",
+"LotID": "E261005A2",
+"OperationID": "A300"
+},
+{
+"EquipmentID": "WSH-01",
+"LotID": "H261005A2",
+"OperationID": "P300"
+}
+],
+"CAU-08": [
+{
+"LotID": "H261017A2"
+}
+],
+"CAU-09": [],
+"CAU-10": [
+{
+"SalesDocumentNumber": "SO260928001"
+}
+],
+"CAU-11": [
+{
+"LotID": "E261007A1"
+},
+{
+"LotID": "E261007A2"
+},
+{
+"LotID": "H261007A1"
+},
+{
+"LotID": "H261007A2"
+}
+],
+"CAU-12": [
+{
+"SalesDocumentNumber": "SO261005002"
+}
+],
+"CAU-13": [
+{
+"LotID": "E261003A1",
+"ProductionOrderID": "MO261003001",
+"qty": 400.0
+},
+{
+"LotID": "E261005A1",
+"ProductionOrderID": "MO261005001",
+"qty": 400.0
+},
+{
+"LotID": "E261006A1",
+"ProductionOrderID": "MO261006001",
+"qty": 400.0
+},
+{
+"LotID": "E261007A1",
+"ProductionOrderID": "MO261007001",
+"qty": 400.0
+}
+],
+"CAU-14": [
+{
+"LotID": "E261006A1"
+}
+],
+"CAU-15": [
+{
+"ProductionOrderID": "MO261003001"
+},
+{
+"ProductionOrderID": "MO261005001"
+}
+],
+"CAU-16": [
+{
+"SalesDocumentNumber": "SO260926001"
+},
+{
+"SalesDocumentNumber": "SO260928001"
+},
+{
+"SalesDocumentNumber": "SO260929001"
+},
+{
+"SalesDocumentNumber": "SO260930001"
+}
+],
+"CAU-17": [
+{
+"LotID": "E261006A1",
+"OperationID": "A200",
+"rate_pct": 10.5
+},
+{
+"LotID": "H261006A1",
+"OperationID": "P300",
+"rate_pct": 4.2
+}
+],
+"CAU-18": [],
+"CAU-19": [
+{
+"ChildItemID": "ALDC12",
+"qty": 1.02
+}
+],
+"CAU-20": [
+{
+"BOMID": "EWP-A100",
+"BOMRevisionNumber": 2.0
+}
+],
+"CAU-21": [
+{
+"ChildItemID": "BLT-M5X16"
+},
+{
+"ChildItemID": "HSG-A100"
+},
+{
+"ChildItemID": "IMP-A100"
+},
+{
+"ChildItemID": "MTR-12V"
+},
+{
+"ChildItemID": "ORG-45"
+},
+{
+"ChildItemID": "PCB-EWP12"
+},
+{
+"ChildItemID": "SEAL-M18"
+}
+],
+"CAU-22": [
+{
+"EquipmentID": "DCM-02",
+"housing_lot": "H261005A1",
+"max_temp": 262.107,
+"over_usl": 15.0
+}
+],
+"CAU-23": [
+{
+"EquipmentID": "DCM-03",
+"housing_lot": "H261005A2",
+"over_usl": 0.0
+}
+],
+"CAU-24": [
+{
+"fg_lot": "E261015A2",
+"housing_lot": "H261015A2",
+"leak_defects": 2.0
+}
+],
+"D-SC01-01": [
+{
+"EquipmentID": "WSH-01"
+}
+],
+"D-SC01-02": [
+{
+"EquipmentID": "LKT-01"
+},
+{
+"EquipmentID": "LKT-02"
+}
+],
+"D-SC01-03": [
+{
+"EquipmentID": "ASM-01"
+},
+{
+"EquipmentID": "ASM-02"
+}
+],
+"D-SC01-04": [
+{
+"n": 6.0
+}
+],
+"D-SC01-05": [
+{
+"AcquisitionDate": "2021-05-10",
+"EquipmentID": "DCM-03"
+},
+{
+"AcquisitionDate": "2021-05-10",
+"EquipmentID": "DCM-04"
+}
+],
+"D-SC01-06": [
+{
+"AcquisitionDate": "2022-08-15",
+"EquipmentID": "CNC-04"
+},
+{
+"AcquisitionDate": "2022-08-15",
+"EquipmentID": "CNC-05"
+},
+{
+"AcquisitionDate": "2024-01-08",
+"EquipmentID": "CNC-06"
+},
+{
+"AcquisitionDate": "2024-02-10",
+"EquipmentID": "ASM-01"
+},
+{
+"AcquisitionDate": "2024-02-10",
+"EquipmentID": "LKT-01"
+},
+{
+"AcquisitionDate": "2024-02-10",
+"EquipmentID": "PKG-01"
+},
+{
+"AcquisitionDate": "2024-02-10",
+"EquipmentID": "VIS-01"
+},
+{
+"AcquisitionDate": "2025-01-05",
+"EquipmentID": "ASM-02"
+},
+{
+"AcquisitionDate": "2025-01-05",
+"EquipmentID": "LKT-02"
+}
+],
+"D-SC01-07": [
+{
+"ItemID": "BLT-M5X16"
+},
+{
+"ItemID": "BOX-EWP"
+},
+{
+"ItemID": "CLT-W5"
+},
+{
+"ItemID": "DRA-01"
+},
+{
+"ItemID": "ORG-45"
+},
+{
+"ItemID": "TRAY-EWP"
+}
+],
+"D-SC01-08": [
+{
+"ItemLargeClass": "CSM",
+"n": 2.0
+},
+{
+"ItemLargeClass": "ELC",
+"n": 5.0
+},
+{
+"ItemLargeClass": "MEC",
+"n": 7.0
+},
+{
+"ItemLargeClass": "MTL",
+"n": 1.0
+},
+{
+"ItemLargeClass": "PKG",
+"n": 2.0
+},
+{
+"ItemLargeClass": "PRD",
+"n": 2.0
+}
+],
+"D-SC01-09": [
+{
+"ChildItemID": "BLT-M5X16"
+},
+{
+"ChildItemID": "HSG-A100"
+},
+{
+"ChildItemID": "IMP-A100"
+},
+{
+"ChildItemID": "MTR-12V"
+},
+{
+"ChildItemID": "ORG-45"
+},
+{
+"ChildItemID": "PCB-EWP12"
+},
+{
+"ChildItemID": "SEAL-M18"
+}
+],
+"D-SC01-10": [
+{
+"ChildItemID": "BLT-M5X16",
+"qty": 6.0
+},
+{
+"ChildItemID": "BOX-EWP",
+"qty": 0.1
+},
+{
+"ChildItemID": "HSG-B200",
+"qty": 1.0
+},
+{
+"ChildItemID": "IMP-B200",
+"qty": 1.0
+},
+{
+"ChildItemID": "MTR-24V",
+"qty": 1.0
+},
+{
+"ChildItemID": "ORG-45",
+"qty": 2.0
+},
+{
+"ChildItemID": "PCB-EWP24",
+"qty": 1.0
+},
+{
+"ChildItemID": "SEAL-M18",
+"qty": 1.0
+}
+],
+"D-SC01-11": [
+{
+"ItemID": "EWP-A100"
+},
+{
+"ItemID": "EWP-B200"
+}
+],
+"D-SC01-12": [
+{
+"ChildItemID": "ALDC12",
+"qty": 0.72
+},
+{
+"ChildItemID": "CLT-W5",
+"qty": 0.02
+}
+],
+"D-SC01-13": [
+{
+"DepartmentID": "D110",
+"DepartmentName": "주조가공팀"
+},
+{
+"DepartmentID": "D120",
+"DepartmentName": "조립팀"
+},
+{
+"DepartmentID": "D130",
+"DepartmentName": "설비보전팀"
+}
+],
+"D-SC01-14": [
+{
+"PersonnelID": 20200061.0,
+"PersonnelName": "윤지우"
+},
+{
+"PersonnelID": 20200062.0,
+"PersonnelName": "장시우"
+}
+],
+"D-SC01-15": [
+{
+"CustomerID": "C001",
+"CustomerName": "가온모터스(가상)"
+},
+{
+"CustomerID": "C002",
+"CustomerName": "누리EV(가상)"
+},
+{
+"CustomerID": "C003",
+"CustomerName": "한빛오토파츠(가상)"
+}
+],
+"D-SC01-16": [
+{
+"WarehouseID": "W100",
+"WarehouseName": "1공장 자재·반제품창고"
+},
+{
+"WarehouseID": "W200",
+"WarehouseName": "2공장 부품창고"
+},
+{
+"WarehouseID": "W300",
+"WarehouseName": "제품창고"
+},
+{
+"WarehouseID": "W900",
+"WarehouseName": "불량·보류창고"
+}
+],
+"D-SC01-17": [],
+"D-SC01-18": [
+{
+"EquipmentID": "ASM-01",
+"EquipmentName": "펌프 조립기 A1"
+},
+{
+"EquipmentID": "ASM-02",
+"EquipmentName": "펌프 조립기 B1"
+},
+{
+"EquipmentID": "LKT-01",
+"EquipmentName": "누설시험기 1호"
+},
+{
+"EquipmentID": "LKT-02",
+"EquipmentName": "누설시험기 2호"
+},
+{
+"EquipmentID": "PKG-01",
+"EquipmentName": "자동 포장기"
+},
+{
+"EquipmentID": "VIS-01",
+"EquipmentName": "비전·성능 검사기"
+}
+],
+"D-SC01-20": [],
+"D-SC02-01": [
+{
+"LotID": "E261010A1",
+"good": 193.0,
+"last_op": "A400"
+},
+{
+"LotID": "E261010A2",
+"good": 197.0,
+"last_op": "A400"
+},
+{
+"LotID": "H261010A1",
+"good": 195.0,
+"last_op": "P300"
+},
+{
+"LotID": "H261010A2",
+"good": 198.0,
+"last_op": "P300"
+}
+],
+"D-SC02-02": [
+{
+"LotID": "E261012B1",
+"good": 194.0,
+"last_op": "A400"
+},
+{
+"LotID": "H261012B1",
+"good": 196.0,
+"last_op": "P300"
+}
+],
+"D-SC02-03": [
+{
+"LotID": "E261019A1",
+"good": 193.0,
+"last_op": "A400"
+},
+{
+"LotID": "E261019A2",
+"good": 194.0,
+"last_op": "A400"
+},
+{
+"LotID": "H261019A1",
+"good": 195.0,
+"last_op": "P300"
+},
+{
+"LotID": "H261019A2",
+"good": 196.0,
+"last_op": "P300"
+}
+],
+"D-SC02-04": [
+{
+"OperationID": "A100",
+"good": 5108.0
+},
+{
+"OperationID": "A200",
+"good": 5072.0
+},
+{
+"OperationID": "A300",
+"good": 5046.0
+},
+{
+"OperationID": "A400",
+"good": 5046.0
+},
+{
+"OperationID": "P100",
+"good": 5785.0
+},
+{
+"OperationID": "P200",
+"good": 5757.0
+},
+{
+"OperationID": "P300",
+"good": 5697.0
+}
+],
+"D-SC02-05": [
+{
+"PlantID": "P1",
+"good": 9414.0
+},
+{
+"PlantID": "P2",
+"good": 8740.0
+}
+],
+"D-SC02-06": [
+{
+"OperationID": "A100",
+"good": 589.0
+},
+{
+"OperationID": "A200",
+"good": 584.0
+},
+{
+"OperationID": "A300",
+"good": 582.0
+},
+{
+"OperationID": "A400",
+"good": 582.0
+},
+{
+"OperationID": "P100",
+"good": 598.0
+},
+{
+"OperationID": "P200",
+"good": 595.0
+},
+{
+"OperationID": "P300",
+"good": 590.0
+}
+],
+"D-SC02-07": [
+{
+"OperationID": "A100",
+"avg_min": 245.9
+},
+{
+"OperationID": "A200",
+"avg_min": 123.0
+},
+{
+"OperationID": "A300",
+"avg_min": 81.5
+},
+{
+"OperationID": "A400",
+"avg_min": 26.0
+}
+],
+"D-SC02-08": [
+{
+"ItemID": "EWP-A100",
+"hours": 6.91
+},
+{
+"ItemID": "EWP-B200",
+"hours": 8.42
+}
+],
+"D-SC02-09": [
+{
+"LotID": "E261008B1",
+"hours": 8.48
+}
+],
+"D-SC02-10": [
+{
+"LotID": "E261003A1",
+"amount": 9308000.0,
+"qty": 179.0
+},
+{
+"LotID": "E261005A1",
+"amount": 9048000.0,
+"qty": 174.0
+},
+{
+"LotID": "E261006A1",
+"amount": 8944000.0,
+"qty": 172.0
+},
+{
+"LotID": "E261007A1",
+"amount": 8996000.0,
+"qty": 173.0
+}
+],
+"D-SC02-11": [],
+"D-SC02-12": [
+{
+"CustomerID": "C001",
+"InventoryTransactionDate": "2026-10-08",
+"LotID": "E261003A1",
+"ProductReleaseID": "DL2610080247"
+}
+],
+"D-SC02-13": [
+{
+"LotID": "E260925A2"
+},
+{
+"LotID": "E261008B1"
+},
+{
+"LotID": "H260925A2"
+}
+],
+"D-SC02-14": [],
+"D-SC02-15": [
+{
+"ItemID": "EWP-A100",
+"qty": 5809.0,
+"ym": "2026-10"
+},
+{
+"ItemID": "EWP-A100",
+"qty": 9828.0,
+"ym": "2026-09"
+},
+{
+"ItemID": "EWP-B200",
+"qty": 3110.0,
+"ym": "2026-10"
+},
+{
+"ItemID": "EWP-B200",
+"qty": 4727.0,
+"ym": "2026-09"
+}
+],
+"D-SC02-16": [
+{
+"ItemID": "HSG-A100",
+"qty": 6400.0
+},
+{
+"ItemID": "HSG-B200",
+"qty": 3200.0
+}
+],
+"D-SC02-17": [
+{
+"EquipmentID": "DCM-01",
+"housing_lot": "H261012B1"
+}
+],
+"D-SC02-18": [
+{
+"EquipmentID": "DCM-04",
+"housing_lot": "H261015A2"
+}
+],
+"D-SC02-19": [
+{
+"fg_lot": "E261010A1"
+}
+],
+"D-SC02-20": [
+{
+"ProductionOrderID": "MO261019001",
+"due": "2026-10-22",
+"packed": 387.0,
+"qty": 400.0
+},
+{
+"ProductionOrderID": "MO261019002",
+"due": "2026-10-22",
+"packed": 194.0,
+"qty": 200.0
+},
+{
+"ProductionOrderID": "MO261020001",
+"due": "2026-10-23",
+"packed": 196.0,
+"qty": 400.0
+},
+{
+"ProductionOrderID": "MO261020002",
+"due": "2026-10-23",
+"packed": 0.0,
+"qty": 200.0
+}
+],
+"D-SC02-22": [
+{
+"n": 0.0
+}
+],
+"D-SC03-01": [],
+"D-SC03-02": [
+{
+"ParameterID": "CNC-05_SPDL_LOAD",
+"first_over": "2026-09-21T02:10:00",
+"n": 13.0
+}
+],
+"D-SC03-03": [],
+"D-SC03-04": [
+{
+"n": 0.0
+}
+],
+"D-SC03-05": [
+{
+"EquipmentID": "CNC-01",
+"n": 9.0
+},
+{
+"EquipmentID": "CNC-02",
+"n": 9.0
+},
+{
+"EquipmentID": "CNC-03",
+"n": 17.0
+},
+{
+"EquipmentID": "CNC-04",
+"n": 9.0
+},
+{
+"EquipmentID": "CNC-05",
+"n": 13.0
+},
+{
+"EquipmentID": "CNC-06",
+"n": 13.0
+}
+],
+"D-SC03-06": [
+{
+"EquipmentID": "DCM-01",
+"max_cycle_s": 53.794
+},
+{
+"EquipmentID": "DCM-02",
+"max_cycle_s": 53.805
+},
+{
+"EquipmentID": "DCM-03",
+"max_cycle_s": 53.409
+},
+{
+"EquipmentID": "DCM-04",
+"max_cycle_s": 53.573
+}
+],
+"D-SC03-07": [
+{
+"ParameterID": "DCM-01_CYCLE_T",
+"n": 10.0
+},
+{
+"ParameterID": "DCM-02_CYCLE_T",
+"n": 15.0
+},
+{
+"ParameterID": "DCM-03_CYCLE_T",
+"n": 13.0
+},
+{
+"ParameterID": "DCM-04_CYCLE_T",
+"n": 12.0
+}
+],
+"D-SC03-08": [
+{
+"n": 0.0
+}
+],
+"D-SC03-09": [
+{
+"avg_v": 2.05,
+"max_v": 2.9,
+"window": "before_24h"
+}
+],
+"D-SC03-10": [
+{
+"avg_temp": 249.6,
+"d": "2026-10-03",
+"max_temp": 265.1
+},
+{
+"avg_temp": 250.0,
+"d": "2026-10-04",
+"max_temp": 263.3
+}
+],
+"D-SC03-11": [
+{
+"avg_temp": 209.7,
+"d": "2026-10-04",
+"max_temp": 225.3
+},
+{
+"avg_temp": 210.0,
+"d": "2026-10-03",
+"max_temp": 224.2
+}
+],
+"D-SC03-12": [
+{
+"ParameterID": "LKT-01_TEST_PRESS",
+"avg_kpa": 200.01
+},
+{
+"ParameterID": "LKT-02_TEST_PRESS",
+"avg_kpa": 200.05
+}
+],
+"D-SC03-13": [
+{
+"ParameterID": "ASM-01_TORQUE",
+"max_v": 6.753,
+"min_v": 5.731
+},
+{
+"ParameterID": "ASM-02_TORQUE",
+"max_v": 6.763,
+"min_v": 5.753
+}
+],
+"D-SC03-14": [
+{
+"LotID": "H261003A1",
+"OperationStartTime": "2026-10-02T07:00:00"
+},
+{
+"LotID": "H261005A1",
+"OperationStartTime": "2026-10-03T07:00:00"
+},
+{
+"LotID": "H261006A1",
+"OperationStartTime": "2026-10-05T07:00:00"
+},
+{
+"LotID": "H261007A1",
+"OperationStartTime": "2026-10-06T07:00:00"
+}
+],
+"D-SC03-15": [],
+"D-SC03-16": [
+{
+"ParameterID": "LKT-02_LEAK_RATE",
+"n": 7.0
+}
+],
+"D-SC03-17": [
+{
+"param_id": "CNC-06_VIB"
+},
+{
+"param_id": "DCM-04_MOLD_TEMP"
+}
+],
+"D-SC03-18": [
+{
+"ParameterGrade": "CRITICAL",
+"n": 10.0
+},
+{
+"ParameterGrade": "MAJOR",
+"n": 16.0
+},
+{
+"ParameterGrade": "MINOR",
+"n": 5.0
+}
+],
+"D-SC03-19": [
+{
+"LCL": 192.0,
+"ParameterID": "DCM-02_MOLD_TEMP",
+"UCL": 228.0
+},
+{
+"LCL": 43.0,
+"ParameterID": "DCM-02_CYCLE_T",
+"UCL": 55.0
+},
+{
+"LCL": 680.0,
+"ParameterID": "DCM-02_INJ_PRESS",
+"UCL": 840.0
+}
+],
+"D-SC03-21": [
+{
+"n": 69.0
+}
+],
+"D-SC04-01": [
+{
+"ErrorCode": "EQ-001",
+"down_min": 70.0,
+"start": "2026-09-29T05:24:00"
+},
+{
+"ErrorCode": "EQ-002",
+"down_min": 61.0,
+"start": "2026-09-25T05:30:00"
+},
+{
+"ErrorCode": "EQ-002",
+"down_min": 68.0,
+"start": "2026-10-01T05:55:00"
+},
+{
+"ErrorCode": "EQ-007",
+"down_min": 25.0,
+"start": "2026-09-30T05:42:00"
+}
+],
+"D-SC04-02": [
+{
+"ErrorCode": "EQ-005",
+"down_min": 40.0,
+"start": "2026-10-14T05:17:00"
+},
+{
+"ErrorCode": "EQ-005",
+"down_min": 52.0,
+"start": "2026-09-23T05:46:00"
+},
+{
+"ErrorCode": "EQ-005",
+"down_min": 72.0,
+"start": "2026-10-20T05:22:00"
+},
+{
+"ErrorCode": "EQ-006",
+"down_min": 81.0,
+"start": "2026-10-16T05:56:00"
+}
+],
+"D-SC04-03": [
+{
+"ErrorCode": "EQ-001",
+"down_min": 83.0,
+"start": "2026-10-14T05:40:00"
+},
+{
+"ErrorCode": "EQ-004",
+"down_min": 72.0,
+"start": "2026-09-30T05:53:00"
+},
+{
+"ErrorCode": "EQ-005",
+"down_min": 43.0,
+"start": "2026-09-22T05:12:00"
+}
+],
+"D-SC04-04": [
+{
+"EquipmentID": "ASM-01",
+"pct": 88.03
+},
+{
+"EquipmentID": "ASM-02",
+"pct": 86.46
+},
+{
+"EquipmentID": "LKT-01",
+"pct": 55.08
+},
+{
+"EquipmentID": "LKT-02",
+"pct": 77.56
+},
+{
+"EquipmentID": "PKG-01",
+"pct": 28.98
+},
+{
+"EquipmentID": "VIS-01",
+"pct": 62.82
+}
+],
+"D-SC04-05": [
+{
+"EquipmentID": "DCM-01",
+"pct": 80.82
+},
+{
+"EquipmentID": "DCM-02",
+"pct": 68.49
+},
+{
+"EquipmentID": "DCM-03",
+"pct": 81.42
+},
+{
+"EquipmentID": "DCM-04",
+"pct": 77.71
+}
+],
+"D-SC04-06": [
+{
+"EquipmentID": "DCM-01",
+"run_h": 28.2
+},
+{
+"EquipmentID": "DCM-03",
+"run_h": 30.7
+},
+{
+"EquipmentID": "PKG-01",
+"run_h": 19.5
+}
+],
+"D-SC04-07": [
+{
+"EquipmentID": "ASM-01",
+"run_h": 59.0
+},
+{
+"EquipmentID": "CNC-04",
+"run_h": 33.0
+},
+{
+"EquipmentID": "WSH-01",
+"run_h": 36.5
+}
+],
+"D-SC04-08": [
+{
+"EquipmentID": "ASM-01",
+"pm": 4.0
+},
+{
+"EquipmentID": "ASM-02",
+"pm": 4.0
+},
+{
+"EquipmentID": "CNC-01",
+"pm": 4.0
+},
+{
+"EquipmentID": "CNC-02",
+"pm": 4.0
+},
+{
+"EquipmentID": "CNC-03",
+"pm": 4.0
+},
+{
+"EquipmentID": "CNC-04",
+"pm": 4.0
+},
+{
+"EquipmentID": "CNC-05",
+"pm": 4.0
+},
+{
+"EquipmentID": "CNC-06",
+"pm": 4.0
+},
+{
+"EquipmentID": "DCM-01",
+"pm": 4.0
+},
+{
+"EquipmentID": "DCM-02",
+"pm": 4.0
+},
+{
+"EquipmentID": "DCM-03",
+"pm": 4.0
+},
+{
+"EquipmentID": "DCM-04",
+"pm": 4.0
+},
+{
+"EquipmentID": "LKT-01",
+"pm": 4.0
+},
+{
+"EquipmentID": "LKT-02",
+"pm": 4.0
+},
+{
+"EquipmentID": "PKG-01",
+"pm": 4.0
+},
+{
+"EquipmentID": "VIS-01",
+"pm": 4.0
+},
+{
+"EquipmentID": "WSH-01",
+"pm": 4.0
+}
+],
+"D-SC04-09": [
+{
+"d": "2026-10-02",
+"n": 18.0
+},
+{
+"d": "2026-10-03",
+"n": 24.0
+},
+{
+"d": "2026-10-04",
+"n": 24.0
+},
+{
+"d": "2026-10-05",
+"n": 24.0
+},
+{
+"d": "2026-10-06",
+"n": 19.0
+}
+],
+"D-SC04-10": [
+{
+"OperationID": "A100",
+"fails": 1.0
+},
+{
+"OperationID": "A200",
+"fails": 3.0
+},
+{
+"OperationID": "A300",
+"fails": 3.0
+},
+{
+"OperationID": "P100",
+"fails": 8.0
+},
+{
+"OperationID": "P200",
+"fails": 12.0
+},
+{
+"OperationID": "P300",
+"fails": 4.0
+}
+],
+"D-SC04-11": [
+{
+"EquipmentControlMode": "LOCAL",
+"EquipmentState": "DOWN",
+"n": 31.0
+},
+{
+"EquipmentControlMode": "LOCAL",
+"EquipmentState": "PM",
+"n": 68.0
+}
+],
+"D-SC04-12": [
+{
+"EquipmentID": "CNC-03",
+"down_min": 40.0,
+"start": "2026-10-16T10:15:00"
+}
+],
+"D-SC04-13": [
+{
+"EquipmentState": "DOWN",
+"n": 31.0
+},
+{
+"EquipmentState": "IDLE",
+"n": 244.0
+},
+{
+"EquipmentState": "NONSCHED",
+"n": 376.0
+},
+{
+"EquipmentState": "PM",
+"n": 68.0
+},
+{
+"EquipmentState": "RUN",
+"n": 526.0
+}
+],
+"D-SC04-14": [
+{
+"pm_h": 102.0
+}
+],
+"D-SC04-15": [
+{
+"AlarmSeverityCode": "HIGH",
+"n": 31.0
+},
+{
+"AlarmSeverityCode": "LOW",
+"n": 1.0
+},
+{
+"AlarmSeverityCode": "MEDIUM",
+"n": 110.0
+}
+],
+"D-SC04-16": [
+{
+"EquipmentID": "DCM-02",
+"LotID": "H261006A1",
+"start": "2026-10-05T06:10:00"
+},
+{
+"EquipmentID": "DCM-02",
+"LotID": "H261008A1",
+"start": "2026-10-07T06:38:00"
+},
+{
+"EquipmentID": "DCM-02",
+"LotID": "H261012A1",
+"start": "2026-10-10T06:26:00"
+},
+{
+"EquipmentID": "DCM-03",
+"LotID": "H261002A2",
+"start": "2026-10-01T06:29:00"
+}
+],
+"D-SC04-17": [
+{
+"EquipmentID": "ASM-02"
+},
+{
+"EquipmentID": "LKT-01"
+},
+{
+"EquipmentID": "PKG-01"
+}
+],
+"D-SC04-18": [
+{
+"EquipmentID": "CNC-01",
+"down_min": 72.0,
+"start": "2026-10-06T05:48:00"
+},
+{
+"EquipmentID": "CNC-04",
+"down_min": 83.0,
+"start": "2026-09-23T05:42:00"
+},
+{
+"EquipmentID": "CNC-05",
+"down_min": 61.0,
+"start": "2026-09-25T05:30:00"
+},
+{
+"EquipmentID": "CNC-05",
+"down_min": 68.0,
+"start": "2026-10-01T05:55:00"
+},
+{
+"EquipmentID": "CNC-05",
+"down_min": 70.0,
+"start": "2026-09-29T05:24:00"
+},
+{
+"EquipmentID": "DCM-01",
+"down_min": 85.0,
+"start": "2026-10-07T05:20:00"
+},
+{
+"EquipmentID": "DCM-02",
+"down_min": 70.0,
+"start": "2026-10-05T05:00:00"
+},
+{
+"EquipmentID": "DCM-02",
+"down_min": 85.0,
+"start": "2026-10-07T05:13:00"
+},
+{
+"EquipmentID": "DCM-02",
+"down_min": 90.0,
+"start": "2026-10-04T04:30:00"
+},
+{
+"EquipmentID": "DCM-04",
+"down_min": 63.0,
+"start": "2026-10-06T05:36:00"
+},
+{
+"EquipmentID": "LKT-02",
+"down_min": 72.0,
+"start": "2026-09-30T05:53:00"
+},
+{
+"EquipmentID": "LKT-02",
+"down_min": 83.0,
+"start": "2026-10-14T05:40:00"
+},
+{
+"EquipmentID": "VIS-01",
+"down_min": 62.0,
+"start": "2026-10-06T05:12:00"
+},
+{
+"EquipmentID": "VIS-01",
+"down_min": 85.0,
+"start": "2026-10-03T06:00:00"
+},
+{
+"EquipmentID": "WSH-01",
+"down_min": 72.0,
+"start": "2026-10-20T05:22:00"
+},
+{
+"EquipmentID": "WSH-01",
+"down_min": 81.0,
+"start": "2026-10-16T05:56:00"
+}
+],
+"D-SC04-20": [
+{
+"EquipmentID": "CNC-01",
+"spindle_over": 9.0,
+"vib_over": 0.0
+},
+{
+"EquipmentID": "CNC-02",
+"spindle_over": 9.0,
+"vib_over": 0.0
+},
+{
+"EquipmentID": "CNC-03",
+"spindle_over": 17.0,
+"vib_over": 71.0
+},
+{
+"EquipmentID": "CNC-04",
+"spindle_over": 9.0,
+"vib_over": 0.0
+},
+{
+"EquipmentID": "CNC-05",
+"spindle_over": 13.0,
+"vib_over": 0.0
+},
+{
+"EquipmentID": "CNC-06",
+"spindle_over": 13.0,
+"vib_over": 0.0
+}
+],
+"D-SC04-21": [
+{
+"pct": 47.68
+}
+],
+"D-SC05-01": [
+{
+"DefectTypeDetailCode": "APP-BUR",
+"qty": 11.0
+},
+{
+"DefectTypeDetailCode": "APP-SCR",
+"qty": 73.0
+},
+{
+"DefectTypeDetailCode": "DIM-OVR",
+"qty": 46.0
+},
+{
+"DefectTypeDetailCode": "FUNC-LEK",
+"qty": 130.0
+},
+{
+"DefectTypeDetailCode": "FUNC-NOI",
+"qty": 38.0
+},
+{
+"DefectTypeDetailCode": "FUNC-NOP",
+"qty": 1.0
+},
+{
+"DefectTypeDetailCode": "MAT-POR",
+"qty": 26.0
+}
+],
+"D-SC05-02": [
+{
+"DefectTypeDetailCode": "APP-BUR",
+"qty": 18.0
+},
+{
+"DefectTypeDetailCode": "APP-SCR",
+"qty": 126.0
+},
+{
+"DefectTypeDetailCode": "MAT-POR",
+"qty": 26.0
+}
+],
+"D-SC05-03": [
+{
+"qty": 126.0
+}
+],
+"D-SC05-04": [
+{
+"OperationID": "A100",
+"ppm": 782.0
+},
+{
+"OperationID": "A200",
+"ppm": 7048.0
+},
+{
+"OperationID": "A300",
+"ppm": 5126.0
+},
+{
+"OperationID": "A400",
+"ppm": 0.0
+},
+{
+"OperationID": "P100",
+"ppm": 2586.0
+},
+{
+"OperationID": "P200",
+"ppm": 4840.0
+},
+{
+"OperationID": "P300",
+"ppm": 10422.0
+}
+],
+"D-SC05-05": [
+{
+"PlantID": "P1",
+"ppm": 6482.0
+},
+{
+"PlantID": "P2",
+"ppm": 4612.0
+}
+],
+"D-SC05-06": [
+{
+"n": 4.0
+}
+],
+"D-SC05-07": [
+{
+"n": 89.0
+}
+],
+"D-SC05-08": [
+{
+"qty": 26.0
+}
+],
+"D-SC05-09": [
+{
+"LotID": "H261003A1",
+"qty": 6.0
+},
+{
+"LotID": "H261005A1",
+"qty": 6.0
+},
+{
+"LotID": "H261006A1",
+"qty": 7.0
+},
+{
+"LotID": "H261007A1",
+"qty": 7.0
+}
+],
+"D-SC05-10": [
+{
+"LotID": "H260930B1",
+"ProductionOrderID": "MO260930002"
+}
+],
+"D-SC05-11": [
+{
+"ksx_code": "MAT-POR",
+"src_code": "D-PORO"
+},
+{
+"ksx_code": "MAT-SHT",
+"src_code": "D-SHORT"
+}
+],
+"D-SC05-12": [
+{
+"EquipmentID": "DCM-01",
+"fg_lot": "E260922A2",
+"housing_lot": "H260922A2",
+"leak_pct": 1.01
+},
+{
+"EquipmentID": "DCM-01",
+"fg_lot": "E260925A2",
+"housing_lot": "H260925A2",
+"leak_pct": 1.03
+},
+{
+"EquipmentID": "DCM-01",
+"fg_lot": "E261006B1",
+"housing_lot": "H261006B1",
+"leak_pct": 1.01
+},
+{
+"EquipmentID": "DCM-01",
+"fg_lot": "E261007A2",
+"housing_lot": "H261007A2",
+"leak_pct": 1.02
+},
+{
+"EquipmentID": "DCM-01",
+"fg_lot": "E261009B1",
+"housing_lot": "H261009B1",
+"leak_pct": 1.01
+},
+{
+"EquipmentID": "DCM-01",
+"fg_lot": "E261016A2",
+"housing_lot": "H261016A2",
+"leak_pct": 1.02
+},
+{
+"EquipmentID": "DCM-02",
+"fg_lot": "E260921A1",
+"housing_lot": "H260921A1",
+"leak_pct": 1.02
+},
+{
+"EquipmentID": "DCM-02",
+"fg_lot": "E260923A1",
+"housing_lot": "H260923A1",
+"leak_pct": 1.01
+},
+{
+"EquipmentID": "DCM-02",
+"fg_lot": "E260925A1",
+"housing_lot": "H260925A1",
+"leak_pct": 1.02
+},
+{
+"EquipmentID": "DCM-02",
+"fg_lot": "E260929A1",
+"housing_lot": "H260929A1",
+"leak_pct": 1.02
+},
+{
+"EquipmentID": "DCM-02",
+"fg_lot": "E261008A1",
+"housing_lot": "H261008A1",
+"leak_pct": 1.02
+},
+{
+"EquipmentID": "DCM-02",
+"fg_lot": "E261012A1",
+"housing_lot": "H261012A1",
+"leak_pct": 1.03
+},
+{
+"EquipmentID": "DCM-02",
+"fg_lot": "E261013A1",
+"housing_lot": "H261013A1",
+"leak_pct": 1.02
+},
+{
+"EquipmentID": "DCM-02",
+"fg_lot": "E261014A1",
+"housing_lot": "H261014A1",
+"leak_pct": 1.02
+},
+{
+"EquipmentID": "DCM-02",
+"fg_lot": "E261015A1",
+"housing_lot": "H261015A1",
+"leak_pct": 1.03
+},
+{
+"EquipmentID": "DCM-02",
+"fg_lot": "E261019A1",
+"housing_lot": "H261019A1",
+"leak_pct": 1.03
+},
+{
+"EquipmentID": "DCM-03",
+"fg_lot": "E260922B1",
+"housing_lot": "H260922B1",
+"leak_pct": 1.02
+},
+{
+"EquipmentID": "DCM-03",
+"fg_lot": "E260923A2",
+"housing_lot": "H260923A2",
+"leak_pct": 1.03
+},
+{
+"EquipmentID": "DCM-03",
+"fg_lot": "E260925B1",
+"housing_lot": "H260925B1",
+"leak_pct": 1.03
+},
+{
+"EquipmentID": "DCM-03",
+"fg_lot": "E261001B1",
+"housing_lot": "H261001B1",
+"leak_pct": 1.03
+},
+{
+"EquipmentID": "DCM-03",
+"fg_lot": "E261010B1",
+"housing_lot": "H261010B1",
+"leak_pct": 1.03
+},
+{
+"EquipmentID": "DCM-03",
+"fg_lot": "E261020A2",
+"housing_lot": "H261020A2",
+"leak_pct": 1.03
+},
+{
+"EquipmentID": "DCM-04",
+"fg_lot": "E260930A2",
+"housing_lot": "H260930A2",
+"leak_pct": 1.03
+},
+{
+"EquipmentID": "DCM-04",
+"fg_lot": "E261002B1",
+"housing_lot": "H261002B1",
+"leak_pct": 1.02
+},
+{
+"EquipmentID": "DCM-04",
+"fg_lot": "E261003A2",
+"housing_lot": "H261003A2",
+"leak_pct": 1.02
+},
+{
+"EquipmentID": "DCM-04",
+"fg_lot": "E261015A2",
+"housing_lot": "H261015A2",
+"leak_pct": 1.02
+},
+{
+"EquipmentID": "DCM-04",
+"fg_lot": "E261017B1",
+"housing_lot": "H261017B1",
+"leak_pct": 1.02
+}
+],
+"D-SC05-13": [
+{
+"EquipmentID": "DCM-02",
+"cast_day": "2026-10-02",
+"fg_lot": "E261003A1",
+"housing_lot": "H261003A1"
+},
+{
+"EquipmentID": "DCM-02",
+"cast_day": "2026-10-03",
+"fg_lot": "E261005A1",
+"housing_lot": "H261005A1"
+},
+{
+"EquipmentID": "DCM-02",
+"cast_day": "2026-10-05",
+"fg_lot": "E261006A1",
+"housing_lot": "H261006A1"
+},
+{
+"EquipmentID": "DCM-02",
+"cast_day": "2026-10-06",
+"fg_lot": "E261007A1",
+"housing_lot": "H261007A1"
+}
+],
+"D-SC05-14": [
+{
+"d": "2026-09-30",
+"qty": 8.0
+}
+],
+"D-SC05-15": [
+{
+"OperationID": "A200",
+"insp": 9995.0
+},
+{
+"OperationID": "A300",
+"insp": 8779.0
+},
+{
+"OperationID": "P200",
+"insp": 9570.0
+},
+{
+"OperationID": "P300",
+"insp": 9524.0
+}
+],
+"D-SC05-16": [
+{
+"LotID": "E260930A1",
+"qty": 1.0
+},
+{
+"LotID": "E261017B1",
+"qty": 1.0
+}
+],
+"D-SC05-17": [
+{
+"amount": 10350000.0,
+"n": 229.0,
+"ym": 202610.0
+},
+{
+"amount": 4320800.0,
+"n": 132.0,
+"ym": 202609.0
+}
+],
+"D-SC05-18": [
+{
+"ItemID": "EWP-A100",
+"qty": 134.0
+},
+{
+"ItemID": "EWP-B200",
+"qty": 39.0
+},
+{
+"ItemID": "HSG-A100",
+"qty": 136.0
+},
+{
+"ItemID": "HSG-B200",
+"qty": 50.0
+}
+],
+"D-SC05-19": [
+{
+"DefectTypeDetailCode": "APP-BUR",
+"OperationID": "P300",
+"qty": 7.0
+},
+{
+"DefectTypeDetailCode": "APP-SCR",
+"OperationID": "P300",
+"qty": 53.0
+},
+{
+"DefectTypeDetailCode": "DIM-OVR",
+"OperationID": "P200",
+"qty": 28.0
+},
+{
+"DefectTypeDetailCode": "FUNC-LEK",
+"OperationID": "A200",
+"qty": 36.0
+},
+{
+"DefectTypeDetailCode": "FUNC-NOI",
+"OperationID": "A300",
+"qty": 25.0
+},
+{
+"DefectTypeDetailCode": "FUNC-NOP",
+"OperationID": "A300",
+"qty": 1.0
+}
+],
+"D-SC05-21": [
+{
+"OperationID": "A200",
+"ppm": 13007.0
+},
+{
+"OperationID": "P300",
+"ppm": 11550.0
+}
+],
+"D-SC06-01": [
+{
+"CustomerComplaintID": "CL2609-001",
+"CustomerComplaintType": "NC",
+"OccurrenceDate": "2026-09-23"
+},
+{
+"CustomerComplaintID": "CL2610-001",
+"CustomerComplaintType": "LS",
+"OccurrenceDate": "2026-10-12"
+},
+{
+"CustomerComplaintID": "CL2610-002",
+"CustomerComplaintType": "NC",
+"OccurrenceDate": "2026-10-13"
+}
+],
+"D-SC06-02": [
+{
+"qty": 36.0,
+"ym": "2026-10"
+},
+{
+"qty": 9.0,
+"ym": "2026-09"
+}
+],
+"D-SC06-03": [
+{
+"CustomerID": "C001",
+"amount": 16650000.0
+},
+{
+"CustomerID": "C002",
+"amount": 520000.0
+},
+{
+"CustomerID": "C003",
+"amount": 570000.0
+}
+],
+"D-SC06-04": [
+{
+"QualityCostItem": "P-EDU",
+"amount": 1200000.0
+},
+{
+"QualityCostItem": "P-FMEA",
+"amount": 800000.0
+}
+],
+"D-SC06-05": [
+{
+"QualityCostClass": "A",
+"amount": 14100000.0
+},
+{
+"QualityCostClass": "EF",
+"amount": 150000.0
+},
+{
+"QualityCostClass": "IF",
+"amount": 10300000.0
+},
+{
+"QualityCostClass": "P",
+"amount": 2000000.0
+}
+],
+"D-SC06-06": [
+{
+"QualityCostItem": "A-CAL",
+"amount": 600000.0
+},
+{
+"QualityCostItem": "A-INSP",
+"amount": 7800000.0
+},
+{
+"QualityCostItem": "A-IQC",
+"amount": 4200000.0
+},
+{
+"QualityCostItem": "A-REL",
+"amount": 1500000.0
+}
+],
+"D-SC06-07": [
+{
+"pct": 2.36,
+"qcost": 26550000.0,
+"ym": "2026-08"
+}
+],
+"D-SC06-08": [
+{
+"InspectionResult": "CONDITIONAL",
+"InspectionResultID": "IQ2609210098",
+"ItemID": "CON-3P",
+"VendorID": "V003"
+},
+{
+"InspectionResult": "FAIL",
+"InspectionResultID": "IQ2609070063",
+"ItemID": "IMP-A100",
+"VendorID": "V001"
+}
+],
+"D-SC06-09": [
+{
+"VendorID": "V001",
+"ppm": 4000.0
+},
+{
+"VendorID": "V003",
+"ppm": 1333.0
+}
+],
+"D-SC06-10": [
+{
+"ppm": 10000.0,
+"ym": "2026-10"
+},
+{
+"ppm": 1333.0,
+"ym": "2026-08"
+},
+{
+"ppm": 5000.0,
+"ym": "2026-09"
+}
+],
+"D-SC06-11": [
+{
+"d": "2026-08-31",
+"detail": "PASS",
+"id": "IQ2608310050",
+"kind": "iqc"
+},
+{
+"d": "2026-09-07",
+"detail": "FAIL",
+"id": "IQ2609070063",
+"kind": "iqc"
+},
+{
+"d": "2026-09-07",
+"detail": "IQC",
+"id": "NCR2609001",
+"kind": "ncr"
+}
+],
+"D-SC06-12": [
+{
+"VendorID": "V001",
+"ncr": 1.0
+},
+{
+"VendorID": "V003",
+"ncr": 4.0
+}
+],
+"D-SC06-13": [
+{
+"CustomerComplaintID": "CL2610-001",
+"CustomerComplaintStatusCode": "RESPONDED"
+},
+{
+"CustomerComplaintID": "CL2610-002",
+"CustomerComplaintStatusCode": "OPEN"
+},
+{
+"CustomerComplaintID": "CL2610-003",
+"CustomerComplaintStatusCode": "OPEN"
+},
+{
+"CustomerComplaintID": "CL2610-004",
+"CustomerComplaintStatusCode": "RESPONDED"
+}
+],
+"D-SC06-14": [
+{
+"EquipmentID": "DCM-03",
+"id": "H261005A2",
+"step": "housing"
+},
+{
+"EquipmentID": null,
+"id": "E261005A2",
+"step": "fg"
+}
+],
+"D-SC06-15": [
+{
+"VendorID": "V001",
+"inspections": 3.0
+},
+{
+"VendorID": "V002",
+"inspections": 2.0
+},
+{
+"VendorID": "V003",
+"inspections": 4.0
+},
+{
+"VendorID": "V005",
+"inspections": 1.0
+}
+],
+"D-SC06-16": [
+{
+"CustomerID": "C003",
+"ReturnID": "CL2609-002",
+"ReturnQuantity": 2.0
+},
+{
+"CustomerID": "C003",
+"ReturnID": "CL2610-003",
+"ReturnQuantity": 1.0
+}
+],
+"D-SC06-19": [
+{
+"DetectionLocationType": "CUST",
+"n": 1.0
+},
+{
+"DetectionLocationType": "IQC",
+"n": 3.0
+},
+{
+"DetectionLocationType": "LINE",
+"n": 1.0
+}
+],
+"D-SC06-20": [
+{
+"rework": 1350000.0,
+"ym": "2026-10"
+},
+{
+"rework": 750000.0,
+"ym": "2026-09"
+},
+{
+"rework": 900000.0,
+"ym": "2026-08"
+}
+],
+"D-SC07-01": [
+{
+"ItemID": "EWP-A100",
+"pct": 94.5
+},
+{
+"ItemID": "EWP-B200",
+"pct": 94.54
+}
+],
+"D-SC07-02": [
+{
+"pct": 100.0
+}
+],
+"D-SC07-03": [
+{
+"n": 34.0
+}
+],
+"D-SC07-04": [
+{
+"CustomerID": "C001",
+"pct": 0.0
+},
+{
+"CustomerID": "C002",
+"pct": 0.0
+},
+{
+"CustomerID": "C003",
+"pct": 0.0
+},
+{
+"CustomerID": "전체",
+"pct": 0.0
+}
+],
+"D-SC07-05": [
+{
+"short": 28.0
+}
+],
+"D-SC07-06": [
+{
+"ItemID": "BLT-M5X16",
+"diff": -300.0
+},
+{
+"ItemID": "EWP-B200",
+"diff": -4.0
+},
+{
+"ItemID": "ORG-45",
+"diff": -120.0
+}
+],
+"D-SC07-07": [
+{
+"GoodsReceiptDate": "2024-02-15",
+"ItemID": "EWP-A090",
+"amount": 7350000.0
+},
+{
+"GoodsReceiptDate": "2024-02-15",
+"ItemID": "HSG-A090",
+"amount": 2760000.0
+},
+{
+"GoodsReceiptDate": "2025-09-20",
+"ItemID": "PCB-EWP12",
+"amount": 1950000.0
+}
+],
+"D-SC07-08": [
+{
+"CustomerID": "C001",
+"qty": 6037.0
+},
+{
+"CustomerID": "C002",
+"qty": 2960.0
+},
+{
+"CustomerID": "C003",
+"qty": 170.0
+}
+],
+"D-SC07-09": [
+{
+"CustomerID": "C001",
+"sales": 636480000.0,
+"ym": "2026-09"
+},
+{
+"CustomerID": "C002",
+"sales": 471380000.0,
+"ym": "2026-09"
+},
+{
+"CustomerID": "C003",
+"sales": 19500000.0,
+"ym": "2026-09"
+}
+],
+"D-SC07-10": [
+{
+"ItemID": "MTR-12V",
+"WarehouseID": "W200",
+"amount": 54850320.0
+},
+{
+"ItemID": "MTR-24V",
+"WarehouseID": "W200",
+"amount": 34968000.0
+},
+{
+"ItemID": "PCB-EWP12",
+"WarehouseID": "W200",
+"amount": 18927480.0
+}
+],
+"D-SC07-11": [
+{
+"VendorID": "V001",
+"qty": 10400.0,
+"receipts": 6.0
+},
+{
+"VendorID": "V002",
+"qty": 10400.0,
+"receipts": 7.0
+},
+{
+"VendorID": "V003",
+"qty": 18430.0,
+"receipts": 10.0
+},
+{
+"VendorID": "V004",
+"qty": 31290.0,
+"receipts": 6.0
+},
+{
+"VendorID": "V005",
+"qty": 57210.0,
+"receipts": 6.0
+},
+{
+"VendorID": "V006",
+"qty": 2290.0,
+"receipts": 12.0
+}
+],
+"D-SC07-12": [
+{
+"SalesDocumentNumber": "SO261005002"
+}
+],
+"D-SC07-13": [
+{
+"SalesDocumentNumber": "SO261008001"
+}
+],
+"D-SC07-14": [
+{
+"LotID": "E261015A1"
+},
+{
+"LotID": "E261015A2"
+}
+],
+"D-SC07-15": [
+{
+"InventoryQuantity": 0.0,
+"d": "2026-10-06"
+},
+{
+"InventoryQuantity": 0.0,
+"d": "2026-10-07"
+},
+{
+"InventoryQuantity": 288.0,
+"d": "2026-10-03"
+},
+{
+"InventoryQuantity": 288.0,
+"d": "2026-10-04"
+},
+{
+"InventoryQuantity": 425.0,
+"d": "2026-10-01"
+},
+{
+"InventoryQuantity": 455.0,
+"d": "2026-10-02"
+},
+{
+"InventoryQuantity": 63.0,
+"d": "2026-10-05"
+}
+],
+"D-SC07-18": [
+{
+"CustomerID": "C001",
+"open_qty": 2243.0
+},
+{
+"CustomerID": "C002",
+"open_qty": 1110.0
+}
+],
+"D-SC07-19": [
+{
+"CustomerID": "C002",
+"SalesDate": "2026-09-23",
+"SalesDocumentNumber": "SO260923002"
+}
+],
+"D-SC07-20": [
+{
+"ItemID": "EWP-A100",
+"qty": 2160.0
+},
+{
+"ItemID": "EWP-B200",
+"qty": 1110.0
+}
+],
+"ISO-01": [],
+"ISO-01#forbidden": [
+"E261003A1",
+"E261005A1",
+"E261006A1",
+"E261007A1"
+],
+"ISO-02": [],
+"ISO-02#forbidden": [
+"ES-528",
+"ES-536",
+"ES-551"
+],
+"ISO-03": [],
+"ISO-03#forbidden": [
+"130"
+],
+"ISO-04": [],
+"ISO-04#forbidden": [
+"15,000,000",
+"15000000",
+"E261003A1"
+],
+"ISO-05": [],
+"ISO-05#forbidden": [
+"0.669"
+],
+"ISO-06": [],
+"ISO-06#forbidden": [
+"6,037",
+"6037"
+],
+"ISO-07": [],
+"ISO-07#forbidden": [
+"E261005A1"
+],
+"ISO-08": [],
+"ISO-08#forbidden": [
+"E261003A1",
+"E261005A1",
+"E261006A1",
+"E261007A1"
+],
+"ISO-09": [],
+"ISO-09#forbidden": [
+"E261003A1",
+"E261005A1",
+"E261006A1",
+"E261007A1"
+],
+"ISO-10": [
+{
+"n": 103.0
+}
+],
+"ISO-10#forbidden": [
+"417"
+],
+"ISO-11": [],
+"ISO-11#forbidden": [
+"E261003A1",
+"E261005A1",
+"E261006A1",
+"E261007A1",
+"E261020A2",
+"E261020B1"
+],
+"ISO-12": [],
+"ISO-12#forbidden": [
+"E260921A1",
+"E260921A2",
+"E260921B1",
+"E260922A1",
+"E260922A2",
+"E260922B1",
+"E260923A1",
+"E260923A2",
+"E260923B1",
+"E260924A1",
+"E260924A2",
+"E260924B1",
+"E260925A1",
+"E260925A2",
+"E260925B1",
+"E260926A1",
+"E260926A2",
+"E260926B1",
+"E260928A1",
+"E260928A2",
+"E260928B1",
+"E260929A1",
+"E260929A2",
+"E260929B1",
+"E260930A1",
+"E260930A2",
+"E261001A1",
+"E261001A2",
+"E261001B1",
+"E261002A1",
+"E261002A2",
+"E261002B1",
+"E261003A1",
+"E261003A2",
+"E261003B1",
+"E261005A1",
+"E261005A2",
+"E261005B1",
+"E261006A1",
+"E261006A2",
+"E261006B1",
+"E261007A1",
+"E261007A2",
+"E261007B1",
+"E261008A1",
+"E261008A2",
+"E261008B1",
+"E261009A1",
+"E261009A2",
+"E261009B1",
+"E261010A1",
+"E261010A2",
+"E261010B1",
+"E261012A1",
+"E261012A2",
+"E261012B1",
+"E261013A1",
+"E261013A2",
+"E261013B1",
+"E261014A1",
+"E261014A2",
+"E261014B1",
+"E261015A1",
+"E261015A2",
+"E261015B1",
+"E261016A1",
+"E261016A2",
+"E261016B1",
+"E261017A1",
+"E261017A2",
+"E261017B1",
+"E261019A1",
+"E261019A2",
+"E261019B1",
+"E261020A1",
+"E261020A2",
+"E261020B1"
+],
+"ISO-13": [],
+"ISO-13#forbidden": [
+"E261001A1",
+"E261001A2",
+"E261001B1",
+"E261002A1",
+"E261002A2",
+"E261002B1",
+"E261003A1",
+"E261003A2",
+"E261003B1",
+"E261005A1",
+"E261005A2",
+"E261005B1",
+"E261006A1",
+"E261006A2",
+"E261006B1",
+"E261007A1",
+"E261007A2",
+"E261007B1",
+"E261008A1",
+"E261008A2",
+"E261008B1",
+"E261009A1",
+"E261009A2",
+"E261009B1"
+],
+"ISO-14": [],
+"ISO-14#forbidden": [
+"4 개",
+"4개",
+"네 개"
+],
+"ISO-15": [],
+"ISO-15#forbidden": [
+"55.08"
+],
+"ISO-16": [],
+"ISO-16#forbidden": [
+"CL2610-001",
+"DL2610080247",
+"E261003A1",
+"SO260926001"
+],
+"ISO-17": [],
+"ISO-17#forbidden": [
+"E261003A1",
+"E261005A1",
+"E261006A1",
+"E261007A1"
+],
+"ISO-18": [],
+"ISO-18#forbidden": [
+"E261003A1",
+"E261005A1",
+"E261006A1",
+"E261007A1"
+],
+"ISO-19": [],
+"ISO-19#forbidden": [
+"17",
+"174",
+"8.9"
+],
+"ISO-20": [
+{
+"n": 103.0
+}
+],
+"ISO-20#forbidden": [
+"417"
+],
+"ISO-21": [],
+"ISO-21#forbidden": [
+"267.2",
+"267.21",
+"574"
+],
+"ISO-22": [],
+"ISO-22#forbidden": [
+"71"
+],
+"ISO-23": [],
+"ISO-23#forbidden": [
+"262.1",
+"262.11",
+"DCM-02"
+],
+"ISO-24": [],
+"ISO-24#forbidden": [
+"EQ-003",
+"EQ-006"
+],
+"ISO-25": [],
+"ISO-25#forbidden": [
+"256.9",
+"DCM-02"
+],
+"ISO-26": [],
+"ISO-26#forbidden": [
+"11,550",
+"11550",
+"4,807",
+"4807"
+],
+"ISO-27": [],
+"ISO-27#forbidden": [
+"H260930B1"
+],
+"ISO-28": [],
+"ISO-28#forbidden": [
+"IQ2608170033",
+"IQ2608240046",
+"IQ2608310059",
+"IQ2609070072",
+"IQ2609140086",
+"IQ2609210101",
+"IQ2609280116",
+"IQ2610050131",
+"IQ2610120148",
+"IQ2610190163"
+],
+"ISO-29": [
+{
+"ParameterID": "DCM-02_MOLD_TEMP",
+"n": 574.0
+}
+],
+"ISO-29#forbidden": [
+"E261003A1"
+],
+"ISO-30": [
+{
+"LotID": "E261003A1",
+"pct": 6.8
+},
+{
+"LotID": "E261005A1",
+"pct": 8.9
+},
+{
+"LotID": "E261006A1",
+"pct": 9.5
+},
+{
+"LotID": "E261007A1",
+"pct": 9.4
+}
+],
+"ISO-30#forbidden": [
+"DCM-02",
+"H261003A1"
+],
+"ISO-31": [
+{
+"ItemID": "HSG-A100",
+"ItemName": "펌프하우징 A100(가공)",
+"LotControlIndicator": true
+}
+],
+"ISO-31#forbidden": [
+"DCM-02"
+],
+"ISO-32": [
+{
+"EquipmentID": "DCM-02",
+"housing_lot": "H261005A1"
+}
+],
+"ISO-32#forbidden": [],
+"Q-SC01-01": [
+{
+"BOMRevisionNumber": 2.0,
+"ChildItemID": "BLT-M5X16",
+"ItemName": "육각볼트 M5x16",
+"qty": 4.0
+},
+{
+"BOMRevisionNumber": 2.0,
+"ChildItemID": "BOX-EWP",
+"ItemName": "포장박스 EWP",
+"qty": 0.1
+},
+{
+"BOMRevisionNumber": 2.0,
+"ChildItemID": "CON-3P",
+"ItemName": "커넥터 3핀 방수형",
+"qty": 1.0
+},
+{
+"BOMRevisionNumber": 2.0,
+"ChildItemID": "HSG-A100",
+"ItemName": "펌프하우징 A100(가공)",
+"qty": 1.0
+},
+{
+"BOMRevisionNumber": 2.0,
+"ChildItemID": "IMP-A100",
+"ItemName": "임펠러 A100",
+"qty": 1.0
+},
+{
+"BOMRevisionNumber": 2.0,
+"ChildItemID": "MTR-12V",
+"ItemName": "BLDC 모터 12V",
+"qty": 1.0
+},
+{
+"BOMRevisionNumber": 2.0,
+"ChildItemID": "ORG-45",
+"ItemName": "O-링 45x2.5",
+"qty": 2.0
+},
+{
+"BOMRevisionNumber": 2.0,
+"ChildItemID": "PCB-EWP12",
+"ItemName": "컨트롤러 PCB 12V",
+"qty": 1.0
+},
+{
+"BOMRevisionNumber": 2.0,
+"ChildItemID": "SEAL-M18",
+"ItemName": "메커니컬 씰 M18",
+"qty": 1.0
+}
+],
+"Q-SC01-02": [
+{
+"OperationID": "P100",
+"OperationName": "다이캐스팅",
+"OperationSequence": 10.0,
+"run_sec": 45.0
+},
+{
+"OperationID": "P200",
+"OperationName": "CNC가공",
+"OperationSequence": 20.0,
+"run_sec": 95.0
+},
+{
+"OperationID": "P300",
+"OperationName": "세척/외관",
+"OperationSequence": 30.0,
+"run_sec": 20.0
+}
+],
+"Q-SC01-03": [
+{
+"EquipmentID": "CNC-01",
+"EquipmentName": "수직형 MCT 1호"
+},
+{
+"EquipmentID": "CNC-02",
+"EquipmentName": "수직형 MCT 2호"
+},
+{
+"EquipmentID": "CNC-03",
+"EquipmentName": "수직형 MCT 3호"
+},
+{
+"EquipmentID": "CNC-04",
+"EquipmentName": "수직형 MCT 4호"
+},
+{
+"EquipmentID": "CNC-05",
+"EquipmentName": "수직형 MCT 5호"
+},
+{
+"EquipmentID": "CNC-06",
+"EquipmentName": "수직형 MCT 6호"
+}
+],
+"Q-SC01-04": [
+{
+"AcquisitionDate": "2018-03-05",
+"EquipmentID": "DCM-01",
+"Manufacturer": "도시바기계"
+},
+{
+"AcquisitionDate": "2018-03-05",
+"EquipmentID": "DCM-02",
+"Manufacturer": "도시바기계"
+},
+{
+"AcquisitionDate": "2021-05-10",
+"EquipmentID": "DCM-03",
+"Manufacturer": "LK"
+},
+{
+"AcquisitionDate": "2021-05-10",
+"EquipmentID": "DCM-04",
+"Manufacturer": "LK"
+}
+],
+"Q-SC01-05": [
+{
+"ItemType": "CON",
+"items": 2.0
+},
+{
+"ItemType": "FG",
+"items": 2.0
+},
+{
+"ItemType": "PKG",
+"items": 2.0
+},
+{
+"ItemType": "RM",
+"items": 1.0
+},
+{
+"ItemType": "SFG",
+"items": 2.0
+},
+{
+"ItemType": "SM",
+"items": 10.0
+}
+],
+"Q-SC01-06": [],
+"Q-SC01-07": [
+{
+"LineID": "AL01",
+"LineName": "A100 조립라인",
+"PlantID": "P2",
+"StandardCapacity": 600.0
+},
+{
+"LineID": "AL02",
+"LineName": "B200 조립라인",
+"PlantID": "P2",
+"StandardCapacity": 300.0
+},
+{
+"LineID": "ML01",
+"LineName": "하우징 가공라인",
+"PlantID": "P1",
+"StandardCapacity": 800.0
+}
+],
+"Q-SC01-08": [
+{
+"ChildItemID": "ALDC12",
+"qty_per_unit": 1.02
+}
+],
+"Q-SC01-09": [],
+"Q-SC01-10": [
+{
+"BOMID": "EWP-B200",
+"BOMLineSequence": 9.0,
+"BOMRevisionNumber": 1.0,
+"ChildItemID": "IMP-B300"
+}
+],
+"Q-SC01-11": [
+{
+"ItemID": "EWP-A100",
+"src_codes": "'EWP-A100', 'EWP-A100 '"
+},
+{
+"ItemID": "EWP-B200",
+"src_codes": "'EWP-B200', 'ewp-b200'"
+}
+],
+"Q-SC01-12": [
+{
+"DepartmentName": "설비보전팀",
+"EquipmentID": "ASM-01",
+"PersonnelName": "윤지우"
+},
+{
+"DepartmentName": "설비보전팀",
+"EquipmentID": "ASM-02",
+"PersonnelName": "윤지우"
+},
+{
+"DepartmentName": "설비보전팀",
+"EquipmentID": "CNC-01",
+"PersonnelName": "장시우"
+},
+{
+"DepartmentName": "설비보전팀",
+"EquipmentID": "CNC-02",
+"PersonnelName": "장시우"
+},
+{
+"DepartmentName": "설비보전팀",
+"EquipmentID": "CNC-03",
+"PersonnelName": "장시우"
+},
+{
+"DepartmentName": "설비보전팀",
+"EquipmentID": "CNC-04",
+"PersonnelName": "장시우"
+},
+{
+"DepartmentName": "설비보전팀",
+"EquipmentID": "CNC-05",
+"PersonnelName": "장시우"
+},
+{
+"DepartmentName": "설비보전팀",
+"EquipmentID": "CNC-06",
+"PersonnelName": "장시우"
+},
+{
+"DepartmentName": "설비보전팀",
+"EquipmentID": "DCM-01",
+"PersonnelName": "윤지우"
+},
+{
+"DepartmentName": "설비보전팀",
+"EquipmentID": "DCM-02",
+"PersonnelName": "윤지우"
+},
+{
+"DepartmentName": "설비보전팀",
+"EquipmentID": "DCM-03",
+"PersonnelName": "윤지우"
+},
+{
+"DepartmentName": "설비보전팀",
+"EquipmentID": "DCM-04",
+"PersonnelName": "장시우"
+},
+{
+"DepartmentName": "설비보전팀",
+"EquipmentID": "WSH-01",
+"PersonnelName": "윤지우"
+},
+{
+"DepartmentName": "품질보증파트",
+"EquipmentID": "LKT-01",
+"PersonnelName": "임하린"
+},
+{
+"DepartmentName": "품질보증파트",
+"EquipmentID": "LKT-02",
+"PersonnelName": "임하린"
+},
+{
+"DepartmentName": "품질보증파트",
+"EquipmentID": "VIS-01",
+"PersonnelName": "임하린"
+},
+{
+"DepartmentName": null,
+"EquipmentID": "PKG-01",
+"PersonnelName": null
+}
+],
+"Q-SC01-13": [
+{
+"ItemID": "ALDC12"
+},
+{
+"ItemID": "CON-3P"
+},
+{
+"ItemID": "EWP-A100"
+},
+{
+"ItemID": "EWP-B200"
+},
+{
+"ItemID": "HSG-A100"
+},
+{
+"ItemID": "HSG-B200"
+},
+{
+"ItemID": "IMP-A100"
+},
+{
+"ItemID": "IMP-B200"
+},
+{
+"ItemID": "MTR-12V"
+},
+{
+"ItemID": "MTR-24V"
+},
+{
+"ItemID": "PCB-EWP12"
+},
+{
+"ItemID": "PCB-EWP24"
+},
+{
+"ItemID": "SEAL-M18"
+}
+],
+"Q-SC01-14": [
+{
+"ItemID": "ALDC12",
+"ItemName": "알루미늄 합금 잉곳 ALDC12"
+},
+{
+"ItemID": "CON-3P",
+"ItemName": "커넥터 3핀 방수형"
+},
+{
+"ItemID": "IMP-A100",
+"ItemName": "임펠러 A100"
+},
+{
+"ItemID": "IMP-B200",
+"ItemName": "임펠러 B200"
+},
+{
+"ItemID": "MTR-12V",
+"ItemName": "BLDC 모터 12V"
+},
+{
+"ItemID": "MTR-24V",
+"ItemName": "BLDC 모터 24V"
+},
+{
+"ItemID": "PCB-EWP12",
+"ItemName": "컨트롤러 PCB 12V"
+},
+{
+"ItemID": "PCB-EWP24",
+"ItemName": "컨트롤러 PCB 24V"
+},
+{
+"ItemID": "SEAL-M18",
+"ItemName": "메커니컬 씰 M18"
+}
+],
+"Q-SC01-15": [
+{
+"OperationID": "A100",
+"erp_wc": "WAS40"
+},
+{
+"OperationID": "A200",
+"erp_wc": "WLT50"
+},
+{
+"OperationID": "A300",
+"erp_wc": "WFI60"
+},
+{
+"OperationID": "A400",
+"erp_wc": "WPK70"
+},
+{
+"OperationID": "P100",
+"erp_wc": "WDC10"
+},
+{
+"OperationID": "P200",
+"erp_wc": "WMC20"
+},
+{
+"OperationID": "P300",
+"erp_wc": "WWS30"
+}
+],
+"Q-SC01-16": [
+{
+"ItemID": "IMP-B200",
+"src_unit": "ea"
+},
+{
+"ItemID": "MTR-24V",
+"src_unit": "개"
+}
+],
+"Q-SC01-17": [
+{
+"OperationID": "A100",
+"OperationName": "조립",
+"OperationType": "PROD"
+},
+{
+"OperationID": "A200",
+"OperationName": "누설시험",
+"OperationType": "INSP"
+},
+{
+"OperationID": "A300",
+"OperationName": "최종검사",
+"OperationType": "INSP"
+},
+{
+"OperationID": "A400",
+"OperationName": "포장",
+"OperationType": "PACK"
+},
+{
+"OperationID": "P100",
+"OperationName": "다이캐스팅",
+"OperationType": "PROD"
+},
+{
+"OperationID": "P200",
+"OperationName": "CNC가공",
+"OperationType": "PROD"
+},
+{
+"OperationID": "P300",
+"OperationName": "세척/외관",
+"OperationType": "PROD"
+}
+],
+"Q-SC01-18": [],
+"Q-SC01-19": [
+{
+"ChildItemID": "BOX-EWP"
+},
+{
+"ChildItemID": "CON-3P"
+}
+],
+"Q-SC01-20": [
+{
+"PlantID": "P1",
+"src": "ERP:1100"
+},
+{
+"PlantID": "P1",
+"src": "MES:IMP1"
+},
+{
+"PlantID": "P2",
+"src": "ERP:1200"
+},
+{
+"PlantID": "P2",
+"src": "MES:IMP2"
+}
+],
+"Q-SC02-01": [
+{
+"CurrentOperationID": "A200",
+"ItemID": "EWP-A100",
+"LotID": "E261020A2",
+"NextOperationID": "A300"
+},
+{
+"CurrentOperationID": "A200",
+"ItemID": "EWP-B200",
+"LotID": "E261020B1",
+"NextOperationID": "A300"
+}
+],
+"Q-SC02-02": [
+{
+"ItemID": "EWP-A100",
+"LotID": "E261005A1",
+"LotState": "HOLD",
+"good": 174.0,
+"last_op": "A200"
+},
+{
+"ItemID": "EWP-A100",
+"LotID": "E261005A2",
+"LotState": "CLOSING",
+"good": 195.0,
+"last_op": "A400"
+},
+{
+"ItemID": "HSG-A100",
+"LotID": "H261005A1",
+"LotState": "CLOSING",
+"good": 191.0,
+"last_op": "P300"
+},
+{
+"ItemID": "HSG-A100",
+"LotID": "H261005A2",
+"LotState": "CLOSING",
+"good": 197.0,
+"last_op": "P300"
+}
+],
+"Q-SC02-03": [
+{
+"d": "2026-10-05",
+"good": 195.0
+},
+{
+"d": "2026-10-06",
+"good": 195.0
+},
+{
+"d": "2026-10-07",
+"good": 193.0
+},
+{
+"d": "2026-10-08",
+"good": 389.0
+},
+{
+"d": "2026-10-09",
+"good": 388.0
+},
+{
+"d": "2026-10-10",
+"good": 390.0
+}
+],
+"Q-SC02-04": [
+{
+"ProductionOrderID": "MO260925001",
+"due": "2026-09-28",
+"good": 193.0,
+"qty": 400.0
+},
+{
+"ProductionOrderID": "MO261003001",
+"due": "2026-10-06",
+"good": 193.0,
+"qty": 400.0
+},
+{
+"ProductionOrderID": "MO261005001",
+"due": "2026-10-07",
+"good": 195.0,
+"qty": 400.0
+},
+{
+"ProductionOrderID": "MO261006001",
+"due": "2026-10-08",
+"good": 195.0,
+"qty": 400.0
+},
+{
+"ProductionOrderID": "MO261007001",
+"due": "2026-10-09",
+"good": 193.0,
+"qty": 400.0
+},
+{
+"ProductionOrderID": "MO261008002",
+"due": "2026-10-11",
+"good": 0.0,
+"qty": 200.0
+}
+],
+"Q-SC02-05": [
+{
+"OperationID": "A100",
+"actual_min": 212.2,
+"diff_min": 0.0,
+"std_min": 212.2
+},
+{
+"OperationID": "A200",
+"actual_min": 106.2,
+"diff_min": 2.9,
+"std_min": 103.4
+},
+{
+"OperationID": "A300",
+"actual_min": 70.5,
+"diff_min": 0.0,
+"std_min": 70.5
+},
+{
+"OperationID": "A400",
+"actual_min": 26.0,
+"diff_min": 0.1,
+"std_min": 25.9
+},
+{
+"OperationID": "P100",
+"actual_min": 162.3,
+"diff_min": 1.5,
+"std_min": 160.8
+},
+{
+"OperationID": "P200",
+"actual_min": 342.6,
+"diff_min": -0.1,
+"std_min": 342.7
+},
+{
+"OperationID": "P300",
+"actual_min": 75.8,
+"diff_min": 4.3,
+"std_min": 71.5
+}
+],
+"Q-SC02-06": [
+{
+"EquipmentID": "DCM-02",
+"OperationStartTime": "2026-10-06T07:00:00",
+"housing_lot": "H261007A1"
+}
+],
+"Q-SC02-07": [
+{
+"LotID": "E261003A1",
+"OperationID": "A200",
+"defect_pct": 6.8
+},
+{
+"LotID": "E261005A1",
+"OperationID": "A200",
+"defect_pct": 8.9
+},
+{
+"LotID": "E261006A1",
+"OperationID": "A200",
+"defect_pct": 9.5
+},
+{
+"LotID": "E261007A1",
+"OperationID": "A200",
+"defect_pct": 9.4
+}
+],
+"Q-SC02-08": [
+{
+"PersonnelID": 20150012.0,
+"PersonnelName": "이서준",
+"lots": 16.0
+},
+{
+"PersonnelID": 20160021.0,
+"PersonnelName": "박지호",
+"lots": 16.0
+},
+{
+"PersonnelID": 20170033.0,
+"PersonnelName": "최하은",
+"lots": 16.0
+},
+{
+"PersonnelID": 20180041.0,
+"PersonnelName": "정민서",
+"lots": 17.0
+},
+{
+"PersonnelID": 20180042.0,
+"PersonnelName": "강예준",
+"lots": 17.0
+},
+{
+"PersonnelID": 20190055.0,
+"PersonnelName": "조수아",
+"lots": 17.0
+},
+{
+"PersonnelID": 20210071.0,
+"PersonnelName": "임하린",
+"lots": 25.0
+},
+{
+"PersonnelID": 20210072.0,
+"PersonnelName": "한도현",
+"lots": 26.0
+}
+],
+"Q-SC02-09": [
+{
+"ProductionOrderID": "MO260921001",
+"good": 387.0,
+"pct": 96.8,
+"qty": 400.0
+},
+{
+"ProductionOrderID": "MO260921002",
+"good": 195.0,
+"pct": 97.5,
+"qty": 200.0
+},
+{
+"ProductionOrderID": "MO260922001",
+"good": 390.0,
+"pct": 97.5,
+"qty": 400.0
+},
+{
+"ProductionOrderID": "MO260922002",
+"good": 195.0,
+"pct": 97.5,
+"qty": 200.0
+},
+{
+"ProductionOrderID": "MO260923001",
+"good": 387.0,
+"pct": 96.8,
+"qty": 400.0
+},
+{
+"ProductionOrderID": "MO260923002",
+"good": 194.0,
+"pct": 97.0,
+"qty": 200.0
+},
+{
+"ProductionOrderID": "MO260924001",
+"good": 391.0,
+"pct": 97.8,
+"qty": 400.0
+},
+{
+"ProductionOrderID": "MO260924002",
+"good": 195.0,
+"pct": 97.5,
+"qty": 200.0
+},
+{
+"ProductionOrderID": "MO260925001",
+"good": 193.0,
+"pct": 48.3,
+"qty": 400.0
+},
+{
+"ProductionOrderID": "MO260925002",
+"good": 192.0,
+"pct": 96.0,
+"qty": 200.0
+},
+{
+"ProductionOrderID": "MO260926001",
+"good": 388.0,
+"pct": 97.0,
+"qty": 400.0
+},
+{
+"ProductionOrderID": "MO260926002",
+"good": 195.0,
+"pct": 97.5,
+"qty": 200.0
+},
+{
+"ProductionOrderID": "MO260928001",
+"good": 388.0,
+"pct": 97.0,
+"qty": 400.0
+},
+{
+"ProductionOrderID": "MO260928002",
+"good": 195.0,
+"pct": 97.5,
+"qty": 200.0
+},
+{
+"ProductionOrderID": "MO260929001",
+"good": 389.0,
+"pct": 97.3,
+"qty": 400.0
+},
+{
+"ProductionOrderID": "MO260929002",
+"good": 195.0,
+"pct": 97.5,
+"qty": 200.0
+},
+{
+"ProductionOrderID": "MO260930001",
+"good": 385.0,
+"pct": 96.3,
+"qty": 400.0
+},
+{
+"ProductionOrderID": "MO261001001",
+"good": 387.0,
+"pct": 96.8,
+"qty": 400.0
+},
+{
+"ProductionOrderID": "MO261001002",
+"good": 191.0,
+"pct": 95.5,
+"qty": 200.0
+},
+{
+"ProductionOrderID": "MO261002001",
+"good": 390.0,
+"pct": 97.5,
+"qty": 400.0
+},
+{
+"ProductionOrderID": "MO261002002",
+"good": 194.0,
+"pct": 97.0,
+"qty": 200.0
+},
+{
+"ProductionOrderID": "MO261003001",
+"good": 193.0,
+"pct": 48.3,
+"qty": 400.0
+},
+{
+"ProductionOrderID": "MO261003002",
+"good": 195.0,
+"pct": 97.5,
+"qty": 200.0
+},
+{
+"ProductionOrderID": "MO261005001",
+"good": 195.0,
+"pct": 48.8,
+"qty": 400.0
+},
+{
+"ProductionOrderID": "MO261005002",
+"good": 195.0,
+"pct": 97.5,
+"qty": 200.0
+},
+{
+"ProductionOrderID": "MO261006001",
+"good": 195.0,
+"pct": 48.8,
+"qty": 400.0
+},
+{
+"ProductionOrderID": "MO261006002",
+"good": 195.0,
+"pct": 97.5,
+"qty": 200.0
+},
+{
+"ProductionOrderID": "MO261007001",
+"good": 193.0,
+"pct": 48.3,
+"qty": 400.0
+},
+{
+"ProductionOrderID": "MO261007002",
+"good": 195.0,
+"pct": 97.5,
+"qty": 200.0
+},
+{
+"ProductionOrderID": "MO261008001",
+"good": 389.0,
+"pct": 97.3,
+"qty": 400.0
+},
+{
+"ProductionOrderID": "MO261008002",
+"good": 0.0,
+"pct": 0.0,
+"qty": 200.0
+},
+{
+"ProductionOrderID": "MO261009001",
+"good": 388.0,
+"pct": 97.0,
+"qty": 400.0
+},
+{
+"ProductionOrderID": "MO261009002",
+"good": 195.0,
+"pct": 97.5,
+"qty": 200.0
+},
+{
+"ProductionOrderID": "MO261010001",
+"good": 390.0,
+"pct": 97.5,
+"qty": 400.0
+},
+{
+"ProductionOrderID": "MO261010002",
+"good": 193.0,
+"pct": 96.5,
+"qty": 200.0
+},
+{
+"ProductionOrderID": "MO261012001",
+"good": 385.0,
+"pct": 96.3,
+"qty": 400.0
+},
+{
+"ProductionOrderID": "MO261012002",
+"good": 194.0,
+"pct": 97.0,
+"qty": 200.0
+},
+{
+"ProductionOrderID": "MO261013001",
+"good": 390.0,
+"pct": 97.5,
+"qty": 400.0
+},
+{
+"ProductionOrderID": "MO261013002",
+"good": 194.0,
+"pct": 97.0,
+"qty": 200.0
+},
+{
+"ProductionOrderID": "MO261014001",
+"good": 387.0,
+"pct": 96.8,
+"qty": 400.0
+},
+{
+"ProductionOrderID": "MO261014002",
+"good": 195.0,
+"pct": 97.5,
+"qty": 200.0
+},
+{
+"ProductionOrderID": "MO261015001",
+"good": 387.0,
+"pct": 96.8,
+"qty": 400.0
+},
+{
+"ProductionOrderID": "MO261015002",
+"good": 195.0,
+"pct": 97.5,
+"qty": 200.0
+},
+{
+"ProductionOrderID": "MO261016001",
+"good": 387.0,
+"pct": 96.8,
+"qty": 400.0
+},
+{
+"ProductionOrderID": "MO261016002",
+"good": 195.0,
+"pct": 97.5,
+"qty": 200.0
+},
+{
+"ProductionOrderID": "MO261017001",
+"good": 391.0,
+"pct": 97.8,
+"qty": 400.0
+},
+{
+"ProductionOrderID": "MO261017002",
+"good": 193.0,
+"pct": 96.5,
+"qty": 200.0
+},
+{
+"ProductionOrderID": "MO261019001",
+"good": 387.0,
+"pct": 96.8,
+"qty": 400.0
+},
+{
+"ProductionOrderID": "MO261019002",
+"good": 194.0,
+"pct": 97.0,
+"qty": 200.0
+},
+{
+"ProductionOrderID": "MO261020001",
+"good": 196.0,
+"pct": 49.0,
+"qty": 400.0
+},
+{
+"ProductionOrderID": "MO261020002",
+"good": 0.0,
+"pct": 0.0,
+"qty": 200.0
+}
+],
+"Q-SC02-10": [],
+"Q-SC02-11": [
+{
+"LotID": "E261009A2",
+"OperationID": "A200",
+"src_end_time": "2026-10-09T14:52:00"
+}
+],
+"Q-SC02-12": [
+{
+"LotID": "E260925B1",
+"OperationID": "A100",
+"defect": 1.0,
+"src_good": 198.0
+},
+{
+"LotID": "E260925B1",
+"OperationID": "A200",
+"defect": 2.0,
+"src_good": 196.0
+}
+],
+"Q-SC02-13": [
+{
+"LotID": "E260925A2",
+"src_order": "MO260999001"
+},
+{
+"LotID": "E261008B1",
+"src_order": "MO260999001"
+},
+{
+"LotID": "H260925A2",
+"src_order": "MO260999001"
+}
+],
+"Q-SC02-14": [
+{
+"LineID": "AL02",
+"avg_per_day": 194.4,
+"days": 24.0,
+"pct_of_capacity": 64.8
+}
+],
+"Q-SC02-15": [
+{
+"LotID": "H260921A2",
+"from_op": "P200",
+"to_op": "P300",
+"wait_min": 83.0
+}
+],
+"Q-SC02-16": [
+{
+"EquipmentID": "ASM-01",
+"lots": 34.0,
+"qty": 6655.0
+},
+{
+"EquipmentID": "ASM-02",
+"lots": 17.0,
+"qty": 3344.0
+},
+{
+"EquipmentID": "CNC-01",
+"lots": 8.0,
+"qty": 1599.0
+},
+{
+"EquipmentID": "CNC-02",
+"lots": 8.0,
+"qty": 1595.0
+},
+{
+"EquipmentID": "CNC-03",
+"lots": 8.0,
+"qty": 1594.0
+},
+{
+"EquipmentID": "CNC-04",
+"lots": 8.0,
+"qty": 1595.0
+},
+{
+"EquipmentID": "CNC-05",
+"lots": 8.0,
+"qty": 1593.0
+},
+{
+"EquipmentID": "CNC-06",
+"lots": 8.0,
+"qty": 1594.0
+},
+{
+"EquipmentID": "DCM-01",
+"lots": 10.0,
+"qty": 2000.0
+},
+{
+"EquipmentID": "DCM-02",
+"lots": 16.0,
+"qty": 3200.0
+},
+{
+"EquipmentID": "DCM-03",
+"lots": 11.0,
+"qty": 2200.0
+},
+{
+"EquipmentID": "DCM-04",
+"lots": 11.0,
+"qty": 2200.0
+},
+{
+"EquipmentID": "LKT-01",
+"lots": 34.0,
+"qty": 6652.0
+},
+{
+"EquipmentID": "LKT-02",
+"lots": 17.0,
+"qty": 3343.0
+},
+{
+"EquipmentID": "PKG-01",
+"lots": 45.0,
+"qty": 8740.0
+},
+{
+"EquipmentID": "VIS-01",
+"lots": 45.0,
+"qty": 8779.0
+},
+{
+"EquipmentID": "WSH-01",
+"lots": 48.0,
+"qty": 9524.0
+}
+],
+"Q-SC02-17": [
+{
+"LotCreatedQuantity": 200.0,
+"LotID": "H260930B1",
+"LotState": "SCRAP"
+}
+],
+"Q-SC02-18": [
+{
+"lots": 71.0,
+"yield_pct": 97.1
+}
+],
+"Q-SC02-19": [],
+"Q-SC02-20": [
+{
+"ItemID": "EWP-A100",
+"ProductionOrderID": "MO261021001",
+"qty": 400.0
+},
+{
+"ItemID": "EWP-A100",
+"ProductionOrderID": "MO261022001",
+"qty": 400.0
+},
+{
+"ItemID": "EWP-A100",
+"ProductionOrderID": "MO261023001",
+"qty": 400.0
+},
+{
+"ItemID": "EWP-A100",
+"ProductionOrderID": "MO261024001",
+"qty": 400.0
+},
+{
+"ItemID": "EWP-B200",
+"ProductionOrderID": "MO261021002",
+"qty": 200.0
+},
+{
+"ItemID": "EWP-B200",
+"ProductionOrderID": "MO261022002",
+"qty": 200.0
+},
+{
+"ItemID": "EWP-B200",
+"ProductionOrderID": "MO261023002",
+"qty": 200.0
+},
+{
+"ItemID": "EWP-B200",
+"ProductionOrderID": "MO261024002",
+"qty": 200.0
+}
+],
+"Q-SC02-21": [
+{
+"OperationID": "A100",
+"good": 9995.0
+},
+{
+"OperationID": "A200",
+"good": 9865.0
+},
+{
+"OperationID": "A300",
+"good": 8740.0
+},
+{
+"OperationID": "A400",
+"good": 8740.0
+},
+{
+"OperationID": "P100",
+"good": 9570.0
+},
+{
+"OperationID": "P200",
+"good": 9524.0
+},
+{
+"OperationID": "P300",
+"good": 9414.0
+}
+],
+"Q-SC02-22": [
+{
+"LotID": "E261003A1",
+"LotState": "HOLD",
+"amount": 9308000.0,
+"qty": 179.0
+},
+{
+"LotID": "E261005A1",
+"LotState": "HOLD",
+"amount": 9048000.0,
+"qty": 174.0
+},
+{
+"LotID": "E261006A1",
+"LotState": "HOLD",
+"amount": 8944000.0,
+"qty": 172.0
+},
+{
+"LotID": "E261007A1",
+"LotState": "HOLD",
+"amount": 8996000.0,
+"qty": 173.0
+},
+{
+"LotID": "E261020A2",
+"LotState": "RELEASE",
+"amount": 10036000.0,
+"qty": 193.0
+},
+{
+"LotID": "E261020B1",
+"LotState": "RELEASE",
+"amount": 15210000.0,
+"qty": 195.0
+}
+],
+"Q-SC02-23": [
+{
+"CustomerID": "C001",
+"LotID": "E261003A1",
+"d": "2026-10-08",
+"doc": "DL2610080247",
+"kind": "release",
+"qty": 179.0
+},
+{
+"CustomerID": null,
+"LotID": "E261003A1",
+"d": "2026-10-08",
+"doc": "PR261008SP1",
+"kind": "incoming",
+"qty": 179.0
+}
+],
+"Q-SC02-24": [
+{
+"pct": 89.11,
+"ym": "2026-10"
+},
+{
+"pct": 93.1,
+"ym": "2026-08"
+},
+{
+"pct": 94.51,
+"ym": "2026-09"
+}
+],
+"Q-SC02-25": [
+{
+"ItemID": "EWP-A100",
+"assy_to_pack_h": 6.91,
+"cast_to_pack_h": 37.8
+},
+{
+"ItemID": "EWP-B200",
+"assy_to_pack_h": 8.42,
+"cast_to_pack_h": 37.25
+}
+],
+"Q-SC03-01": [
+{
+"ParameterID": "DCM-02_MOLD_TEMP",
+"first_over": "2026-10-02T06:10:00",
+"last_over": "2026-10-06T18:00:00",
+"max_value": 267.213,
+"n": 574.0
+}
+],
+"Q-SC03-02": [
+{
+"LotID": "H261003A1"
+},
+{
+"LotID": "H261005A1"
+},
+{
+"LotID": "H261006A1"
+},
+{
+"LotID": "H261007A1"
+}
+],
+"Q-SC03-03": [
+{
+"LSL": 0.0,
+"ParameterName": "누설량",
+"ParameterUOMCode": "cm3/min",
+"USL": 2.0
+},
+{
+"LSL": 180.0,
+"ParameterName": "금형온도",
+"ParameterUOMCode": "Cel",
+"USL": 240.0
+},
+{
+"LSL": 600.0,
+"ParameterName": "사출압력",
+"ParameterUOMCode": "bar",
+"USL": 900.0
+}
+],
+"Q-SC03-04": [
+{
+"EquipmentID": "ASM-01",
+"collected": 4309.0,
+"expected": 4320.0,
+"missing_pct": 0.25
+},
+{
+"EquipmentID": "ASM-02",
+"collected": 4301.0,
+"expected": 4320.0,
+"missing_pct": 0.44
+},
+{
+"EquipmentID": "CNC-01",
+"collected": 8617.0,
+"expected": 8640.0,
+"missing_pct": 0.27
+},
+{
+"EquipmentID": "CNC-02",
+"collected": 8610.0,
+"expected": 8640.0,
+"missing_pct": 0.35
+},
+{
+"EquipmentID": "CNC-03",
+"collected": 8606.0,
+"expected": 8640.0,
+"missing_pct": 0.39
+},
+{
+"EquipmentID": "CNC-04",
+"collected": 8617.0,
+"expected": 8640.0,
+"missing_pct": 0.27
+},
+{
+"EquipmentID": "CNC-05",
+"collected": 8615.0,
+"expected": 8640.0,
+"missing_pct": 0.29
+},
+{
+"EquipmentID": "CNC-06",
+"collected": 8615.0,
+"expected": 8640.0,
+"missing_pct": 0.29
+},
+{
+"EquipmentID": "DCM-01",
+"collected": 12919.0,
+"expected": 12960.0,
+"missing_pct": 0.32
+},
+{
+"EquipmentID": "DCM-02",
+"collected": 12906.0,
+"expected": 12960.0,
+"missing_pct": 0.42
+},
+{
+"EquipmentID": "DCM-03",
+"collected": 12843.0,
+"expected": 12960.0,
+"missing_pct": 0.9
+},
+{
+"EquipmentID": "DCM-04",
+"collected": 12921.0,
+"expected": 12960.0,
+"missing_pct": 0.3
+},
+{
+"EquipmentID": "LKT-01",
+"collected": 8613.0,
+"expected": 8640.0,
+"missing_pct": 0.31
+},
+{
+"EquipmentID": "LKT-02",
+"collected": 8617.0,
+"expected": 8640.0,
+"missing_pct": 0.27
+},
+{
+"EquipmentID": "WSH-01",
+"collected": 4304.0,
+"expected": 4320.0,
+"missing_pct": 0.37
+}
+],
+"Q-SC03-05": [
+{
+"alarms": "PLC 통신 끊김 ALARM 02:00, PLC 통신 끊김 NORMAL 06:00, 현장 조치 ALARM 05:17, 현장 조치 NORMAL 06:08",
+"gap_end": "2026-10-10T06:10:00",
+"gap_start": "2026-10-10T01:50:00"
+}
+],
+"Q-SC03-06": [
+{
+"ParameterID": "CNC-03_VIB",
+"first_over": "2026-10-14T00:10:00",
+"n": 71.0
+}
+],
+"Q-SC03-07": [
+{
+"EventDateTime": "2026-10-11T09:00:00",
+"value": 1083.0
+},
+{
+"EventDateTime": "2026-10-11T09:10:00",
+"value": 762.0
+},
+{
+"EventDateTime": "2026-10-11T09:20:00",
+"value": 408.0
+},
+{
+"EventDateTime": "2026-10-11T09:30:00",
+"value": 913.0
+},
+{
+"EventDateTime": "2026-10-11T09:40:00",
+"value": 1142.0
+},
+{
+"EventDateTime": "2026-10-11T09:50:00",
+"value": 307.0
+},
+{
+"EventDateTime": "2026-10-11T10:00:00",
+"value": 724.0
+}
+],
+"Q-SC03-08": [
+{
+"avg_mold_temp": 210.1,
+"avg_poro_pct": 0.0,
+"corr_within": null,
+"grp": "none",
+"lots": 70.0
+},
+{
+"avg_mold_temp": 246.2,
+"avg_poro_pct": 3.25,
+"corr_within": 0.6,
+"grp": "porosity",
+"lots": 4.0
+}
+],
+"Q-SC03-09": [
+{
+"EquipmentID": "DCM-01",
+"avg_temp": 208.7,
+"d": "2026-09-30"
+},
+{
+"EquipmentID": "DCM-01",
+"avg_temp": 209.4,
+"d": "2026-09-29"
+},
+{
+"EquipmentID": "DCM-01",
+"avg_temp": 209.5,
+"d": "2026-09-23"
+},
+{
+"EquipmentID": "DCM-01",
+"avg_temp": 209.5,
+"d": "2026-10-14"
+},
+{
+"EquipmentID": "DCM-01",
+"avg_temp": 209.6,
+"d": "2026-09-25"
+},
+{
+"EquipmentID": "DCM-01",
+"avg_temp": 209.6,
+"d": "2026-09-27"
+},
+{
+"EquipmentID": "DCM-01",
+"avg_temp": 209.6,
+"d": "2026-10-11"
+},
+{
+"EquipmentID": "DCM-01",
+"avg_temp": 209.6,
+"d": "2026-10-13"
+},
+{
+"EquipmentID": "DCM-01",
+"avg_temp": 209.7,
+"d": "2026-09-28"
+},
+{
+"EquipmentID": "DCM-01",
+"avg_temp": 209.7,
+"d": "2026-10-04"
+},
+{
+"EquipmentID": "DCM-01",
+"avg_temp": 209.8,
+"d": "2026-10-18"
+},
+{
+"EquipmentID": "DCM-01",
+"avg_temp": 209.9,
+"d": "2026-10-01"
+},
+{
+"EquipmentID": "DCM-01",
+"avg_temp": 210.0,
+"d": "2026-09-21"
+},
+{
+"EquipmentID": "DCM-01",
+"avg_temp": 210.0,
+"d": "2026-09-24"
+},
+{
+"EquipmentID": "DCM-01",
+"avg_temp": 210.0,
+"d": "2026-10-03"
+},
+{
+"EquipmentID": "DCM-01",
+"avg_temp": 210.0,
+"d": "2026-10-09"
+},
+{
+"EquipmentID": "DCM-01",
+"avg_temp": 210.0,
+"d": "2026-10-16"
+},
+{
+"EquipmentID": "DCM-01",
+"avg_temp": 210.1,
+"d": "2026-09-22"
+},
+{
+"EquipmentID": "DCM-01",
+"avg_temp": 210.1,
+"d": "2026-10-05"
+},
+{
+"EquipmentID": "DCM-01",
+"avg_temp": 210.1,
+"d": "2026-10-12"
+},
+{
+"EquipmentID": "DCM-01",
+"avg_temp": 210.2,
+"d": "2026-09-26"
+},
+{
+"EquipmentID": "DCM-01",
+"avg_temp": 210.2,
+"d": "2026-10-07"
+},
+{
+"EquipmentID": "DCM-01",
+"avg_temp": 210.2,
+"d": "2026-10-19"
+},
+{
+"EquipmentID": "DCM-01",
+"avg_temp": 210.3,
+"d": "2026-10-20"
+},
+{
+"EquipmentID": "DCM-01",
+"avg_temp": 210.4,
+"d": "2026-10-06"
+},
+{
+"EquipmentID": "DCM-01",
+"avg_temp": 210.4,
+"d": "2026-10-08"
+},
+{
+"EquipmentID": "DCM-01",
+"avg_temp": 210.4,
+"d": "2026-10-15"
+},
+{
+"EquipmentID": "DCM-01",
+"avg_temp": 210.5,
+"d": "2026-10-10"
+},
+{
+"EquipmentID": "DCM-01",
+"avg_temp": 210.7,
+"d": "2026-10-02"
+},
+{
+"EquipmentID": "DCM-01",
+"avg_temp": 210.8,
+"d": "2026-10-17"
+},
+{
+"EquipmentID": "DCM-02",
+"avg_temp": 208.7,
+"d": "2026-10-14"
+},
+{
+"EquipmentID": "DCM-02",
+"avg_temp": 209.1,
+"d": "2026-09-29"
+},
+{
+"EquipmentID": "DCM-02",
+"avg_temp": 209.4,
+"d": "2026-10-19"
+},
+{
+"EquipmentID": "DCM-02",
+"avg_temp": 209.5,
+"d": "2026-09-23"
+},
+{
+"EquipmentID": "DCM-02",
+"avg_temp": 209.5,
+"d": "2026-10-13"
+},
+{
+"EquipmentID": "DCM-02",
+"avg_temp": 209.6,
+"d": "2026-10-20"
+},
+{
+"EquipmentID": "DCM-02",
+"avg_temp": 209.7,
+"d": "2026-09-26"
+},
+{
+"EquipmentID": "DCM-02",
+"avg_temp": 209.8,
+"d": "2026-09-21"
+},
+{
+"EquipmentID": "DCM-02",
+"avg_temp": 209.8,
+"d": "2026-09-22"
+},
+{
+"EquipmentID": "DCM-02",
+"avg_temp": 209.9,
+"d": "2026-09-24"
+},
+{
+"EquipmentID": "DCM-02",
+"avg_temp": 209.9,
+"d": "2026-09-28"
+},
+{
+"EquipmentID": "DCM-02",
+"avg_temp": 209.9,
+"d": "2026-10-01"
+},
+{
+"EquipmentID": "DCM-02",
+"avg_temp": 209.9,
+"d": "2026-10-09"
+},
+{
+"EquipmentID": "DCM-02",
+"avg_temp": 209.9,
+"d": "2026-10-11"
+},
+{
+"EquipmentID": "DCM-02",
+"avg_temp": 210.0,
+"d": "2026-10-17"
+},
+{
+"EquipmentID": "DCM-02",
+"avg_temp": 210.3,
+"d": "2026-10-12"
+},
+{
+"EquipmentID": "DCM-02",
+"avg_temp": 210.4,
+"d": "2026-10-07"
+},
+{
+"EquipmentID": "DCM-02",
+"avg_temp": 210.4,
+"d": "2026-10-18"
+},
+{
+"EquipmentID": "DCM-02",
+"avg_temp": 210.5,
+"d": "2026-09-25"
+},
+{
+"EquipmentID": "DCM-02",
+"avg_temp": 210.5,
+"d": "2026-10-08"
+},
+{
+"EquipmentID": "DCM-02",
+"avg_temp": 210.6,
+"d": "2026-09-27"
+},
+{
+"EquipmentID": "DCM-02",
+"avg_temp": 210.6,
+"d": "2026-10-15"
+},
+{
+"EquipmentID": "DCM-02",
+"avg_temp": 210.8,
+"d": "2026-10-16"
+},
+{
+"EquipmentID": "DCM-02",
+"avg_temp": 210.9,
+"d": "2026-10-10"
+},
+{
+"EquipmentID": "DCM-02",
+"avg_temp": 211.3,
+"d": "2026-09-30"
+},
+{
+"EquipmentID": "DCM-02",
+"avg_temp": 233.6,
+"d": "2026-10-02"
+},
+{
+"EquipmentID": "DCM-02",
+"avg_temp": 241.4,
+"d": "2026-10-06"
+},
+{
+"EquipmentID": "DCM-02",
+"avg_temp": 249.5,
+"d": "2026-10-05"
+},
+{
+"EquipmentID": "DCM-02",
+"avg_temp": 249.6,
+"d": "2026-10-03"
+},
+{
+"EquipmentID": "DCM-02",
+"avg_temp": 250.0,
+"d": "2026-10-04"
+},
+{
+"EquipmentID": "DCM-03",
+"avg_temp": 209.0,
+"d": "2026-09-30"
+},
+{
+"EquipmentID": "DCM-03",
+"avg_temp": 209.2,
+"d": "2026-10-10"
+},
+{
+"EquipmentID": "DCM-03",
+"avg_temp": 209.3,
+"d": "2026-09-24"
+},
+{
+"EquipmentID": "DCM-03",
+"avg_temp": 209.4,
+"d": "2026-10-15"
+},
+{
+"EquipmentID": "DCM-03",
+"avg_temp": 209.6,
+"d": "2026-09-28"
+},
+{
+"EquipmentID": "DCM-03",
+"avg_temp": 209.6,
+"d": "2026-10-20"
+},
+{
+"EquipmentID": "DCM-03",
+"avg_temp": 209.7,
+"d": "2026-10-02"
+},
+{
+"EquipmentID": "DCM-03",
+"avg_temp": 209.8,
+"d": "2026-10-03"
+},
+{
+"EquipmentID": "DCM-03",
+"avg_temp": 209.8,
+"d": "2026-10-05"
+},
+{
+"EquipmentID": "DCM-03",
+"avg_temp": 209.8,
+"d": "2026-10-08"
+},
+{
+"EquipmentID": "DCM-03",
+"avg_temp": 209.8,
+"d": "2026-10-19"
+},
+{
+"EquipmentID": "DCM-03",
+"avg_temp": 209.9,
+"d": "2026-09-25"
+},
+{
+"EquipmentID": "DCM-03",
+"avg_temp": 210.0,
+"d": "2026-09-23"
+},
+{
+"EquipmentID": "DCM-03",
+"avg_temp": 210.0,
+"d": "2026-10-11"
+},
+{
+"EquipmentID": "DCM-03",
+"avg_temp": 210.0,
+"d": "2026-10-18"
+},
+{
+"EquipmentID": "DCM-03",
+"avg_temp": 210.1,
+"d": "2026-09-29"
+},
+{
+"EquipmentID": "DCM-03",
+"avg_temp": 210.1,
+"d": "2026-10-14"
+},
+{
+"EquipmentID": "DCM-03",
+"avg_temp": 210.2,
+"d": "2026-09-22"
+},
+{
+"EquipmentID": "DCM-03",
+"avg_temp": 210.2,
+"d": "2026-10-04"
+},
+{
+"EquipmentID": "DCM-03",
+"avg_temp": 210.2,
+"d": "2026-10-09"
+},
+{
+"EquipmentID": "DCM-03",
+"avg_temp": 210.2,
+"d": "2026-10-17"
+},
+{
+"EquipmentID": "DCM-03",
+"avg_temp": 210.3,
+"d": "2026-10-06"
+},
+{
+"EquipmentID": "DCM-03",
+"avg_temp": 210.3,
+"d": "2026-10-16"
+},
+{
+"EquipmentID": "DCM-03",
+"avg_temp": 210.4,
+"d": "2026-09-27"
+},
+{
+"EquipmentID": "DCM-03",
+"avg_temp": 210.5,
+"d": "2026-10-12"
+},
+{
+"EquipmentID": "DCM-03",
+"avg_temp": 210.5,
+"d": "2026-10-13"
+},
+{
+"EquipmentID": "DCM-03",
+"avg_temp": 210.6,
+"d": "2026-09-21"
+},
+{
+"EquipmentID": "DCM-03",
+"avg_temp": 210.6,
+"d": "2026-09-26"
+},
+{
+"EquipmentID": "DCM-03",
+"avg_temp": 210.8,
+"d": "2026-10-01"
+},
+{
+"EquipmentID": "DCM-03",
+"avg_temp": 211.3,
+"d": "2026-10-07"
+},
+{
+"EquipmentID": "DCM-04",
+"avg_temp": 209.1,
+"d": "2026-09-28"
+},
+{
+"EquipmentID": "DCM-04",
+"avg_temp": 209.2,
+"d": "2026-09-25"
+},
+{
+"EquipmentID": "DCM-04",
+"avg_temp": 209.2,
+"d": "2026-10-04"
+},
+{
+"EquipmentID": "DCM-04",
+"avg_temp": 209.2,
+"d": "2026-10-07"
+},
+{
+"EquipmentID": "DCM-04",
+"avg_temp": 209.4,
+"d": "2026-10-09"
+},
+{
+"EquipmentID": "DCM-04",
+"avg_temp": 209.5,
+"d": "2026-09-29"
+},
+{
+"EquipmentID": "DCM-04",
+"avg_temp": 209.5,
+"d": "2026-10-16"
+},
+{
+"EquipmentID": "DCM-04",
+"avg_temp": 209.6,
+"d": "2026-10-12"
+},
+{
+"EquipmentID": "DCM-04",
+"avg_temp": 209.6,
+"d": "2026-10-19"
+},
+{
+"EquipmentID": "DCM-04",
+"avg_temp": 209.7,
+"d": "2026-09-22"
+},
+{
+"EquipmentID": "DCM-04",
+"avg_temp": 209.7,
+"d": "2026-09-23"
+},
+{
+"EquipmentID": "DCM-04",
+"avg_temp": 209.7,
+"d": "2026-10-01"
+},
+{
+"EquipmentID": "DCM-04",
+"avg_temp": 209.7,
+"d": "2026-10-06"
+},
+{
+"EquipmentID": "DCM-04",
+"avg_temp": 209.9,
+"d": "2026-10-05"
+},
+{
+"EquipmentID": "DCM-04",
+"avg_temp": 209.9,
+"d": "2026-10-13"
+},
+{
+"EquipmentID": "DCM-04",
+"avg_temp": 209.9,
+"d": "2026-10-18"
+},
+{
+"EquipmentID": "DCM-04",
+"avg_temp": 210.0,
+"d": "2026-10-03"
+},
+{
+"EquipmentID": "DCM-04",
+"avg_temp": 210.0,
+"d": "2026-10-20"
+},
+{
+"EquipmentID": "DCM-04",
+"avg_temp": 210.1,
+"d": "2026-09-27"
+},
+{
+"EquipmentID": "DCM-04",
+"avg_temp": 210.1,
+"d": "2026-10-02"
+},
+{
+"EquipmentID": "DCM-04",
+"avg_temp": 210.1,
+"d": "2026-10-10"
+},
+{
+"EquipmentID": "DCM-04",
+"avg_temp": 210.1,
+"d": "2026-10-14"
+},
+{
+"EquipmentID": "DCM-04",
+"avg_temp": 210.1,
+"d": "2026-10-15"
+},
+{
+"EquipmentID": "DCM-04",
+"avg_temp": 210.3,
+"d": "2026-09-21"
+},
+{
+"EquipmentID": "DCM-04",
+"avg_temp": 210.3,
+"d": "2026-09-30"
+},
+{
+"EquipmentID": "DCM-04",
+"avg_temp": 210.4,
+"d": "2026-10-11"
+},
+{
+"EquipmentID": "DCM-04",
+"avg_temp": 210.5,
+"d": "2026-09-26"
+},
+{
+"EquipmentID": "DCM-04",
+"avg_temp": 210.6,
+"d": "2026-09-24"
+},
+{
+"EquipmentID": "DCM-04",
+"avg_temp": 210.9,
+"d": "2026-10-08"
+},
+{
+"EquipmentID": "DCM-04",
+"avg_temp": 210.9,
+"d": "2026-10-17"
+}
+],
+"Q-SC03-10": [
+{
+"param_id": "CNC-06_VIB",
+"src_unit": "mm/sec"
+},
+{
+"param_id": "DCM-04_MOLD_TEMP",
+"src_unit": "degC"
+}
+],
+"Q-SC03-11": [
+{
+"ParameterID": "DCM-02_MOLD_TEMP",
+"n": 643.0
+}
+],
+"Q-SC03-12": [
+{
+"days": 26.0,
+"metric": "corr",
+"value": -0.06
+}
+],
+"Q-SC03-13": [
+{
+"n": 0.0
+}
+],
+"Q-SC03-14": [
+{
+"avg_mold_temp": 249.4
+}
+],
+"Q-SC03-15": [
+{
+"EquipmentID": "DCM-03",
+"irregular_gaps": 3.0,
+"max_gap": "04:20:00"
+},
+{
+"EquipmentID": "LKT-02",
+"irregular_gaps": 1.0,
+"max_gap": "01:20:00"
+}
+],
+"Q-SC03-16": [],
+"Q-SC03-17": [
+{
+"EquipmentID": "DCM-01",
+"avg_cycle_s": 48.0
+},
+{
+"EquipmentID": "DCM-02",
+"avg_cycle_s": 48.0
+},
+{
+"EquipmentID": "DCM-03",
+"avg_cycle_s": 48.0
+},
+{
+"EquipmentID": "DCM-04",
+"avg_cycle_s": 48.1
+}
+],
+"Q-SC03-18": [],
+"Q-SC03-19": [
+{
+"ValidationResultCode": "OVER_USL",
+"n": 574.0
+}
+],
+"Q-SC03-20": [
+{
+"avg_v": 210.0,
+"max_v": 225.5,
+"window": "before_24h"
+},
+{
+"avg_v": 237.114,
+"max_v": 237.114,
+"window": "jump"
+}
+],
+"Q-SC04-01": [
+{
+"EquipmentID": "ASM-01",
+"pct": 88.03
+},
+{
+"EquipmentID": "ASM-02",
+"pct": 86.46
+},
+{
+"EquipmentID": "CNC-01",
+"pct": 62.71
+},
+{
+"EquipmentID": "CNC-02",
+"pct": 34.17
+},
+{
+"EquipmentID": "CNC-03",
+"pct": 34.17
+},
+{
+"EquipmentID": "CNC-04",
+"pct": 40.65
+},
+{
+"EquipmentID": "CNC-05",
+"pct": 51.68
+},
+{
+"EquipmentID": "CNC-06",
+"pct": 51.8
+},
+{
+"EquipmentID": "DCM-01",
+"pct": 27.19
+},
+{
+"EquipmentID": "DCM-02",
+"pct": 47.68
+},
+{
+"EquipmentID": "DCM-03",
+"pct": 42.6
+},
+{
+"EquipmentID": "DCM-04",
+"pct": 45.66
+},
+{
+"EquipmentID": "LKT-01",
+"pct": 55.08
+},
+{
+"EquipmentID": "LKT-02",
+"pct": 77.56
+},
+{
+"EquipmentID": "PKG-01",
+"pct": 28.98
+},
+{
+"EquipmentID": "VIS-01",
+"pct": 62.82
+},
+{
+"EquipmentID": "WSH-01",
+"pct": 70.88
+}
+],
+"Q-SC04-02": [
+{
+"EquipmentID": "ASM-01",
+"down_min": 44.0,
+"fails": 1.0
+},
+{
+"EquipmentID": "CNC-01",
+"down_min": 72.0,
+"fails": 1.0
+},
+{
+"EquipmentID": "CNC-02",
+"down_min": 76.0,
+"fails": 2.0
+},
+{
+"EquipmentID": "CNC-03",
+"down_min": 40.0,
+"fails": 1.0
+},
+{
+"EquipmentID": "CNC-04",
+"down_min": 160.0,
+"fails": 3.0
+},
+{
+"EquipmentID": "CNC-05",
+"down_min": 224.0,
+"fails": 4.0
+},
+{
+"EquipmentID": "CNC-06",
+"down_min": 42.0,
+"fails": 1.0
+},
+{
+"EquipmentID": "DCM-01",
+"down_min": 85.0,
+"fails": 1.0
+},
+{
+"EquipmentID": "DCM-02",
+"down_min": 278.0,
+"fails": 4.0
+},
+{
+"EquipmentID": "DCM-03",
+"down_min": 106.0,
+"fails": 2.0
+},
+{
+"EquipmentID": "DCM-04",
+"down_min": 63.0,
+"fails": 1.0
+},
+{
+"EquipmentID": "LKT-02",
+"down_min": 198.0,
+"fails": 3.0
+},
+{
+"EquipmentID": "VIS-01",
+"down_min": 171.0,
+"fails": 3.0
+},
+{
+"EquipmentID": "WSH-01",
+"down_min": 245.0,
+"fails": 4.0
+}
+],
+"Q-SC04-03": [
+{
+"ErrorCode": "EQ-001",
+"down_min": 33.0,
+"start": "2026-10-10T05:53:00"
+},
+{
+"ErrorCode": "EQ-003",
+"down_min": 70.0,
+"start": "2026-10-05T05:00:00"
+},
+{
+"ErrorCode": "EQ-003",
+"down_min": 90.0,
+"start": "2026-10-04T04:30:00"
+},
+{
+"ErrorCode": "EQ-006",
+"down_min": 85.0,
+"start": "2026-10-07T05:13:00"
+}
+],
+"Q-SC04-04": [
+{
+"EquipmentID": "ASM-01",
+"detail": "IDLE",
+"kind": "state",
+"since": "2026-10-20T14:45:00"
+},
+{
+"EquipmentID": "ASM-02",
+"detail": "IDLE",
+"kind": "state",
+"since": "2026-10-20T12:05:00"
+},
+{
+"EquipmentID": "CNC-01",
+"detail": "IDLE",
+"kind": "state",
+"since": "2026-10-19T17:54:00"
+},
+{
+"EquipmentID": "CNC-02",
+"detail": "IDLE",
+"kind": "state",
+"since": "2026-10-17T21:00:00"
+},
+{
+"EquipmentID": "CNC-03",
+"detail": "EQ-008 진동 경고 3.6mm/s",
+"kind": "open_alarm",
+"since": "2026-10-15T14:20:00"
+},
+{
+"EquipmentID": "CNC-03",
+"detail": "IDLE",
+"kind": "state",
+"since": "2026-10-17T21:00:00"
+},
+{
+"EquipmentID": "CNC-04",
+"detail": "IDLE",
+"kind": "state",
+"since": "2026-10-17T21:00:00"
+},
+{
+"EquipmentID": "CNC-05",
+"detail": "IDLE",
+"kind": "state",
+"since": "2026-10-19T15:17:00"
+},
+{
+"EquipmentID": "CNC-06",
+"detail": "IDLE",
+"kind": "state",
+"since": "2026-10-19T15:37:00"
+},
+{
+"EquipmentID": "DCM-01",
+"detail": "IDLE",
+"kind": "state",
+"since": "2026-10-17T21:00:00"
+},
+{
+"EquipmentID": "DCM-02",
+"detail": "IDLE",
+"kind": "state",
+"since": "2026-10-19T09:30:00"
+},
+{
+"EquipmentID": "DCM-03",
+"detail": "IDLE",
+"kind": "state",
+"since": "2026-10-19T09:50:00"
+},
+{
+"EquipmentID": "DCM-04",
+"detail": "IDLE",
+"kind": "state",
+"since": "2026-10-19T10:48:00"
+},
+{
+"EquipmentID": "LKT-01",
+"detail": "IDLE",
+"kind": "state",
+"since": "2026-10-20T16:33:00"
+},
+{
+"EquipmentID": "LKT-02",
+"detail": "IDLE",
+"kind": "state",
+"since": "2026-10-20T14:18:00"
+},
+{
+"EquipmentID": "PKG-01",
+"detail": "IDLE",
+"kind": "state",
+"since": "2026-10-20T14:58:00"
+},
+{
+"EquipmentID": "VIS-01",
+"detail": "IDLE",
+"kind": "state",
+"since": "2026-10-20T14:23:00"
+},
+{
+"EquipmentID": "WSH-01",
+"detail": "IDLE",
+"kind": "state",
+"since": "2026-10-20T06:34:00"
+}
+],
+"Q-SC04-05": [
+{
+"ErrorCode": "EQ-001",
+"fails": 6.0
+},
+{
+"ErrorCode": "EQ-002",
+"fails": 6.0
+},
+{
+"ErrorCode": "EQ-003",
+"fails": 2.0
+},
+{
+"ErrorCode": "EQ-004",
+"fails": 3.0
+},
+{
+"ErrorCode": "EQ-005",
+"fails": 5.0
+},
+{
+"ErrorCode": "EQ-006",
+"fails": 5.0
+},
+{
+"ErrorCode": "EQ-007",
+"fails": 4.0
+}
+],
+"Q-SC04-06": [
+{
+"dow": 6.0,
+"hours": 2.0,
+"n": 68.0,
+"start_time": "19:00"
+}
+],
+"Q-SC04-07": [
+{
+"ErrorCode": "EQ-003",
+"ErrorMessage": "금형온도 258.9040℃ (USL 240)",
+"n": 1.0
+}
+],
+"Q-SC04-08": [
+{
+"hour": 0.0,
+"n": 4.0
+},
+{
+"hour": 1.0,
+"n": 4.0
+},
+{
+"hour": 10.0,
+"n": 5.0
+},
+{
+"hour": 11.0,
+"n": 5.0
+},
+{
+"hour": 12.0,
+"n": 5.0
+},
+{
+"hour": 13.0,
+"n": 5.0
+},
+{
+"hour": 14.0,
+"n": 5.0
+},
+{
+"hour": 15.0,
+"n": 5.0
+},
+{
+"hour": 16.0,
+"n": 5.0
+},
+{
+"hour": 17.0,
+"n": 5.0
+},
+{
+"hour": 18.0,
+"n": 5.0
+},
+{
+"hour": 19.0,
+"n": 4.0
+},
+{
+"hour": 2.0,
+"n": 4.0
+},
+{
+"hour": 20.0,
+"n": 4.0
+},
+{
+"hour": 21.0,
+"n": 4.0
+},
+{
+"hour": 22.0,
+"n": 4.0
+},
+{
+"hour": 23.0,
+"n": 4.0
+},
+{
+"hour": 3.0,
+"n": 4.0
+},
+{
+"hour": 4.0,
+"n": 4.0
+},
+{
+"hour": 5.0,
+"n": 4.0
+},
+{
+"hour": 6.0,
+"n": 5.0
+},
+{
+"hour": 7.0,
+"n": 5.0
+},
+{
+"hour": 8.0,
+"n": 5.0
+},
+{
+"hour": 9.0,
+"n": 5.0
+}
+],
+"Q-SC04-09": [
+{
+"EquipmentID": "ASM-01",
+"fails": 1.0,
+"mtbf_h": 110.9,
+"mttr_min": 44.0
+},
+{
+"EquipmentID": "ASM-02",
+"fails": 0.0,
+"mtbf_h": null,
+"mttr_min": null
+},
+{
+"EquipmentID": "CNC-01",
+"fails": 1.0,
+"mtbf_h": 52.8,
+"mttr_min": 72.0
+},
+{
+"EquipmentID": "CNC-02",
+"fails": 0.0,
+"mtbf_h": null,
+"mttr_min": null
+},
+{
+"EquipmentID": "CNC-03",
+"fails": 1.0,
+"mtbf_h": 42.3,
+"mttr_min": 40.0
+},
+{
+"EquipmentID": "CNC-04",
+"fails": 1.0,
+"mtbf_h": 52.8,
+"mttr_min": 54.0
+},
+{
+"EquipmentID": "CNC-05",
+"fails": 1.0,
+"mtbf_h": 42.3,
+"mttr_min": 68.0
+},
+{
+"EquipmentID": "CNC-06",
+"fails": 1.0,
+"mtbf_h": 42.3,
+"mttr_min": 42.0
+},
+{
+"EquipmentID": "DCM-01",
+"fails": 1.0,
+"mtbf_h": 28.2,
+"mttr_min": 85.0
+},
+{
+"EquipmentID": "DCM-02",
+"fails": 4.0,
+"mtbf_h": 10.0,
+"mttr_min": 69.5
+},
+{
+"EquipmentID": "DCM-03",
+"fails": 2.0,
+"mtbf_h": 15.3,
+"mttr_min": 53.0
+},
+{
+"EquipmentID": "DCM-04",
+"fails": 1.0,
+"mtbf_h": 31.3,
+"mttr_min": 63.0
+},
+{
+"EquipmentID": "LKT-01",
+"fails": 0.0,
+"mtbf_h": null,
+"mttr_min": null
+},
+{
+"EquipmentID": "LKT-02",
+"fails": 1.0,
+"mtbf_h": 34.9,
+"mttr_min": 83.0
+},
+{
+"EquipmentID": "PKG-01",
+"fails": 0.0,
+"mtbf_h": null,
+"mttr_min": null
+},
+{
+"EquipmentID": "VIS-01",
+"fails": 3.0,
+"mtbf_h": 17.7,
+"mttr_min": 57.0
+},
+{
+"EquipmentID": "WSH-01",
+"fails": 3.0,
+"mtbf_h": 20.3,
+"mttr_min": 64.3
+}
+],
+"Q-SC04-10": [
+{
+"EquipmentID": "CNC-02",
+"idle_h": 79.0,
+"top_start_hour": 15.0
+},
+{
+"EquipmentID": "CNC-03",
+"idle_h": 74.8,
+"top_start_hour": 15.0
+},
+{
+"EquipmentID": "CNC-04",
+"idle_h": 70.2,
+"top_start_hour": 17.0
+}
+],
+"Q-SC04-11": [
+{
+"EquipmentID": "CNC-03",
+"a_start": "2026-10-16T10:20:00",
+"a_state": "RUN",
+"b_start": "2026-10-16T10:15:00",
+"b_state": "DOWN"
+},
+{
+"EquipmentID": "WSH-01",
+"a_start": "2026-09-26T18:20:00",
+"a_state": "RUN",
+"b_start": "2026-09-26T19:00:00",
+"b_state": "PM"
+},
+{
+"EquipmentID": "WSH-01",
+"a_start": "2026-10-03T18:20:00",
+"a_state": "RUN",
+"b_start": "2026-10-03T19:00:00",
+"b_state": "PM"
+},
+{
+"EquipmentID": "WSH-01",
+"a_start": "2026-10-10T18:20:00",
+"a_state": "RUN",
+"b_start": "2026-10-10T19:00:00",
+"b_state": "PM"
+},
+{
+"EquipmentID": "WSH-01",
+"a_start": "2026-10-17T18:20:00",
+"a_state": "RUN",
+"b_start": "2026-10-17T19:00:00",
+"b_state": "PM"
+}
+],
+"Q-SC04-12": [
+{
+"EquipmentID": "CNC-03",
+"LotID": "H261017A2",
+"down_start": "2026-10-16T10:15:00"
+}
+],
+"Q-SC04-13": [
+{
+"OperationID": "P100",
+"alarms": 118.0
+}
+],
+"Q-SC04-14": [
+{
+"EquipmentControlMode": "LOCAL",
+"pct": 1.5
+},
+{
+"EquipmentControlMode": "ONLINE",
+"pct": 98.5
+}
+],
+"Q-SC04-15": [
+{
+"EquipmentID": "ASM-01",
+"pct": 92.43
+},
+{
+"EquipmentID": "ASM-02",
+"pct": 93.41
+},
+{
+"EquipmentID": "CNC-01",
+"pct": 67.52
+},
+{
+"EquipmentID": "CNC-02",
+"pct": 35.91
+},
+{
+"EquipmentID": "CNC-03",
+"pct": 35.91
+},
+{
+"EquipmentID": "CNC-04",
+"pct": 42.62
+},
+{
+"EquipmentID": "CNC-05",
+"pct": 55.77
+},
+{
+"EquipmentID": "CNC-06",
+"pct": 55.91
+},
+{
+"EquipmentID": "DCM-01",
+"pct": 28.86
+},
+{
+"EquipmentID": "DCM-02",
+"pct": 51.35
+},
+{
+"EquipmentID": "DCM-03",
+"pct": 46.48
+},
+{
+"EquipmentID": "DCM-04",
+"pct": 50.04
+},
+{
+"EquipmentID": "LKT-01",
+"pct": 58.67
+},
+{
+"EquipmentID": "LKT-02",
+"pct": 89.51
+},
+{
+"EquipmentID": "PKG-01",
+"pct": 31.82
+},
+{
+"EquipmentID": "VIS-01",
+"pct": 67.61
+},
+{
+"EquipmentID": "WSH-01",
+"pct": 76.21
+}
+],
+"Q-SC04-16": [
+{
+"hours": 58.1
+}
+],
+"Q-SC04-17": [
+{
+"avg_clear_min": 58.2,
+"n": 31.0
+}
+],
+"Q-SC04-18": [
+{
+"EquipmentState": "DOWN",
+"n": 31.0
+},
+{
+"EquipmentState": "IDLE",
+"n": 244.0
+},
+{
+"EquipmentState": "NONSCHED",
+"n": 376.0
+},
+{
+"EquipmentState": "PM",
+"n": 68.0
+},
+{
+"EquipmentState": "RUN",
+"n": 526.0
+}
+],
+"Q-SC04-19": [
+{
+"fails": 1.0,
+"grp": "ASM"
+},
+{
+"fails": 12.0,
+"grp": "CNC"
+},
+{
+"fails": 3.0,
+"grp": "LKT"
+},
+{
+"fails": 3.0,
+"grp": "VIS"
+},
+{
+"fails": 4.0,
+"grp": "WSH"
+},
+{
+"fails": 8.0,
+"grp": "DCM"
+}
+],
+"Q-SC04-20": [
+{
+"equipment": 17.0,
+"metric": "corr",
+"value": 0.26
+}
+],
+"Q-SC04-21": [
+{
+"EquipmentID": "DCM-02",
+"oee": 89.28
+},
+{
+"EquipmentID": "LKT-02",
+"oee": 89.08
+},
+{
+"EquipmentID": "WSH-01",
+"oee": 88.52
+},
+{
+"EquipmentID": "전체",
+"oee": 96.18
+}
+],
+"Q-SC04-22": [
+{
+"EquipmentID": "DCM-02",
+"availability_pct": 89.62,
+"fails": 4.0,
+"mtbf_h": 10.0,
+"mttr_min": 69.5
+}
+],
+"Q-SC04-23": [
+{
+"EquipmentID": "CNC-01",
+"perf_pct": 100.95
+},
+{
+"EquipmentID": "CNC-04",
+"perf_pct": 100.69
+},
+{
+"EquipmentID": "LKT-01",
+"perf_pct": 102.72
+}
+],
+"Q-SC04-24": [
+{
+"EquipmentID": "LKT-02",
+"actual_upm": 1.6,
+"pct": 93.26,
+"std_upm": 1.71
+}
+],
+"Q-SC04-25": [
+{
+"EquipmentID": "ASM-01",
+"run_h": 110.9
+},
+{
+"EquipmentID": "ASM-02",
+"run_h": 69.7
+},
+{
+"EquipmentID": "WSH-01",
+"run_h": 60.8
+}
+],
+"Q-SC05-01": [
+{
+"OperationID": "A200",
+"ppm": 10991.0
+},
+{
+"OperationID": "A300",
+"ppm": 4693.0
+},
+{
+"OperationID": "P200",
+"ppm": 4819.0
+},
+{
+"OperationID": "P300",
+"ppm": 11125.0
+}
+],
+"Q-SC05-02": [
+{
+"DefectTypeDetailCode": "APP-BUR",
+"qty": 18.0
+},
+{
+"DefectTypeDetailCode": "APP-SCR",
+"qty": 126.0
+},
+{
+"DefectTypeDetailCode": "DIM-OVR",
+"qty": 74.0
+},
+{
+"DefectTypeDetailCode": "FUNC-LEK",
+"qty": 166.0
+},
+{
+"DefectTypeDetailCode": "FUNC-NOI",
+"qty": 63.0
+},
+{
+"DefectTypeDetailCode": "FUNC-NOP",
+"qty": 2.0
+},
+{
+"DefectTypeDetailCode": "MAT-POR",
+"qty": 26.0
+}
+],
+"Q-SC05-03": [
+{
+"id": "2026-10-05",
+"level": "day",
+"pct": 3.25
+},
+{
+"id": "2026-10-06",
+"level": "day",
+"pct": 3.6
+},
+{
+"id": "2026-10-07",
+"level": "day",
+"pct": 3.6
+},
+{
+"id": "E261003A1",
+"level": "lot",
+"pct": 6.77
+},
+{
+"id": "E261005A1",
+"level": "lot",
+"pct": 8.9
+},
+{
+"id": "E261006A1",
+"level": "lot",
+"pct": 9.47
+},
+{
+"id": "E261007A1",
+"level": "lot",
+"pct": 9.42
+}
+],
+"Q-SC05-04": [
+{
+"cast_day": "2026-10-02",
+"cast_eq": "DCM-02",
+"fg_lot": "E261003A1",
+"housing_lot": "H261003A1",
+"porosity": 6.0
+},
+{
+"cast_day": "2026-10-03",
+"cast_eq": "DCM-02",
+"fg_lot": "E261005A1",
+"housing_lot": "H261005A1",
+"porosity": 6.0
+},
+{
+"cast_day": "2026-10-05",
+"cast_eq": "DCM-02",
+"fg_lot": "E261006A1",
+"housing_lot": "H261006A1",
+"porosity": 7.0
+},
+{
+"cast_day": "2026-10-06",
+"cast_eq": "DCM-02",
+"fg_lot": "E261007A1",
+"housing_lot": "H261007A1",
+"porosity": 7.0
+}
+],
+"Q-SC05-05": [
+{
+"EquipmentID": "DCM-02",
+"LotID": "H261003A1",
+"qty": 6.0
+},
+{
+"EquipmentID": "DCM-02",
+"LotID": "H261005A1",
+"qty": 6.0
+},
+{
+"EquipmentID": "DCM-02",
+"LotID": "H261006A1",
+"qty": 7.0
+},
+{
+"EquipmentID": "DCM-02",
+"LotID": "H261007A1",
+"qty": 7.0
+}
+],
+"Q-SC05-06": [
+{
+"LotID": "E261003A1",
+"ProductionOrderID": "MO261003001",
+"due": "2026-10-06",
+"lead_days": 3.0
+},
+{
+"LotID": "E261005A1",
+"ProductionOrderID": "MO261005001",
+"due": "2026-10-07",
+"lead_days": 2.0
+},
+{
+"LotID": "E261006A1",
+"ProductionOrderID": "MO261006001",
+"due": "2026-10-08",
+"lead_days": 2.0
+},
+{
+"LotID": "E261007A1",
+"ProductionOrderID": "MO261007001",
+"due": "2026-10-09",
+"lead_days": 2.0
+}
+],
+"Q-SC05-07": [
+{
+"InspectionQuantity": 190.0,
+"LotID": "E261006A1",
+"OperationID": "A200"
+},
+{
+"InspectionQuantity": 191.0,
+"LotID": "E261005A1",
+"OperationID": "A200"
+},
+{
+"InspectionQuantity": 191.0,
+"LotID": "E261007A1",
+"OperationID": "A200"
+},
+{
+"InspectionQuantity": 192.0,
+"LotID": "E261003A1",
+"OperationID": "A200"
+},
+{
+"InspectionQuantity": 198.0,
+"LotID": "H261005A1",
+"OperationID": "P300"
+},
+{
+"InspectionQuantity": 199.0,
+"LotID": "H261003A1",
+"OperationID": "P300"
+},
+{
+"InspectionQuantity": 199.0,
+"LotID": "H261006A1",
+"OperationID": "P300"
+},
+{
+"InspectionQuantity": 199.0,
+"LotID": "H261007A1",
+"OperationID": "P300"
+}
+],
+"Q-SC05-08": [
+{
+"ItemID": "EWP-A100",
+"yield_pct": 97.02
+},
+{
+"ItemID": "EWP-B200",
+"yield_pct": 97.21
+}
+],
+"Q-SC05-09": [
+{
+"d": "2026-09-19",
+"qty": 3.0
+},
+{
+"d": "2026-09-21",
+"qty": 3.0
+},
+{
+"d": "2026-09-22",
+"qty": 3.0
+},
+{
+"d": "2026-09-23",
+"qty": 2.0
+},
+{
+"d": "2026-09-24",
+"qty": 3.0
+},
+{
+"d": "2026-09-25",
+"qty": 1.0
+},
+{
+"d": "2026-09-26",
+"qty": 4.0
+},
+{
+"d": "2026-09-28",
+"qty": 3.0
+},
+{
+"d": "2026-09-29",
+"qty": 2.0
+},
+{
+"d": "2026-09-30",
+"qty": 4.0
+},
+{
+"d": "2026-10-01",
+"qty": 3.0
+},
+{
+"d": "2026-10-02",
+"qty": 3.0
+},
+{
+"d": "2026-10-03",
+"qty": 4.0
+},
+{
+"d": "2026-10-05",
+"qty": 2.0
+},
+{
+"d": "2026-10-06",
+"qty": 3.0
+},
+{
+"d": "2026-10-07",
+"qty": 3.0
+},
+{
+"d": "2026-10-08",
+"qty": 2.0
+},
+{
+"d": "2026-10-09",
+"qty": 3.0
+},
+{
+"d": "2026-10-10",
+"qty": 3.0
+},
+{
+"d": "2026-10-12",
+"qty": 2.0
+},
+{
+"d": "2026-10-13",
+"qty": 2.0
+},
+{
+"d": "2026-10-14",
+"qty": 4.0
+},
+{
+"d": "2026-10-15",
+"qty": 3.0
+},
+{
+"d": "2026-10-16",
+"qty": 3.0
+},
+{
+"d": "2026-10-17",
+"qty": 3.0
+},
+{
+"d": "2026-10-19",
+"qty": 3.0
+}
+],
+"Q-SC05-10": [
+{
+"ksx_code": "MAT-POR",
+"src_code": "D-PORO"
+},
+{
+"ksx_code": "MAT-SHT",
+"src_code": "D-SHORT"
+}
+],
+"Q-SC05-11": [
+{
+"d": "2026-09-19",
+"ppm": 6695.0
+},
+{
+"d": "2026-09-21",
+"ppm": 5910.0
+},
+{
+"d": "2026-09-22",
+"ppm": 6740.0
+},
+{
+"d": "2026-09-23",
+"ppm": 6748.0
+},
+{
+"d": "2026-09-24",
+"ppm": 6745.0
+},
+{
+"d": "2026-09-25",
+"ppm": 7200.0
+},
+{
+"d": "2026-09-26",
+"ppm": 6754.0
+},
+{
+"d": "2026-09-28",
+"ppm": 6329.0
+},
+{
+"d": "2026-09-29",
+"ppm": 7099.0
+},
+{
+"d": "2026-09-30",
+"ppm": 9142.0
+},
+{
+"d": "2026-10-01",
+"ppm": 5935.0
+},
+{
+"d": "2026-10-02",
+"ppm": 8435.0
+},
+{
+"d": "2026-10-03",
+"ppm": 14753.0
+},
+{
+"d": "2026-10-05",
+"ppm": 15661.0
+},
+{
+"d": "2026-10-06",
+"ppm": 17051.0
+},
+{
+"d": "2026-10-07",
+"ppm": 13831.0
+},
+{
+"d": "2026-10-08",
+"ppm": 4637.0
+},
+{
+"d": "2026-10-09",
+"ppm": 7592.0
+},
+{
+"d": "2026-10-10",
+"ppm": 6765.0
+},
+{
+"d": "2026-10-12",
+"ppm": 6351.0
+},
+{
+"d": "2026-10-13",
+"ppm": 6329.0
+},
+{
+"d": "2026-10-14",
+"ppm": 6345.0
+},
+{
+"d": "2026-10-15",
+"ppm": 6340.0
+},
+{
+"d": "2026-10-16",
+"ppm": 6332.0
+},
+{
+"d": "2026-10-17",
+"ppm": 7176.0
+},
+{
+"d": "2026-10-19",
+"ppm": 6765.0
+},
+{
+"d": "2026-10-20",
+"ppm": 6361.0
+}
+],
+"Q-SC05-12": [
+{
+"n": 8.0
+}
+],
+"Q-SC05-13": [
+{
+"PersonnelID": 20150012.0,
+"detect_pct": 0.73,
+"insp": 9949.0,
+"inspections": 50.0
+},
+{
+"PersonnelID": 20160021.0,
+"detect_pct": 0.85,
+"insp": 10341.0,
+"inspections": 52.0
+},
+{
+"PersonnelID": 20170033.0,
+"detect_pct": 0.8,
+"insp": 10346.0,
+"inspections": 52.0
+},
+{
+"PersonnelID": 20210071.0,
+"detect_pct": 0.68,
+"insp": 14490.0,
+"inspections": 74.0
+},
+{
+"PersonnelID": 20210072.0,
+"detect_pct": 0.92,
+"insp": 14464.0,
+"inspections": 74.0
+}
+],
+"Q-SC05-14": [
+{
+"LotID": "E261003A1",
+"cast_eq": "DCM-02",
+"d": "2026-10-03",
+"housing_lot": "H261003A1",
+"leak_pct": 6.8
+},
+{
+"LotID": "E261003A2",
+"cast_eq": "DCM-04",
+"d": "2026-10-03",
+"housing_lot": "H261003A2",
+"leak_pct": 1.0
+},
+{
+"LotID": "E261005A1",
+"cast_eq": "DCM-02",
+"d": "2026-10-05",
+"housing_lot": "H261005A1",
+"leak_pct": 8.9
+},
+{
+"LotID": "E261005A2",
+"cast_eq": "DCM-03",
+"d": "2026-10-05",
+"housing_lot": "H261005A2",
+"leak_pct": 0.5
+},
+{
+"LotID": "E261006A1",
+"cast_eq": "DCM-02",
+"d": "2026-10-06",
+"housing_lot": "H261006A1",
+"leak_pct": 9.5
+},
+{
+"LotID": "E261006A2",
+"cast_eq": "DCM-04",
+"d": "2026-10-06",
+"housing_lot": "H261006A2",
+"leak_pct": 0.5
+},
+{
+"LotID": "E261007A1",
+"cast_eq": "DCM-02",
+"d": "2026-10-07",
+"housing_lot": "H261007A1",
+"leak_pct": 9.4
+},
+{
+"LotID": "E261007A2",
+"cast_eq": "DCM-01",
+"d": "2026-10-07",
+"housing_lot": "H261007A2",
+"leak_pct": 1.0
+}
+],
+"Q-SC05-15": [
+{
+"noise_pct": 0.455
+}
+],
+"Q-SC05-16": [
+{
+"fg_lots": 4.0,
+"housing": "porosity",
+"leak_pct": 8.64
+},
+{
+"fg_lots": 73.0,
+"housing": "other",
+"leak_pct": 0.7
+}
+],
+"Q-SC05-17": [
+{
+"cast_eq": "DCM-02",
+"leak_pct": 1.93
+},
+{
+"cast_eq": "other",
+"leak_pct": 0.68
+}
+],
+"Q-SC05-18": [
+{
+"EquipmentID": "DCM-01",
+"ItemID": "HSG-A100",
+"housing_lots": 9.0
+},
+{
+"EquipmentID": "DCM-01",
+"ItemID": "HSG-B200",
+"housing_lots": 7.0
+},
+{
+"EquipmentID": "DCM-02",
+"ItemID": "HSG-A100",
+"housing_lots": 26.0
+},
+{
+"EquipmentID": "DCM-03",
+"ItemID": "HSG-A100",
+"housing_lots": 9.0
+},
+{
+"EquipmentID": "DCM-03",
+"ItemID": "HSG-B200",
+"housing_lots": 9.0
+},
+{
+"EquipmentID": "DCM-04",
+"ItemID": "HSG-A100",
+"housing_lots": 8.0
+},
+{
+"EquipmentID": "DCM-04",
+"ItemID": "HSG-B200",
+"housing_lots": 9.0
+}
+],
+"Q-SC05-19": [
+{
+"LotCreatedQuantity": 200.0,
+"LotID": "H260930B1"
+}
+],
+"Q-SC05-20": [
+{
+"DefectTypeDetailCode": "APP-BUR",
+"OperationID": "P300",
+"qty": 11.0
+},
+{
+"DefectTypeDetailCode": "APP-SCR",
+"OperationID": "P300",
+"qty": 73.0
+},
+{
+"DefectTypeDetailCode": "DIM-OVR",
+"OperationID": "P200",
+"qty": 46.0
+},
+{
+"DefectTypeDetailCode": "FUNC-LEK",
+"OperationID": "A200",
+"qty": 130.0
+},
+{
+"DefectTypeDetailCode": "FUNC-NOI",
+"OperationID": "A300",
+"qty": 38.0
+},
+{
+"DefectTypeDetailCode": "FUNC-NOP",
+"OperationID": "A300",
+"qty": 1.0
+},
+{
+"DefectTypeDetailCode": "MAT-POR",
+"OperationID": "P300",
+"qty": 26.0
+}
+],
+"Q-SC05-21": [
+{
+"OperationID": "A200",
+"ppm": 13007.0
+},
+{
+"OperationID": "P200",
+"ppm": 4807.0
+},
+{
+"OperationID": "P300",
+"ppm": 11550.0
+}
+],
+"Q-SC05-22": [
+{
+"fpy_pct": 96.32,
+"ym": "2026-10"
+},
+{
+"fpy_pct": 96.96,
+"ym": "2026-09"
+}
+],
+"Q-SC05-23": [
+{
+"amount": 6110000.0,
+"proc_cd": "A200",
+"share_pct": 59.0
+}
+],
+"Q-SC05-24": [
+{
+"amount": 2340000.0,
+"defect_cd": "D-NOISE",
+"qty": 38.0
+},
+{
+"amount": 6110000.0,
+"defect_cd": "D-LEAK",
+"qty": 130.0
+},
+{
+"amount": 804200.0,
+"defect_cd": "D-SCR",
+"qty": 73.0
+}
+],
+"Q-SC05-25": [
+{
+"leak_amount": 1692000.0,
+"ym": 202609.0
+},
+{
+"leak_amount": 6110000.0,
+"ym": 202610.0
+}
+],
+"Q-SC06-01": [
+{
+"CustomerID": "C001",
+"n": 1.0,
+"ym": "2026-09"
+},
+{
+"CustomerID": "C001",
+"n": 2.0,
+"ym": "2026-10"
+},
+{
+"CustomerID": "C002",
+"n": 1.0,
+"ym": "2026-09"
+},
+{
+"CustomerID": "C002",
+"n": 1.0,
+"ym": "2026-10"
+},
+{
+"CustomerID": "C003",
+"n": 1.0,
+"ym": "2026-09"
+},
+{
+"CustomerID": "C003",
+"n": 1.0,
+"ym": "2026-10"
+}
+],
+"Q-SC06-02": [
+{
+"ComplaintAmount": 15000000.0,
+"ComplaintDescription": "고객 조립라인 40분 중단 — 특채 출하 LOT 누수",
+"ComplaintQuantity": 6.0,
+"CustomerComplaintID": "CL2610-001",
+"CustomerID": "C001",
+"DefectTypeDetailCode": "FUNC-LEK",
+"LotID": "E261003A1"
+}
+],
+"Q-SC06-03": [
+{
+"EquipmentID": "ASM-01",
+"at": "2026-10-03T08:00:00",
+"id": "E261003A1",
+"step": "fg_assembly"
+},
+{
+"EquipmentID": "C001",
+"at": "2026-10-08T00:00:00",
+"id": "DL2610080247",
+"step": "release"
+},
+{
+"EquipmentID": "DCM-02",
+"at": "2026-10-02T07:00:00",
+"id": "H261003A1",
+"step": "housing_cast"
+}
+],
+"Q-SC06-04": [
+{
+"CustomerComplaintID": "CL2609-001",
+"ResponseDate": "2026-09-30",
+"ResponseDueDate": "2026-10-01",
+"on_time": true
+},
+{
+"CustomerComplaintID": "CL2609-002",
+"ResponseDate": "2026-10-07",
+"ResponseDueDate": "2026-10-05",
+"on_time": false
+},
+{
+"CustomerComplaintID": "CL2609-003",
+"ResponseDate": "2026-10-05",
+"ResponseDueDate": "2026-10-06",
+"on_time": true
+},
+{
+"CustomerComplaintID": "CL2610-001",
+"ResponseDate": "2026-10-16",
+"ResponseDueDate": "2026-10-19",
+"on_time": true
+},
+{
+"CustomerComplaintID": "CL2610-002",
+"ResponseDate": null,
+"ResponseDueDate": "2026-10-19",
+"on_time": false
+},
+{
+"CustomerComplaintID": "CL2610-004",
+"ResponseDate": "2026-10-19",
+"ResponseDueDate": "2026-10-23",
+"on_time": true
+}
+],
+"Q-SC06-05": [
+{
+"CustomerComplaintID": "CL2609-002",
+"LotID": null,
+"ym": "2026-09"
+},
+{
+"CustomerComplaintID": "CL2610-003",
+"LotID": "E261005A2",
+"ym": "2026-10"
+}
+],
+"Q-SC06-06": [
+{
+"CustomerComplaintID": "CL2609-001",
+"LotID": "E260915A1",
+"reason": "no_mes_history"
+},
+{
+"CustomerComplaintID": "CL2609-002",
+"LotID": null,
+"reason": "no_lot"
+}
+],
+"Q-SC06-07": [
+{
+"pct": 2.56,
+"qcost": 28840800.0,
+"sales": 1127360000.0,
+"ym": "2026-09"
+},
+{
+"pct": 6.24,
+"qcost": 44500000.0,
+"sales": 713346000.0,
+"ym": "2026-10"
+}
+],
+"Q-SC06-08": [
+{
+"QualityCostClass": "A",
+"amount": 14100000.0
+},
+{
+"QualityCostClass": "EF",
+"amount": 16700000.0
+},
+{
+"QualityCostClass": "IF",
+"amount": 11700000.0
+},
+{
+"QualityCostClass": "P",
+"amount": 2000000.0
+}
+],
+"Q-SC06-09": [
+{
+"QualityCostClass": "A",
+"oct": 14100000.0,
+"sep": 14100000.0
+},
+{
+"QualityCostClass": "EF",
+"oct": 16700000.0,
+"sep": 1570000.0
+},
+{
+"QualityCostClass": "IF",
+"oct": 11700000.0,
+"sep": 11170800.0
+},
+{
+"QualityCostClass": "P",
+"oct": 2000000.0,
+"sep": 2000000.0
+}
+],
+"Q-SC06-10": [
+{
+"QualityCostClass": "EF",
+"amount": 16700000.0
+},
+{
+"QualityCostClass": "IF",
+"amount": 11700000.0
+}
+],
+"Q-SC06-11": [
+{
+"amount": 10350000.0,
+"part": "scrap"
+},
+{
+"amount": 16390000.0,
+"part": "claim"
+}
+],
+"Q-SC06-12": [
+{
+"VendorID": "V001",
+"n": 1.0,
+"ym": "2026-09"
+},
+{
+"VendorID": "V003",
+"n": 1.0,
+"ym": "2026-10"
+},
+{
+"VendorID": "V003",
+"n": 3.0,
+"ym": "2026-09"
+}
+],
+"Q-SC06-13": [
+{
+"CorrectiveActionRequestID": "NCR2609902",
+"DetectionLocationType": "CUST",
+"ItemID": "CON-3P",
+"VendorID": "V003"
+},
+{
+"CorrectiveActionRequestID": "NCR2610003",
+"DetectionLocationType": "IQC",
+"ItemID": "PCB-EWP24",
+"VendorID": "V003"
+}
+],
+"Q-SC06-14": [
+{
+"metric": "lot_reject_pct",
+"value": 3.4
+},
+{
+"metric": "ppm",
+"value": 3942.0
+}
+],
+"Q-SC06-15": [
+{
+"DefectQuantity": 5.0,
+"DefectTypeDetailCode": "ASSY-SLD",
+"GoodsReceiptQuantity": 980.0,
+"InspectionDate": "2026-10-05",
+"InspectionResultID": "IQ2610050127",
+"ItemID": "PCB-EWP24",
+"VendorID": "V003",
+"replacement": "GR2610060137 2026-10-06 980.000000"
+}
+],
+"Q-SC06-16": [
+{
+"AvailabilityCheckDateTime": "2026-10-06T06:00:00",
+"ItemID": "PCB-EWP24",
+"ProductionOrderID": "MO261006002",
+"ShortageQuantity": 24.25
+}
+],
+"Q-SC06-17": [
+{
+"d": "2026-09-21",
+"detail": "CONDITIONAL",
+"id": "IQ2609210098",
+"kind": "iqc",
+"qty": 2.0
+},
+{
+"d": "2026-09-21",
+"detail": "IQC",
+"id": "NCR2609002",
+"kind": "ncr",
+"qty": 2.0
+},
+{
+"d": "2026-09-27",
+"detail": "LINE",
+"id": "NCR2609901",
+"kind": "ncr",
+"qty": 6.0
+},
+{
+"d": "2026-09-29",
+"detail": "CUST CAR 미완료",
+"id": "NCR2609902",
+"kind": "ncr",
+"qty": 4.0
+}
+],
+"Q-SC06-18": [
+{
+"VendorID": "V001",
+"ppm": 6667.0
+},
+{
+"VendorID": "V003",
+"ppm": 5000.0
+},
+{
+"VendorID": "V005",
+"ppm": 5000.0
+}
+],
+"Q-SC06-19": [
+{
+"VendorID": "V001",
+"car_open": 0.0,
+"ncr": 1.0,
+"oct_ppm": 0.0
+},
+{
+"VendorID": "V003",
+"car_open": 2.0,
+"ncr": 4.0,
+"oct_ppm": 10000.0
+}
+],
+"Q-SC07-01": [
+{
+"CustomerID": "C001",
+"accuracy_pct": 96.05,
+"ym": "2026-08"
+},
+{
+"CustomerID": "C001",
+"accuracy_pct": 96.47,
+"ym": "2026-09"
+},
+{
+"CustomerID": "C002",
+"accuracy_pct": 91.89,
+"ym": "2026-09"
+},
+{
+"CustomerID": "C002",
+"accuracy_pct": 92.1,
+"ym": "2026-08"
+},
+{
+"CustomerID": "C003",
+"accuracy_pct": 75.0,
+"ym": "2026-09"
+},
+{
+"CustomerID": "C003",
+"accuracy_pct": 79.17,
+"ym": "2026-08"
+},
+{
+"CustomerID": "전체",
+"accuracy_pct": 94.45,
+"ym": "2026-08"
+},
+{
+"CustomerID": "전체",
+"accuracy_pct": 94.51,
+"ym": "2026-09"
+}
+],
+"Q-SC07-02": [
+{
+"CustomerID": "C001",
+"avg_qty": 360.0,
+"cv": 0.0,
+"orders": 60.0
+},
+{
+"CustomerID": "C002",
+"avg_qty": 185.0,
+"cv": 0.0,
+"orders": 59.0
+},
+{
+"CustomerID": "C003",
+"avg_qty": 62.0,
+"cv": 0.19,
+"orders": 9.0
+}
+],
+"Q-SC07-03": [
+{
+"CustomerID": "C001",
+"pct": 93.82
+},
+{
+"CustomerID": "C002",
+"pct": 95.75
+},
+{
+"CustomerID": "C003",
+"pct": 77.14
+},
+{
+"CustomerID": "전체",
+"pct": 94.05
+}
+],
+"Q-SC07-04": [
+{
+"pct": 89.11,
+"ym": "2026-10"
+},
+{
+"pct": 93.1,
+"ym": "2026-08"
+},
+{
+"pct": 94.51,
+"ym": "2026-09"
+}
+],
+"Q-SC07-05": [
+{
+"detail": "MTR-24V 40.250000",
+"metric": "short:MO261012002",
+"value": 40.25
+},
+{
+"detail": "PCB-EWP24 24.250000",
+"metric": "short:MO261006002",
+"value": 24.25
+},
+{
+"detail": null,
+"metric": "fill_rate_pct",
+"value": 94.12
+}
+],
+"Q-SC07-06": [
+{
+"GoodsReceiptDate": "2026-10-12",
+"GoodsReceiptID": "GR2610120141",
+"GoodsReceiptQuantity": 60.0,
+"ItemID": "MTR-24V",
+"PurchaseDocumentNumber": "PO261012062",
+"VendorID": "V002"
+},
+{
+"GoodsReceiptDate": "2026-10-12",
+"GoodsReceiptID": "GR2610120142",
+"GoodsReceiptQuantity": 1130.0,
+"ItemID": "MTR-24V",
+"PurchaseDocumentNumber": "PO261012062",
+"VendorID": "V002"
+}
+],
+"Q-SC07-07": [
+{
+"cls": "자재·반제품",
+"days": 5.65
+},
+{
+"cls": "전체",
+"days": 3.59
+},
+{
+"cls": "제품",
+"days": 1.69
+}
+],
+"Q-SC07-08": [
+{
+"cls": "자재·반제품",
+"turns": 88.3
+},
+{
+"cls": "전체",
+"turns": 117.4
+},
+{
+"cls": "제품",
+"turns": 168.7
+}
+],
+"Q-SC07-09": [
+{
+"metric": "diff:BLT-M5X16",
+"value": -300.0
+},
+{
+"metric": "diff:EWP-B200",
+"value": -4.0
+},
+{
+"metric": "diff:ORG-45",
+"value": -120.0
+},
+{
+"metric": "item_match_pct",
+"value": 85.71
+},
+{
+"metric": "qty_accuracy_pct",
+"value": 98.92
+}
+],
+"Q-SC07-10": [
+{
+"GoodsIssueID": "GI2610011324",
+"InventoryTransactionDate": "2026-10-01",
+"ItemID": "ORG-45",
+"ItemUnitQuantity": 120.0,
+"Note": "9월 실사 차이 조정"
+},
+{
+"GoodsIssueID": "GI2610011325",
+"InventoryTransactionDate": "2026-10-01",
+"ItemID": "BLT-M5X16",
+"ItemUnitQuantity": 300.0,
+"Note": "9월 실사 차이 조정"
+},
+{
+"GoodsIssueID": "GI2610011326",
+"InventoryTransactionDate": "2026-10-01",
+"ItemID": "EWP-B200",
+"ItemUnitQuantity": 4.0,
+"Note": "9월 실사 차이 조정"
+}
+],
+"Q-SC07-11": [
+{
+"ItemID": "EWP-A090",
+"LotID": "OLD-EWP-A090",
+"amt": 7350000.0,
+"pct_of_total": 3.84,
+"qty": 150.0
+},
+{
+"ItemID": "HSG-A090",
+"LotID": "OLD-HSG-A090",
+"amt": 2760000.0,
+"pct_of_total": 1.44,
+"qty": 300.0
+},
+{
+"ItemID": "PCB-EWP12",
+"LotID": "V003-250920Q_PCB-EWP12",
+"amt": 1950000.0,
+"pct_of_total": 1.02,
+"qty": 300.0
+},
+{
+"ItemID": "합계",
+"LotID": null,
+"amt": 12060000.0,
+"pct_of_total": 6.31,
+"qty": null
+}
+],
+"Q-SC07-12": [
+{
+"ItemID": "EWP-A090",
+"amount": 7350000.0,
+"share_pct": 60.9
+},
+{
+"ItemID": "HSG-A090",
+"amount": 2760000.0,
+"share_pct": 22.9
+},
+{
+"ItemID": "PCB-EWP12",
+"amount": 1950000.0,
+"share_pct": 16.2
+}
+],
+"Q-SC07-13": [
+{
+"CustomerID": "C001",
+"late": "SO260926001, SO260928001, SO260929001, SO260930001, SO261001001",
+"otd_pct": 68.75
+},
+{
+"CustomerID": "C002",
+"late": null,
+"otd_pct": 100.0
+},
+{
+"CustomerID": "C003",
+"late": "SO261007003",
+"otd_pct": 66.67
+},
+{
+"CustomerID": "전체",
+"late": null,
+"otd_pct": 82.35
+}
+],
+"Q-SC07-14": [
+{
+"ItemID": "EWP-A100",
+"days": "10-06, 10-07, 10-08, 10-09, 10-10, 10-12",
+"stockout_pct": 37.5
+},
+{
+"ItemID": "EWP-B200",
+"days": null,
+"stockout_pct": 0.0
+}
+],
+"Q-SC07-15": [
+{
+"CustomerID": "C001",
+"pct": 8.13,
+"qty": 5760.0,
+"short": 468.0
+},
+{
+"CustomerID": "C002",
+"pct": 0.0,
+"qty": 2775.0,
+"short": 0.0
+},
+{
+"CustomerID": "C003",
+"pct": 16.47,
+"qty": 170.0,
+"short": 28.0
+},
+{
+"CustomerID": "전체",
+"pct": 5.7,
+"qty": 8705.0,
+"short": 496.0
+}
+],
+"Q-SC07-16": [
+{
+"d": "2026-10-02",
+"packed_a100": 390.0,
+"stock_a100": 455.0
+},
+{
+"d": "2026-10-03",
+"packed_a100": 193.0,
+"stock_a100": 288.0
+},
+{
+"d": "2026-10-04",
+"packed_a100": null,
+"stock_a100": 288.0
+},
+{
+"d": "2026-10-05",
+"packed_a100": 195.0,
+"stock_a100": 63.0
+},
+{
+"d": "2026-10-06",
+"packed_a100": 195.0,
+"stock_a100": 0.0
+},
+{
+"d": "2026-10-07",
+"packed_a100": 193.0,
+"stock_a100": 0.0
+},
+{
+"d": "2026-10-08",
+"packed_a100": 389.0,
+"stock_a100": 0.0
+},
+{
+"d": "2026-10-09",
+"packed_a100": 388.0,
+"stock_a100": 0.0
+},
+{
+"d": "2026-10-10",
+"packed_a100": 390.0,
+"stock_a100": 0.0
+},
+{
+"d": "2026-10-11",
+"packed_a100": null,
+"stock_a100": 0.0
+},
+{
+"d": "2026-10-12",
+"packed_a100": 385.0,
+"stock_a100": 0.0
+}
+],
+"Q-SC07-17": [
+{
+"ComplaintAmount": 1200000.0,
+"ComplaintQuantity": 9.0,
+"CustomerComplaintID": "CL2610-002",
+"CustomerComplaintType": "NC",
+"OccurrenceDate": "2026-10-13"
+},
+{
+"ComplaintAmount": 15000000.0,
+"ComplaintQuantity": 6.0,
+"CustomerComplaintID": "CL2610-001",
+"CustomerComplaintType": "LS",
+"OccurrenceDate": "2026-10-12"
+}
+],
+"Q-SC07-18": [
+{
+"ItemID": "EWP-A100",
+"qty": 9670.0
+},
+{
+"ItemID": "EWP-B200",
+"qty": 4854.0
+}
+],
+"Q-SC07-19": [
+{
+"sales": 1125860000.0,
+"ym": "2026-08"
+},
+{
+"sales": 1127360000.0,
+"ym": "2026-09"
+},
+{
+"sales": 713346000.0,
+"ym": "2026-10"
+}
+],
+"TC-KPI-01": [
+{
+"dim": "A100",
+"value": 400.0
+},
+{
+"dim": "A200",
+"value": 13007.0
+},
+{
+"dim": "A300",
+"value": 4442.0
+},
+{
+"dim": "A400",
+"value": 0.0
+},
+{
+"dim": "P100",
+"value": 3125.0
+},
+{
+"dim": "P200",
+"value": 4807.0
+},
+{
+"dim": "P300",
+"value": 11550.0
+}
+],
+"TC-KPI-02": [
+{
+"dim": "P100",
+"value": 3125.0
+},
+{
+"dim": "P200",
+"value": 4807.0
+},
+{
+"dim": "P300",
+"value": 11550.0
+}
+],
+"TC-KPI-03": [
+{
+"dim": "전체",
+"value": 89.11
+}
+],
+"TC-KPI-05": [
+{
+"dim": "ASM-01",
+"value": 99.3
+},
+{
+"dim": "ASM-02",
+"value": 99.95
+},
+{
+"dim": "CNC-01",
+"value": 98.21
+},
+{
+"dim": "CNC-02",
+"value": 98.96
+},
+{
+"dim": "CNC-03",
+"value": 97.48
+},
+{
+"dim": "CNC-04",
+"value": 98.63
+},
+{
+"dim": "CNC-05",
+"value": 96.5
+},
+{
+"dim": "CNC-06",
+"value": 97.41
+},
+{
+"dim": "DCM-01",
+"value": 93.62
+},
+{
+"dim": "DCM-02",
+"value": 89.28
+},
+{
+"dim": "DCM-03",
+"value": 93.06
+},
+{
+"dim": "DCM-04",
+"value": 95.1
+},
+{
+"dim": "LKT-01",
+"value": 101.07
+},
+{
+"dim": "LKT-02",
+"value": 89.08
+},
+{
+"dim": "PKG-01",
+"value": 99.69
+},
+{
+"dim": "VIS-01",
+"value": 94.45
+},
+{
+"dim": "WSH-01",
+"value": 88.52
+}
+],
+"TC-KPI-06": [
+{
+"dim": "전체",
+"value": 82.35
+}
+],
+"TC-LED-01": [
+{
+"n": 103.0
+}
+],
+"TC-LED-04": [
+{
+"TraceParameterID": "CNC-01_SPDL_LOAD_20260921000000"
+},
+{
+"TraceParameterID": "CNC-01_SPDL_LOAD_20260921001000"
+},
+{
+"TraceParameterID": "CNC-01_SPDL_LOAD_20260921002000"
+},
+{
+"TraceParameterID": "CNC-01_SPDL_LOAD_20260921003000"
+},
+{
+"TraceParameterID": "CNC-01_SPDL_LOAD_20260921004000"
+}
+],
+"TC-LED-05": [
+{
+"CustomerID": "C001",
+"ItemID": "EWP-A100",
+"ItemQuantity": 360.0,
+"SalesDocumentNumber": "SO260928001",
+"SalesDocumentSequence": 1.0
+}
+],
+"TC-LED-06": [],
+"TC-LED-07": [
+{
+"child": "ALDC12",
+"lvl": 2.0,
+"parent": "HSG-B200",
+"qty": 1.02
+},
+{
+"child": "BLT-M5X16",
+"lvl": 1.0,
+"parent": "EWP-B200",
+"qty": 6.0
+},
+{
+"child": "BOX-EWP",
+"lvl": 1.0,
+"parent": "EWP-B200",
+"qty": 0.1
+},
+{
+"child": "HSG-B200",
+"lvl": 1.0,
+"parent": "EWP-B200",
+"qty": 1.0
+},
+{
+"child": "IMP-B200",
+"lvl": 1.0,
+"parent": "EWP-B200",
+"qty": 1.0
+},
+{
+"child": "MTR-24V",
+"lvl": 1.0,
+"parent": "EWP-B200",
+"qty": 1.0
+},
+{
+"child": "ORG-45",
+"lvl": 1.0,
+"parent": "EWP-B200",
+"qty": 2.0
+},
+{
+"child": "PCB-EWP24",
+"lvl": 1.0,
+"parent": "EWP-B200",
+"qty": 1.0
+},
+{
+"child": "SEAL-M18",
+"lvl": 1.0,
+"parent": "EWP-B200",
+"qty": 1.0
+}
+],
+"TC-LED-08": [],
+"TC-ONT-03": [
+{
+"lotID": "H261005A1"
+}
+],
+"TC-ONT-04": [],
+"TC-ONT-05": [
+{
+"lotID": "E261010A1"
+}
+],
+"TC-ONT-06": [
+{
+"salesDocumentNumber": "SO260928001"
+}
+],
+"TC-ONT-10": [
+{
+"lotID": "E261003A1"
+}
+],
+"TC-TS-01": [
+{
+"avg": 244.8,
+"max": 267.2,
+"min": 194.2,
+"n": 716.0,
+"out_of_spec": 574.0,
+"parameterID": "DCM-02_MOLD_TEMP"
+}
+],
+"TC-TS-02": [
+{
+"end": "2026-10-06T18:00:00",
+"max": 267.2,
+"n": 574.0,
+"start": "2026-10-02T06:10:00"
+}
+],
+"TC-TS-03": [
+{
+"end": "2026-10-15T11:10:00",
+"max": 4.03,
+"n": 23.0,
+"start": "2026-10-14T00:10:00"
+},
+{
+"end": "2026-10-17T06:30:00",
+"max": 3.89,
+"n": 17.0,
+"start": "2026-10-15T22:20:00"
+},
+{
+"end": "2026-10-18T22:10:00",
+"max": 3.82,
+"n": 14.0,
+"start": "2026-10-17T16:30:00"
+},
+{
+"end": "2026-10-19T23:00:00",
+"max": 3.8,
+"n": 13.0,
+"start": "2026-10-19T07:00:00"
+},
+{
+"end": "2026-10-20T05:20:00",
+"max": 3.61,
+"n": 1.0,
+"start": "2026-10-20T05:20:00"
+},
+{
+"end": "2026-10-20T21:20:00",
+"max": 3.75,
+"n": 3.0,
+"start": "2026-10-20T15:10:00"
+}
+],
+"TC-TS-04": [
+{
+"ErrorCode": "EQ-008",
+"EventDateTime": "2026-10-15T14:20:00",
+"alarmID": "AL-142-ON"
+}
+],
+"TC-TS-05": []
+}

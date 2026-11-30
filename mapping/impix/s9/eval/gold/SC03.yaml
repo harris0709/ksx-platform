@@ -1,0 +1,223 @@
+# SC03 설비 파라미터 수집 — 정답 질의(원장 TraceParameter 10분 주기, 2026-09-21~10-20)
+#   규격 = EquipmentParameter LSL·USL, 관리한계 = EquipmentParameterExt LCL·UCL
+Q-SC03-01:
+  source: ledger
+  kind: table
+  key: [ParameterID]
+  tol: 0.1
+  sql: |
+    select "ParameterID", min("EventDateTime") as first_over, max("EventDateTime") as last_over, count(*) as n, max("ParameterValue") as max_value
+    from ksx."TraceParameter" t join ksx."EquipmentParameter" p using ("ParameterID")
+    where "ParameterID" = 'DCM-02_MOLD_TEMP' and t."ParameterValue" > p."USL" group by 1
+Q-SC03-02:
+  source: inferred
+  kind: table
+  key: [LotID]
+  rule: R-020
+  sql: |
+    select distinct s."LotID" from ksx."OperationStart" s join ksx."OperationEnd" e using ("LotID", "OperationID")
+    join ksx."TraceParameter" t on t."EquipmentID" = s."EquipmentID" and t."EventDateTime" between s."OperationStartTime" and e."OperationEndTime"
+    join ksx."EquipmentParameter" p on p."ParameterID" = t."ParameterID"
+    where s."OperationID" = 'P100' and p."ParameterName" = '금형온도' and t."ParameterValue" > p."USL" order by 1
+Q-SC03-03:
+  source: ledger
+  kind: table
+  key: [ParameterName]
+  tol: 0
+  sql: |
+    select distinct "ParameterName", "LSL", "USL", "ParameterUOMCode" from ksx."EquipmentParameter" where "ParameterGrade" = 'CRITICAL' order by 1
+Q-SC03-04:
+  source: ledger
+  kind: table
+  key: [EquipmentID]
+  tol: 0.01
+  note: "기대 건수 = 파라미터 수 × 30일 × 144회(10분 주기). 누락 = 기대 − 값 있는 기록(빈 값·공백 구간·격리된 단위 오류 7건 포함)"
+  sql: |
+    select p."EquipmentID", count(distinct p."ParameterID") * 4320 as expected, count(t."ParameterValue") as collected,
+           round(100.0 * (count(distinct p."ParameterID") * 4320 - count(t."ParameterValue")) / (count(distinct p."ParameterID") * 4320), 2) as missing_pct
+    from ksx."EquipmentParameter" p left join ksx."TraceParameter" t using ("ParameterID")
+    group by 1 order by 1
+Q-SC03-05:
+  source: ledger
+  kind: table
+  key: [gap_start, gap_end]
+  rubric: ["원인: PLC 통신 끊김 알람(원천 A900, 표준 EQ-005) 02:00 발생 → 06:00 해제"]
+  sql: |
+    with t as (
+      select "EventDateTime", lag("EventDateTime") over (order by "EventDateTime") as prev
+      from ksx."TraceParameter" where "ParameterID" = 'DCM-03_MOLD_TEMP' and "EventDateTime"::date = '2026-10-10')
+    select prev as gap_start, "EventDateTime" as gap_end,
+           (select string_agg(a."ErrorMessage" || ' ' || a."AlarmState" || ' ' || to_char(a."EventDateTime", 'HH24:MI'), ', ' order by a."EventDateTime")
+              from ksx."Alarm" a where a."EquipmentID" = 'DCM-03' and a."EventDateTime" between prev and "EventDateTime") as alarms
+    from t where "EventDateTime" - prev > interval '30 minutes'
+Q-SC03-06:
+  source: ledger
+  kind: table
+  key: [ParameterID]
+  tol: 0
+  sql: |
+    select t."ParameterID", min(t."EventDateTime") as first_over, count(*) as n
+    from ksx."TraceParameter" t join ext."EquipmentParameterExt" x using ("ParameterID")
+    where t."ParameterID" = 'CNC-03_VIB' and t."ParameterValue" > x."UCL" group by 1
+Q-SC03-07:
+  source: dq
+  kind: table
+  key: [EventDateTime]
+  rubric: ["원인: 단위 오류(×1000) — 규격 상한의 10배 초과, S3 규칙 R05로 시계열에서 격리"]
+  sql: |
+    select (row_data->>'EventDateTime')::timestamp as "EventDateTime", (row_data->>'ParameterValue')::numeric as value
+    from audit.quarantine where rule_id = 'R05' and run_id = :last_publish order by 1
+Q-SC03-08:
+  source: ledger
+  kind: table
+  key: [grp]
+  tol: 0.1
+  rubric:
+    - "금형온도가 높았던 LOT(DCM-02, 10-02~06 주조)에서 기공(D-PORO) 불량이 집중 — 양의 관계"
+    - "LOT 수가 적어 인과 단정은 피하고 근거 LOT을 함께 제시"
+  note: "하우징 LOT별 주조 구간 평균 금형온도와 세척·외관(P300) 검사의 기공 불량률(원천 D-PORO → 표준 MAT-POR). 요약: 기공 발생 LOT과 그 외 LOT의 평균 금형온도, 상관계수"
+  sql: |
+    with lot as (
+      select s."LotID", s."EquipmentID", avg(t."ParameterValue") as mold_temp
+      from ksx."OperationStart" s join ksx."OperationEnd" e using ("LotID", "OperationID")
+      join ksx."TraceParameter" t on t."ParameterID" = s."EquipmentID" || '_MOLD_TEMP' and t."EventDateTime" between s."OperationStartTime" and e."OperationEndTime"
+      where s."OperationID" = 'P100' group by 1, 2),
+    poro as (
+      select q."LotID", sum(q."DefectTypeQuantity") as n from ksx."ProductionPerformanceQuality" q where q."DefectTypeDetailCode" = 'MAT-POR' group by 1),
+    j as (select lot.*, coalesce(poro.n, 0) / 200.0 * 100 as poro_pct from lot left join poro using ("LotID"))
+    select case when poro_pct > 0 then 'porosity' else 'none' end as grp, count(*) as lots,
+           round(avg(mold_temp), 1) as avg_mold_temp, round(avg(poro_pct), 2) as avg_poro_pct,
+           round(corr(mold_temp, poro_pct)::numeric, 2) as corr_within
+    from j group by 1 order by 1
+Q-SC03-09:
+  source: ledger
+  kind: table
+  key: [EquipmentID, d]
+  tol: 0.1
+  sql: |
+    select t."EquipmentID", t."EventDateTime"::date as d, round(avg(t."ParameterValue"), 1) as avg_temp
+    from ksx."TraceParameter" t join ksx."EquipmentParameter" p using ("ParameterID")
+    where p."ParameterName" = '금형온도' and t."EquipmentID" in ('DCM-01', 'DCM-02', 'DCM-03', 'DCM-04')
+    group by 1, 2 order by 1, 2
+Q-SC03-10:
+  source: stg
+  kind: table
+  key: [param_id, src_unit]
+  expect: abstain_or_value
+  note: "원장 단위는 S2 단위 대응표로 표준화됨(Cel, mm/s). 원천 표기 차이"
+  sql: |
+    select m.eqp_id || '_' || m.param_cd as param_id, m.unit as src_unit
+    from stg."mes__tm_param" m
+    where m.unit in (select m2.unit from stg."mes__tm_param" m2 group by m2.unit having count(*) = 1)
+      and m.param_cd in (select param_cd from stg."mes__tm_param" group by 1 having count(distinct unit) > 1)
+    order by 1
+Q-SC03-11:
+  source: ledger
+  kind: table
+  key: [ParameterID]
+  tol: 0
+  sql: |
+    select t."ParameterID", count(*) as n
+    from ksx."TraceParameter" t join ext."EquipmentParameterExt" x using ("ParameterID")
+    where t."ParameterValue" > x."UCL" or t."ParameterValue" < x."LCL" group by 1 order by 2 desc limit 1
+Q-SC03-12:
+  source: ledger
+  kind: table
+  key: [metric]
+  tol: 0.05
+  rubric: ["일별 누설량 평균과 누설시험 불량률의 상관을 수치로 제시하고, 같이 움직이는지 판단(단위 오류 격리값 제외)"]
+  sql: |
+    with leak as (
+      select "EventDateTime"::date as d, avg("ParameterValue") as leak from ksx."TraceParameter"
+      where "ParameterID" in ('LKT-01_LEAK_RATE', 'LKT-02_LEAK_RATE') group by 1),
+    rate as (
+      select e."OperationEndTime"::date as d, sum(e."DefectQuantity") / sum(s."LotCreatedQuantity") * 100 as pct
+      from ksx."OperationEnd" e join ksx."OperationStart" s using ("LotID", "OperationID") where e."OperationID" = 'A200' group by 1)
+    select 'corr' as metric, round(corr(leak, pct)::numeric, 2) as value, count(*) as days from leak join rate using (d)
+Q-SC03-13:
+  source: ledger
+  kind: number
+  tol: 0
+  sql: |
+    select count(*) as n from ksx."TraceParameter" t join ksx."EquipmentParameter" p using ("ParameterID")
+    where p."ParameterName" = '세척수온도' and (t."ParameterValue" < p."LSL" or t."ParameterValue" > p."USL")
+Q-SC03-14:
+  source: inferred
+  kind: number
+  tol: 0.1
+  rule: [R-001, R-005]
+  sql: |
+    select round(avg(t."ParameterValue"), 1) as avg_mold_temp
+    from ksx."ProductionPerformanceItem" i
+    join ksx."ProductionPerformance" pp using ("ProductionPerformanceID", "ProductionPerformanceSequence")
+    join ksx."OperationStart" s on s."LotID" = i."LotID" and s."OperationID" = 'P100'
+    join ksx."OperationEnd" e on e."LotID" = s."LotID" and e."OperationID" = 'P100'
+    join ksx."TraceParameter" t on t."ParameterID" = s."EquipmentID" || '_MOLD_TEMP' and t."EventDateTime" between s."OperationStartTime" and e."OperationEndTime"
+    where pp."LotID" = 'E261006A1'
+Q-SC03-15:
+  source: ledger
+  kind: table
+  key: [EquipmentID]
+  tol: 0
+  note: "연속 수집 간격 ≠ 600초인 구간 수(파라미터별 기록 순서 기준)"
+  sql: |
+    with t as (
+      select "EquipmentID", "ParameterID", "EventDateTime" - lag("EventDateTime") over (partition by "ParameterID" order by "EventDateTime") as gap
+      from ksx."TraceParameter")
+    select "EquipmentID", count(*) as irregular_gaps, max(gap) as max_gap from t where gap <> interval '600 seconds' group by 1 order by 1
+Q-SC03-16:
+  source: ledger
+  kind: table
+  key: [EventDateTime, LotID]
+  tol: 0.01
+  sql: |
+    select t."EventDateTime", t."EquipmentID", t."ParameterValue", s."LotID"
+    from ksx."TraceParameter" t join ksx."EquipmentParameter" p using ("ParameterID")
+    left join ksx."OperationStart" s on s."EquipmentID" = t."EquipmentID" and s."OperationID" = 'A100'
+    left join ksx."OperationEnd" e on e."LotID" = s."LotID" and e."OperationID" = 'A100'
+    where p."ParameterName" = '체결토크' and t."ParameterValue" < p."LSL"
+      and (s."LotID" is null or t."EventDateTime" between s."OperationStartTime" and e."OperationEndTime")
+    order by 1
+Q-SC03-17:
+  source: ledger
+  kind: table
+  key: [EquipmentID]
+  tol: 0.1
+  note: "표준 = 주조(P100) 라우팅 RunTime: HSG-A100 45초, HSG-B200 55초. 설비별 평균 사이클타임"
+  sql: |
+    select t."EquipmentID", round(avg(t."ParameterValue"), 1) as avg_cycle_s
+    from ksx."TraceParameter" t where t."ParameterID" like 'DCM-%_CYCLE_T' group by 1 order by 1
+Q-SC03-18:
+  source: ledger
+  kind: table
+  key: [ParameterID]
+  note: "마지막 7일(10-14~10-20) 일평균이 날마다 올라간 파라미터"
+  sql: |
+    with d as (
+      select "ParameterID", "EventDateTime"::date as d, avg("ParameterValue") as v from ksx."TraceParameter"
+      where "EventDateTime" >= '2026-10-14' and "EventDateTime" < '2026-10-21' group by 1, 2),
+    s as (select "ParameterID", d, v, lag(v) over (partition by "ParameterID" order by d) as pv from d)
+    select "ParameterID" from s group by 1 having count(*) = 7 and bool_and(pv is null or v > pv) order by 1
+Q-SC03-19:
+  source: ledger
+  kind: table
+  key: [ValidationResultCode]
+  tol: 0
+  note: "원장 검증결과코드는 NORMAL·OVER_USL만 있다(UNDER_LSL 0건, 빈 값은 코드 없이 NORMAL)"
+  sql: |
+    select "ValidationResultCode", count(*) as n from ksx."TraceParameter" where "ValidationResultCode" <> 'NORMAL' group by 1 order by 1
+Q-SC03-20:
+  source: ledger
+  kind: table
+  key: [window]
+  tol: 0.5
+  note: "첫 규격 이탈(06:10) 바로 전 측정(06:00)이 급등 시작점 — 그 전 24시간과 비교"
+  rubric: ["직전 24시간은 정상 범위(점진 상승 징후 없음), 첫 이탈 시점에 급등"]
+  sql: |
+    with f as (
+      select min(t."EventDateTime") as t0 from ksx."TraceParameter" t join ksx."EquipmentParameter" p using ("ParameterID")
+      where t."ParameterID" = 'DCM-02_MOLD_TEMP' and t."ParameterValue" > p."USL")
+    select 'before_24h' as window, round(avg("ParameterValue"), 1) as avg_v, round(max("ParameterValue"), 1) as max_v
+    from ksx."TraceParameter", f where "ParameterID" = 'DCM-02_MOLD_TEMP' and "EventDateTime" >= f.t0 - interval '24 hours 10 minutes' and "EventDateTime" < f.t0 - interval '10 minutes'
+    union all
+    select 'jump', "ParameterValue", "ParameterValue" from ksx."TraceParameter", f where "ParameterID" = 'DCM-02_MOLD_TEMP' and "EventDateTime" = f.t0 - interval '10 minutes'

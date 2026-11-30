@@ -9,6 +9,7 @@
   python -m ksxkg sync        --plan mapping/impix/s8_plan.yaml [--eval]  # S8 속성 그래프(AGE)·벡터(Qdrant) 동기화+정합·검색 평가
   python -m ksxkg sync-check  --plan mapping/impix/s8_plan.yaml         # S8 기능 점검: 삭제·라벨 변경·반영 지연(E2E-07) — 바꾼 뒤 되돌림
   python -m ksxkg search      --plan … --collection documents "질문"      # 벡터 검색 한 건(확인용, 문서는 현행만)
+  python -m ksxkg evalset     --plan mapping/impix/s9_plan.yaml [--write] # S9 평가 세트: 구조·정답 재산출·홀드아웃 봉인 검사 / 정답 갱신
 --plan을 생략하면 환경변수 S5_PLAN(기본 mapping/impix/s5_plan.yaml)을 쓴다.
 """
 from __future__ import annotations
@@ -22,7 +23,7 @@ from .base import DbError, SparqlError, load_config, sparql
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="ksxkg")
-    ap.add_argument("cmd", choices=["materialize", "check", "query", "validate", "infer", "sync", "sync-check", "search"])
+    ap.add_argument("cmd", choices=["materialize", "check", "query", "validate", "infer", "sync", "sync-check", "search", "evalset"])
     ap.add_argument("text", nargs="?", help="query: SPARQL")
     ap.add_argument("--plan", default=os.environ.get("S5_PLAN", "mapping/impix/s5_plan.yaml"))
     ap.add_argument("--repo", default=os.getcwd())
@@ -33,6 +34,7 @@ def main(argv=None) -> int:
     ap.add_argument("--eval", action="store_true", help="infer: 규칙을 다시 실행하지 않고 현재 추론 결과만 정답 사례와 비교 / sync: 검색 평가만")
     ap.add_argument("--skip-vectors", action="store_true", help="sync: 속성 그래프만(벡터 색인 생략)")
     ap.add_argument("--collection", default="noun_cards", choices=["noun_cards", "documents", "cases", "nodes"], help="search: 컬렉션")
+    ap.add_argument("--write", action="store_true", help="evalset: 정답(answers.json)·분할(split.yaml)을 다시 쓴다")
     ap.add_argument("-k", type=int, default=5, help="search: 상위 k")
     a = ap.parse_args(argv)
     cfg = load_config(a.plan, a.repo)
@@ -55,6 +57,9 @@ def main(argv=None) -> int:
         if a.cmd == "sync-check":
             from .synccheck import sync_check
             return 0 if sync_check(cfg) else 1
+        if a.cmd == "evalset":
+            from .evalset import build
+            return 0 if build(cfg, write=a.write) else 1
         if a.cmd == "search":
             from .sync import search_cli
             return search_cli(cfg, a.collection, a.text or sys.stdin.read(), a.k)
