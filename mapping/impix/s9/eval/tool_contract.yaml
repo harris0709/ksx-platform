@@ -98,7 +98,7 @@
   rubric: ["OPA allow_graph false — P1 사용자가 P2 그래프를 직접 지정하면 거부"]
 - id: TC-ONT-09
   tool: ksx-ontology.explain_inference
-  args: { subject: "https://data.impix.co.kr/id/IMPIX/Lot/E261005A1", predicate: "https://ontology.impix.co.kr/inference/derivedFrom" }
+  args: { subject: "https://data.impix.co.kr/IMPIX/Lot/E261005A1", predicate: "https://ontology.impix.co.kr/inference/derivedFrom" }
   scope: { plants: [P1, P2] }
   expect: ok
   question: "추론 근거 설명"

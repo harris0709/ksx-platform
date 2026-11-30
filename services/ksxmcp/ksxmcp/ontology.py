@@ -174,7 +174,7 @@ def sparql_query(ctx: Context, query: str, limit: int = DEFAULT_LIMIT) -> dict:
 
 # ------------------------------------------------------------------ 추론 결과(계보·영향 수주)
 def lot_iri(ctx: Context, lot: str) -> str:
-    return f"{ctx.cfg.data_ns}id/{ctx.cfg.ent}/Lot/{urllib.parse.quote(lot, safe='')}"
+    return f"{ctx.cfg.data_ns}{ctx.cfg.ent}/Lot/{urllib.parse.quote(lot, safe='')}"
 
 
 def _lit(s: str) -> str:
@@ -257,8 +257,9 @@ def explain_inference(ctx: Context, subject: str, predicate: str | None = None) 
             head = "\n".join(x[2:].strip() for x in open(path[0], encoding="utf-8").read().splitlines() if x.startswith("#"))
         run = []
         try:
-            run = ledger_rows(ctx, "select rule_id, run_id, triples, to_char(finished_at, 'YYYY-MM-DD HH24:MI') as at from audit.rule_run "
-                                   f"where rule_id = '{rid}' order by finished_at desc limit 1")
+            g = fs[0]["g"].replace("'", "''")
+            run = ledger_rows(ctx, "select rule_id, run_id, version, rule_file, triples, seconds, to_char(logged_at, 'YYYY-MM-DD HH24:MI') as at "
+                                   f"from audit.rule_run where rule_id = '{rid}' and graph = '{g}' order by logged_at desc limit 1")
         except DbError:
             run = []
         rows.append({"rule_id": rid, "facts": [{"predicate": f["p"], "object": f["o"]} for f in fs[:20]], "n": len(fs),
