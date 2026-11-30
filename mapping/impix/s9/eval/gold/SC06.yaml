@@ -154,7 +154,7 @@ Q-SC06-15:
   rubric: ["처리: 10-06 오후 대체 납품(입고 기록으로 확인)"]
   sql: |
     select s."InspectionResultID", s."VendorID", s."ItemID", s."InspectionDate", g."GoodsReceiptQuantity", x."DefectQuantity", x."DefectTypeDetailCode",
-           (select string_agg(g2."GoodsReceiptID" || ' ' || g2."GoodsReceiptDate" || ' ' || g2."GoodsReceiptQuantity", ', ')
+           (select string_agg(g2."GoodsReceiptID" || ' ' || g2."GoodsReceiptDate" || ' ' || g2."GoodsReceiptQuantity", ', ' order by g2."GoodsReceiptID")
               from ksx."GoodsReceipt" g2 where g2."ItemID" = s."ItemID" and g2."VendorID" = s."VendorID"
                and g2."GoodsReceiptDate" between s."InspectionDate" + 1 and s."InspectionDate" + 3) as replacement
     from ksx."SupplierInspectionResult" s join ext."SupplierInspectionResultExt" x using ("InspectionResultID")

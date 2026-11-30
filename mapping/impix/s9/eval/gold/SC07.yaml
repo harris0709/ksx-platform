@@ -70,7 +70,7 @@ Q-SC07-05:
   sql: |
     with m as (
       select x."ProductionOrderID", x."AvailabilityCheckDateTime"::date as d, max(x."ShortageQuantity") as short,
-             string_agg(case when x."ShortageQuantity" > 0 then a."ItemID" || ' ' || x."ShortageQuantity" end, ', ') as what
+             string_agg(case when x."ShortageQuantity" > 0 then a."ItemID" || ' ' || x."ShortageQuantity" end, ', ' order by a."ItemID" collate "C") as what
       from ksx."AvailableInventory" a join ext."AvailableInventoryExt" x using ("AvailableInventoryID")
       where x."AvailabilityCheckDateTime" >= '2026-10-01' and x."AvailabilityCheckDateTime" < :as_of group by 1, 2)
     select 'fill_rate_pct' as metric, round(100.0 * count(*) filter (where short <= 0) / count(*), 2) as value, null as detail from m

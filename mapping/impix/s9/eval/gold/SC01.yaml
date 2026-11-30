@@ -93,7 +93,7 @@ Q-SC01-11:
   key: [ItemID]
   note: "S3 규칙 R01(dedupe)로 원장에서는 하나로 합쳐짐 — 원천 코드 'EWP-A100 '(끝 공백), 'ewp-b200'(소문자)"
   sql: |
-    select upper(trim(item_cd)) as "ItemID", string_agg(quote_literal(item_cd), ', ' order by item_cd) as src_codes
+    select upper(trim(item_cd)) as "ItemID", string_agg(quote_literal(item_cd), ', ' order by item_cd collate "C") as src_codes
     from stg."erp__tb_mm_item" group by 1 having count(*) > 1 order by 1
 Q-SC01-12:
   source: ledger
