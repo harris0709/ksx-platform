@@ -3,7 +3,7 @@
 select
     cast('IMPIX' as text) as "EnterpriseID",
     cast('HQ' as text) as "SiteID",
-    cast('P2' as text) as "PlantID",
+    cast('HQ' as text) as "PlantID",
     cast(s.ncr_no as text) as "CorrectiveActionRequestID",
     cast(s.vend_cd as text) as "VendorID",
     cast(xfm.upper_trim(s.item_cd) as text) as "ItemID",

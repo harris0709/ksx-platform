@@ -1094,6 +1094,47 @@ models:
     tests:
     - ksx_code_mapped:
         group: CURR
+- name: StandardCost_stage
+  description: StandardCost ← erp.tb_pp_rout_d — mapping/impix/erp/StandardCost_stage.yaml
+  tests:
+  - ksx_unique_key:
+      columns:
+      - EnterpriseID
+      - StandardCostID
+  columns:
+  - name: EnterpriseID
+    quote: true
+    tests:
+    - not_null
+  - name: SiteID
+    quote: true
+    tests:
+    - not_null
+  - name: PlantID
+    quote: true
+    tests:
+    - not_null
+  - name: StandardCostID
+    quote: true
+    tests:
+    - not_null
+  - name: ItemID
+    quote: true
+    tests:
+    - not_null
+  - name: CostPeriodStartDate
+    quote: true
+    tests:
+    - not_null
+  - name: StandardCostAmount
+    quote: true
+    tests:
+    - not_null
+  - name: _src__CurrencyCode
+    quote: true
+    tests:
+    - ksx_code_mapped:
+        group: CURR
 - name: VendorPartyMaster
   description: VendorPartyMaster ← erp.tb_mm_vend — mapping/impix/erp/VendorPartyMaster.yaml
   tests:
@@ -1777,34 +1818,6 @@ models:
     tests:
     - ksx_code_mapped:
         group: CLAIM_STAT
-- name: GoodsIssue_scrap
-  description: GoodsIssue ← qms.qm_scrap — mapping/impix/qms/GoodsIssue_scrap.yaml
-  tests:
-  - ksx_unique_key:
-      columns:
-      - EnterpriseID
-      - GoodsIssueID
-  columns:
-  - name: EnterpriseID
-    quote: true
-    tests:
-    - not_null
-  - name: SiteID
-    quote: true
-    tests:
-    - not_null
-  - name: PlantID
-    quote: true
-    tests:
-    - not_null
-  - name: GoodsIssueID
-    quote: true
-    tests:
-    - not_null
-  - name: InventoryTransactionDate
-    quote: true
-    tests:
-    - not_null
 - name: QualityCost
   description: QualityCost ← qms.qm_qcost — mapping/impix/qms/QualityCost.yaml
   tests:

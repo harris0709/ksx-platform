@@ -211,7 +211,7 @@ specs:
   - noun: BasePrice
     source: erp.tb_mm_price
     filter: "to_char(current_date,'YYYYMMDD') BETWEEN valid_fr AND valid_to"
-    base: { PlantID: const(P2) }
+    base: { PlantID: const(HQ) }   # S9 D-8: 원천에 공장 구분 없음 → 사업장 공통
     map:
       CurrencyCode: { from: curr_cd, code: CURR }
     exclude:
@@ -232,6 +232,31 @@ specs:
       LaborCostAmount: lab_cost
       OverheadCostAmount: ovh_cost
       CurrencyCode: { from: curr_cd, code: CURR }
+  - noun: StandardCost
+    source: erp.tb_pp_rout_d
+    file: StandardCost_stage
+    structure: "1:N(라우팅 공정 × 원가 월) — 공정 단계 누적 원가(S9 D-7)"
+    join:
+      - { table: erp.tb_pp_rout_h, as: h, on: "rout_cd = h.rout_cd" }
+      - { table: erp.tb_co_std_cost, as: c, on: "h.item_cd = c.item_cd" }
+      - { table: mes.tm_proc, as: p, on: "wc_cd = p.erp_wc_cd" }
+    base: { PlantID: "xref(plant, h.plant_cd)" }
+    filter: "c.cost_ym is not null"
+    note: >-
+      품목 표준원가 배부 — 재료비는 첫 공정에 전액, 가공비(노무+경비)는 라우팅 표준시간(run_sec) 누적 비율로 공정에 배부.
+      마지막 공정의 누적 원가 = 품목 표준원가. 공정 단계 원가는 ERP에 없어(작업장 임률 없음) 이 규칙으로 산출(S9 D-7, 2026-11-30)
+    map:
+      StandardCostID: { from: "h.item_cd,c.cost_ym,p.proc_cd", transform: "concat(upper_trim(h.item_cd),'_',c.cost_ym,'_',p.proc_cd)" }
+      ItemID: { from: h.item_cd, transform: upper_trim(h.item_cd) }
+      OperationID: { from: p.proc_cd, note: "ERP 작업장 → MES 공정(tm_proc.erp_wc_cd)" }
+      CostPeriodStartDate: { from: c.cost_ym, transform: ym_first(c.cost_ym) }
+      CostPeriodEndDate: { from: c.cost_ym, transform: ym_last(c.cost_ym) }
+      MaterialCostAmount: { from: c.mat_cost, note: "재료비 — 첫 공정에서 전액 투입" }
+      LaborCostAmount: { from: "c.lab_cost,run_sec", transform: "round(c.lab_cost * sum(run_sec) over (partition by rout_cd, c.cost_ym order by oper_seq) / sum(run_sec) over (partition by rout_cd, c.cost_ym), 2)", note: "노무비 × 누적 표준시간 비율" }
+      OverheadCostAmount: { from: "c.ovh_cost,run_sec", transform: "round(c.ovh_cost * sum(run_sec) over (partition by rout_cd, c.cost_ym order by oper_seq) / sum(run_sec) over (partition by rout_cd, c.cost_ym), 2)", note: "경비 × 누적 표준시간 비율" }
+      StandardCostAmount: { from: "c.mat_cost,c.lab_cost,c.ovh_cost,run_sec", transform: "round(c.mat_cost + (c.lab_cost + c.ovh_cost) * sum(run_sec) over (partition by rout_cd, c.cost_ym order by oper_seq) / sum(run_sec) over (partition by rout_cd, c.cost_ym), 2)", note: "공정 단계 누적 원가" }
+      CurrencyCode: { from: c.curr_cd, code: CURR }
+    rest: "RoutingLine·StandardCost 명세에서 판정"
   - noun: EquipmentParameter
     source: mes.tm_param
     join: [ { table: mes.tm_eqp, as: e, on: "eqp_id = e.eqp_id" } ]
@@ -252,7 +277,7 @@ specs:
   # ================= 영업·구매·재고 (SC07) =================
   - noun: SalesPlan
     source: erp.tb_sd_plan
-    base: { PlantID: const(P2) }
+    base: { PlantID: const(HQ) }   # S9 D-8: 원천에 공장 구분 없음 → 사업장 공통
     map:
       SalesPlanID: { from: "plan_ym,plan_tp,plan_ver,cust_cd,item_cd", transform: "concat(plan_ym,'_',plan_tp,'_',plan_ver,'_',cust_cd,'_',upper_trim(item_cd))" }
       SalesPlanType: { from: plan_tp, code: PLAN_TP }
@@ -262,14 +287,14 @@ specs:
       ProjectionEndDate: { from: plan_ym, transform: ym_last(plan_ym) }
   - noun: SalesOrderHeader
     source: erp.tb_sd_so_h
-    base: { PlantID: const(P2) }
+    base: { PlantID: const(HQ) }   # S9 D-8: 원천에 공장 구분 없음 → 사업장 공통
     map:
       SalesDocumentNumber: so_no
       SalesOrderType: { from: so_tp, code: SO_TP }
       SalesStatus: { from: so_stat, code: SO_STAT }
   - noun: SalesOrderLine
     source: erp.tb_sd_so_d
-    base: { PlantID: const(P2) }
+    base: { PlantID: const(HQ) }   # S9 D-8: 원천에 공장 구분 없음 → 사업장 공통
     map:
       SalesDocumentNumber: so_no
       SalesDocumentSequence: so_seq
@@ -315,7 +340,7 @@ specs:
     rest: "ProductRelease 명세에서 판정"
   - noun: PurchaseOrderHeader
     source: erp.tb_mm_po_h
-    base: { PlantID: const(P2) }
+    base: { PlantID: const(HQ) }   # S9 D-8: 원천에 공장 구분 없음 → 사업장 공통
     map:
       PurchaseDocumentNumber: po_no
       PurchaseOrderDate: po_dt
@@ -324,7 +349,7 @@ specs:
   - noun: PurchaseOrderLine
     source: erp.tb_mm_po_d
     join: [ { table: erp.tb_mm_po_h, as: h, on: "po_no = h.po_no" } ]
-    base: { PlantID: const(P2) }
+    base: { PlantID: const(HQ) }   # S9 D-8: 원천에 공장 구분 없음 → 사업장 공통
     map:
       PurchaseDocumentNumber: po_no
       PurchaseDocumentSequence: po_seq
@@ -614,7 +639,7 @@ specs:
   # ================= 품질 (SC05·SC06) =================
   - noun: CustomerComplaint
     source: qms.qm_claim
-    base: { PlantID: const(P2) }
+    base: { PlantID: const(HQ) }   # S9 D-8: 원천에 공장 구분 없음 → 사업장 공통
     map:
       CustomerComplaintID: claim_no
       CustomerComplaintType: { from: claim_tp, code: CLAIM_TP }
@@ -634,7 +659,7 @@ specs:
     source: qms.qm_claim
     filter: "claim_tp = 'FR'"
     structure: "1:1(필드 반송분)"
-    base: { PlantID: const(P2) }
+    base: { PlantID: const(HQ) }   # S9 D-8: 원천에 공장 구분 없음 → 사업장 공통
     map:
       ReturnID: claim_no
       ReturnSequence: { transform: const(1) }
@@ -660,7 +685,7 @@ specs:
     exclude: { rcv_qty: "입고 수량 — GoodsReceipt.GoodsReceiptQuantity와 동일(중복)" }
   - noun: CorrectiveActionRequest
     source: qms.qm_vend_ncr
-    base: { PlantID: const(P2) }
+    base: { PlantID: const(HQ) }   # S9 D-8: 원천에 공장 구분 없음 → 사업장 공통
     map:
       CorrectiveActionRequestID: ncr_no
       DetectionLocationType: { from: found_at, code: FOUND_AT }
@@ -672,32 +697,16 @@ specs:
   - noun: CorrectiveActionResult
     source: qms.qm_vend_ncr
     filter: "car_cls_dt IS NOT NULL"
-    base: { PlantID: const(P2) }
+    base: { PlantID: const(HQ) }   # S9 D-8: 원천에 공장 구분 없음 → 사업장 공통
     map:
       CorrectiveActionResultID: { from: ncr_no, transform: "concat(ncr_no,'-R')" }
       CorrectiveActionRequestID: ncr_no
       CorrectiveActionDateTime: car_cls_dt
       CorrectiveActionStatusCode: { transform: const(COMPLETED), note: "종결일 있음 = 완료" }
     rest: "CorrectiveActionRequest 명세에서 판정"
-  - noun: GoodsIssue
-    source: qms.qm_scrap
-    file: GoodsIssue_scrap
-    structure: "1:1(폐기 출고)"
-    base: { PlantID: "xref(plant, plant_cd)" }
-    map:
-      GoodsIssueID: scrap_no
-      InventoryTransactionDate: scrap_dt
-      InventoryTransactionTypeCode: { transform: const(I800), note: "폐기 출고" }
-      LotID: lot_no
-      ItemUnitQuantity: scrap_qty
-    exclude:
-      proc_cd: "폐기 발생 공정 — S3에서 ProductionPerformanceQuality(LOT+공정)로 연결"
-      defect_cd: "폐기 사유 불량 — 같은 LOT·공정의 ProductionPerformanceQuality가 원본"
-      unit_cost: "폐기 단가 — StandardCost(공정 단계 원가)가 원본"
-      scrap_amt: "폐기 금액 — QualityCost(IF-SCRAP) 집계 원천, 파생 값"
   - noun: QualityCost
     source: qms.qm_qcost
-    base: { PlantID: const(P2) }
+    base: { PlantID: const(HQ) }   # S9 D-8: 원천에 공장 구분 없음 → 사업장 공통
     map:
       QualityCostID: { from: "cost_ym,cost_cls,cost_itm", transform: "concat(cost_ym,'_',cost_cls,'_',code(cost_itm))" }
       CostPeriodStartDate: { from: cost_ym, transform: ym_first(cost_ym) }
@@ -717,6 +726,7 @@ tables:
   mes.tm_line:    { disposition: 식별 대응, note: "MES 라인 ↔ ERP 라인(erp_line_cd) — 라인 원장은 ERP(Line)" }
   mes.tm_item:    { disposition: 제외, note: "품목 원장은 ERP(tb_mm_item) — MES는 동기화 사본(Q001 중복 원인)" }
   mes.tb_prod_rslt: { disposition: 제외, note: "일 집계(파생) — 생산실적은 LOT 착·완공(trk_in/out)에서 매핑, S6 검증 기준값으로만 사용" }
+  qms.qm_scrap:   { disposition: 제외, note: "공정 불량 폐기(S9 D-7) — 자재불출(GoodsIssue)이 아님. 불량 수량은 생산품질실적(ProductionPerformanceQuality), 불량금액은 공정 단계 표준원가(StandardCost_stage)로 원장에서 산출. QMS 폐기 단가·금액은 원천(stg) 비교용" }
   erp.tb_pp_wc:   { disposition: 조인 원천, note: "ERP 작업장 — Operation(MES 공정)에 흡수, 작업장유형은 공정유형과 중복" }
   mes.tb_qc_insp:
     exclude:

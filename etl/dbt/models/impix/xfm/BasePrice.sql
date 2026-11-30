@@ -3,7 +3,7 @@
 select
     cast('IMPIX' as text) as "EnterpriseID",
     cast('HQ' as text) as "SiteID",
-    cast('P2' as text) as "PlantID",
+    cast('HQ' as text) as "PlantID",
     cast(xfm.code('CURR', (s.curr_cd)::text) as text) as "CurrencyCode",
     cast(s.curr_cd as text) as "_src__CurrencyCode",
     cast(xfm.upper_trim(s.item_cd) as text) as "ItemID",

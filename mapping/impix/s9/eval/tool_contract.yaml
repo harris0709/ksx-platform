@@ -182,7 +182,7 @@
   source: ledger
   kind: table
   key: [SalesDocumentNumber, SalesDocumentSequence]
-  note: "수주는 P2 원장 — P1 사용자에게 0행(존재 여부도 드러내지 않는다)"
+  note: "수주는 사업장 공통(S9 D-8) — P1 사용자에게도 같은 행"
   sql: |
     select h."SalesDocumentNumber", l."SalesDocumentSequence" from ksx."SalesOrderHeader" h join ksx."SalesOrderLine" l using ("SalesDocumentNumber")
     where h."SalesDocumentNumber" = 'SO260928001'

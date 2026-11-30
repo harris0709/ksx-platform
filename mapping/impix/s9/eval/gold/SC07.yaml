@@ -93,7 +93,7 @@ Q-SC07-07:
   kind: table
   key: [cls]
   tol: 0.02
-  note: "KPI SC06 — 기준일 재고금액 ÷ (10월 출고금액 ÷ 20일). 출고 = 판매(I100) + 생산투입(I200). 창고 W300 = 제품, 그 외 = 자재·반제품. S1 KPI 값은 ERP 출고 기준이라 QMS 폐기(I800)가 빠져 있다 — 같은 값을 정답으로 두고, 폐기 포함 여부는 KPI 정의 검토 과제(포함 시 자재·반제품 5.52일)"
+  note: "KPI SC06 — 기준일 재고금액 ÷ (10월 출고금액 ÷ 20일). 출고 = 판매(I100) + 생산투입(I200). 창고 W300 = 제품, 그 외 = 자재·반제품. 공정 불량 폐기는 재고 출고가 아니다(S9 D-7 — GoodsIssue에서 제외)"
   sql: |
     with inv as (
       select case when s."WarehouseID" = 'W300' then '제품' else '자재·반제품' end as cls, sum(s."InventoryQuantity" * c."StandardCostAmount") as amt

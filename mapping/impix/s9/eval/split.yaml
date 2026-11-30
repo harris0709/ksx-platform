@@ -3,7 +3,7 @@ strata:
 - scenario
 - type
 holdout_size: 100
-sha256: 89fd560b0ffacff4ca1ad01f7d09aa510973233cb1ff86cb1d22a5d1a5bdbba7
+sha256: bfac787b6a0567eb266631c23deccdc61472347cd0d376dece14aff42effd14e
 note: S9 D-3 홀드아웃 — 측정 명령만 읽는다. 개발 중 프롬프트·도구 설명 조정에 쓰지 않는다
 holdout:
 - Q-SC01-01

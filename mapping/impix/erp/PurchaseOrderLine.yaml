@@ -6,7 +6,7 @@ structure: '1:1'
 source: {system: ERP, table: erp.tb_mm_po_d}
 join:
 - {table: erp.tb_mm_po_h, as: h, 'on': po_no = h.po_no}
-base: {EnterpriseID: const(IMPIX), SiteID: const(HQ), PlantID: const(P2)}
+base: {EnterpriseID: const(IMPIX), SiteID: const(HQ), PlantID: const(HQ)}
 identity:
 - PurchaseDocumentNumber
 - PurchaseDocumentSequence

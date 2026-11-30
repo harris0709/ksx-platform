@@ -314,15 +314,15 @@ kpis:
     area: 생산관리
     group: 생산현황
     name: 공정별 불량금액
-    definition: 공정에서 발생한 불량(폐기) 수량에 그 공정 단계의 단위원가를 곱한 금액.
-    formula: Σ 폐기수량 × 공정 단계 단위원가
+    definition: 공정에서 발생한 불량 수량(완공 실적, 유형은 생산품질실적)에 그 공정 단계의 표준원가를 곱한 금액. 공정 단계 표준원가 = 품목 표준원가 배부(재료비는 첫 공정, 가공비는 라우팅 표준시간 누적 비율 — S9 D-7). 주조·조립 불량은 유형 '미상'.
+    formula: Σ 불량수량 × 공정 단계 표준원가
     unit: 원
     period: 월
     direction: 낮을수록 좋음
     target: 월 200만원 이하
     dims: [공정, 불량유형, 품목]
-    nouns: [ProductionPerformanceQuality, GoodsIssue]
-    attrs: [ProductionPerformanceQuality.DefectTypeQuantity, ProductionPerformanceQuality.DefectTypeCode, GoodsIssue.InventoryTransactionType]
+    nouns: [ProductionPerformanceQuality, OperationEnd, StandardCost]
+    attrs: [ProductionPerformanceQuality.DefectTypeQuantity, ProductionPerformanceQuality.DefectTypeCode, OperationEnd.DefectQuantity, StandardCost.StandardCostAmount]
     source: QMS qm_scrap (MES 불량 연계)
     gap: "공정 단계 원가(누적원가) 원천 없음 → Extension StandardCost(ItemID, OperationID, CostPeriod, UnitCost)"
     scenarios: [SC05]
@@ -693,15 +693,15 @@ kpis:
     area: 품질관리
     group: 품질현황
     name: 불량 유형별 폐기 현황
-    definition: 폐기 처리된 불량을 불량 유형별 수량·금액으로 집계한다.
-    formula: Σ 폐기수량, Σ 폐기금액 (불량유형별)
+    definition: 공정 불량을 불량 유형별 수량·금액으로 집계한다. 유형 = 생산품질실적(주조·조립은 '미상'), 금액 = 불량수량 × 공정 단계 표준원가(S9 D-7).
+    formula: Σ 불량수량, Σ 불량수량 × 공정 단계 표준원가 (불량유형별)
     unit: EA
     period: 월
     direction: 낮을수록 좋음
     target: 상위 3유형 집중 관리
     dims: [불량유형, 공정]
-    nouns: [ProductionPerformanceQuality, GoodsIssue]
-    attrs: [ProductionPerformanceQuality.DefectTypeCode, ProductionPerformanceQuality.DefectTypeQuantity]
+    nouns: [ProductionPerformanceQuality, OperationEnd, StandardCost]
+    attrs: [ProductionPerformanceQuality.DefectTypeCode, ProductionPerformanceQuality.DefectTypeQuantity, OperationEnd.DefectQuantity, StandardCost.StandardCostAmount]
     source: QMS qm_scrap / MES tm_code(DEFECT_CD)
     gap: "D-PORO(기공) 등 표준 상세코드 없음 → DefectTypeDetailCode 코드 Extension"
     scenarios: [SC05]
@@ -936,7 +936,7 @@ kpis:
     area: SCM
     group: PSI(Inventory)
     name: 재고 보유일수
-    definition: 월말(진행 월은 기준일) 재고금액을 일평균 출고금액으로 나눈 값. 출고 = 판매출고 + 생산투입 + 폐기.
+    definition: 월말(진행 월은 기준일) 재고금액을 일평균 출고금액으로 나눈 값. 출고 = 판매출고 + 생산투입 + 재고 폐기 출고(창고 재고에서 나간 것 — 공정 불량 폐기는 재공 처리라 제외, S9 D-7).
     formula: 월말 재고금액 / (월 출고금액 / 경과 달력일수)
     unit: 일
     period: 월

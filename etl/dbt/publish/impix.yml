@@ -1071,6 +1071,34 @@ models:
     source: select sum(s.ovh_cost::numeric) from stg."erp__tb_co_std_cost" s
   audit: null
   rules: []
+- model: StandardCost_stage
+  noun: StandardCost
+  spec: mapping/impix/erp/StandardCost_stage.yaml
+  kind: rows
+  targets:
+  - table: ext.StandardCost
+    columns:
+    - EnterpriseID
+    - SiteID
+    - PlantID
+    - StandardCostID
+    - ItemID
+    - OperationID
+    - CostPeriodStartDate
+    - CostPeriodEndDate
+    - MaterialCostAmount
+    - LaborCostAmount
+    - OverheadCostAmount
+    - StandardCostAmount
+    - CurrencyCode
+  uk:
+  - EnterpriseID
+  - StandardCostID
+  expect_sql: select count(*) from stg."erp__tb_pp_rout_d" s left join stg."erp__tb_pp_rout_h" h on s.rout_cd = h.rout_cd left join stg."erp__tb_co_std_cost" c on h.item_cd = c.item_cd left join stg."mes__tm_proc"
+    p on s.wc_cd = p.erp_wc_cd where c.cost_ym is not null
+  sums: []
+  audit: null
+  rules: []
 - model: VendorPartyMaster
   noun: VendorPartyMaster
   spec: mapping/impix/erp/VendorPartyMaster.yaml
@@ -1666,35 +1694,6 @@ models:
     source: select sum(s.claim_qty::numeric) from stg."qms__qm_claim" s
   - column: ComplaintAmount
     source: select sum(s.claim_amt::numeric) from stg."qms__qm_claim" s
-  audit: null
-  rules: []
-- model: GoodsIssue_scrap
-  noun: GoodsIssue
-  spec: mapping/impix/qms/GoodsIssue_scrap.yaml
-  kind: rows
-  targets:
-  - table: ksx.GoodsIssue
-    columns:
-    - EnterpriseID
-    - SiteID
-    - PlantID
-    - GoodsIssueID
-    - InventoryTransactionTypeCode
-    - LotID
-    - ItemUnitQuantity
-    - ItemID
-  - table: ext.GoodsIssueExt
-    columns:
-    - EnterpriseID
-    - GoodsIssueID
-    - InventoryTransactionDate
-  uk:
-  - EnterpriseID
-  - GoodsIssueID
-  expect_sql: select count(*) from stg."qms__qm_scrap" s
-  sums:
-  - column: ItemUnitQuantity
-    source: select sum(s.scrap_qty::numeric) from stg."qms__qm_scrap" s
   audit: null
   rules: []
 - model: QualityCost

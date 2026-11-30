@@ -3,12 +3,12 @@
 | 항목 | 값 |
 |---|---|
 | 매핑 명세 / 대상 명사 | 60 / 55 |
-| 매핑 속성(컬럼 1개) / 파생(여러 컬럼) | 432 / 17 |
-| 결정론 해소율 | 72.2% (목표 70% 이상) |
+| 매핑 속성(컬럼 1개) / 파생(여러 컬럼) | 433 / 21 |
+| 결정론 해소율 | 72.5% (목표 70% 이상) |
 | 검토자 수정 비율 | 1.9% (목표 20% 미만) |
-| 필수 속성 매핑 | 100.0% (283/283) |
+| 필수 속성 매핑 | 100.0% (285/285) |
 | 대상 컬럼 판정 | 100.0% (452/452) |
-| 판정 분포 | 매핑 325, 미판정 0, 식별 대응 9, 제외 40, 조인 원천 4, 조인 키 7, 코드 원천 16, 확장 51 |
+| 판정 분포 | 매핑 320, 미판정 0, 식별 대응 9, 제외 46, 조인 원천 4, 조인 키 7, 코드 원천 16, 확장 50 |
 | 검사 오류 | 0 |
 
 ## 명세
@@ -36,6 +36,7 @@
 | VendorPartyMaster | erp.tb_mm_vend | 1:1 | 9 | — |
 | BasePrice | erp.tb_mm_price | 1:1 | 6 | — |
 | StandardCost | erp.tb_co_std_cost | 1:1 | 12 | — |
+| StandardCost | erp.tb_pp_rout_d | 1:N(라우팅 공정 × 원가 월) — 공정 단계 누적 원가(S9 D-7) | 13 | — |
 | EquipmentParameter | mes.tm_param | 1:1 | 15 | — |
 | SalesPlan | erp.tb_sd_plan | 1:1 | 12 | — |
 | SalesOrderHeader | erp.tb_sd_so_h | 1:1 | 9 | — |
@@ -73,7 +74,6 @@
 | SupplierInspectionResult | qms.qm_iqc | 1:1 | 16 | — |
 | CorrectiveActionRequest | qms.qm_vend_ncr | 1:1 | 13 | — |
 | CorrectiveActionResult | qms.qm_vend_ncr | 1:1 | 9 | — |
-| GoodsIssue | qms.qm_scrap | 1:1(폐기 출고) | 9 | — |
 | QualityCost | qms.qm_qcost | 1:1 | 11 | — |
 
 ## 검사
