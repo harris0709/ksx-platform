@@ -3,7 +3,7 @@
 select
     cast('IMPIX' as text) as "EnterpriseID",
     cast('HQ' as text) as "SiteID",
-    cast('P2' as text) as "PlantID",
+    cast('HQ' as text) as "PlantID",
     cast(s.claim_no as text) as "CustomerComplaintID",
     cast(xfm.code('CLAIM_TP', (s.claim_tp)::text) as text) as "CustomerComplaintType",
     cast(s.claim_tp as text) as "_src__CustomerComplaintType",

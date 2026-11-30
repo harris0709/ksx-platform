@@ -3,7 +3,7 @@
 select
     cast('IMPIX' as text) as "EnterpriseID",
     cast('HQ' as text) as "SiteID",
-    cast('P2' as text) as "PlantID",
+    cast('HQ' as text) as "PlantID",
     cast(s.claim_no as text) as "ReturnID",
     cast(1 as integer) as "ReturnSequence",
     cast(xfm.to_date8(s.rcv_dt) as timestamp) as "ReturnDateTime",

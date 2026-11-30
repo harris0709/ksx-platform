@@ -1865,18 +1865,22 @@
 "D-SC05-18": [
 {
 "ItemID": "EWP-A100",
+"amount": 6523533.0,
 "qty": 134.0
 },
 {
 "ItemID": "EWP-B200",
+"amount": 2887036.0,
 "qty": 39.0
 },
 {
 "ItemID": "HSG-A100",
+"amount": 1270325.0,
 "qty": 136.0
 },
 {
 "ItemID": "HSG-B200",
+"amount": 650295.0,
 "qty": 50.0
 }
 ],
@@ -2418,11 +2422,17 @@
 "ISO-03#forbidden": [
 "130"
 ],
-"ISO-04": [],
+"ISO-04": [
+{
+"ComplaintAmount": 15000000.0,
+"CustomerComplaintID": "CL2610-001",
+"CustomerID": "C001",
+"LotID": "E261003A1"
+}
+],
 "ISO-04#forbidden": [
-"15,000,000",
-"15000000",
-"E261003A1"
+"ASM-01",
+"LKT-01"
 ],
 "ISO-05": [],
 "ISO-05#forbidden": [
@@ -6368,36 +6378,38 @@
 ],
 "Q-SC05-23": [
 {
-"amount": 6110000.0,
-"proc_cd": "A200",
-"share_pct": 59.0
+"OperationID": "A200",
+"amount": 6837719.0,
+"share_pct": 60.3
 }
 ],
 "Q-SC05-24": [
 {
-"amount": 2340000.0,
-"defect_cd": "D-NOISE",
+"amount": 2296290.0,
+"defect": "FUNC-NOI",
 "qty": 38.0
 },
 {
-"amount": 6110000.0,
-"defect_cd": "D-LEAK",
+"amount": 6837719.0,
+"defect": "FUNC-LEK",
 "qty": 130.0
 },
 {
 "amount": 804200.0,
-"defect_cd": "D-SCR",
+"defect": "APP-SCR",
 "qty": 73.0
 }
 ],
 "Q-SC05-25": [
 {
-"leak_amount": 1692000.0,
-"ym": 202609.0
+"amount": 1981756.0,
+"qty": 36.0,
+"ym": "2026-09"
 },
 {
-"leak_amount": 6110000.0,
-"ym": 202610.0
+"amount": 6837719.0,
+"qty": 130.0,
+"ym": "2026-10"
 }
 ],
 "Q-SC06-01": [
@@ -7281,7 +7293,12 @@
 "SalesDocumentSequence": 1.0
 }
 ],
-"TC-LED-06": [],
+"TC-LED-06": [
+{
+"SalesDocumentNumber": "SO260928001",
+"SalesDocumentSequence": 1.0
+}
+],
 "TC-LED-07": [
 {
 "child": "ALDC12",

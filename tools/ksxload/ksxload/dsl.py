@@ -21,7 +21,8 @@ VOCAB = {"upper_trim", "to_date8", "to_ts14", "to_ts", "to_date", "ym_first", "y
 SQL_WORDS = {"and", "or", "not", "in", "is", "null", "like", "between", "select", "from", "where", "true", "false",
              "case", "when", "then", "else", "end", "as", "distinct", "time", "date", "timestamp", "interval",
              "current_date", "current_timestamp", "exists", "max", "min", "count", "sum", "coalesce", "to_char",
-             "concat", "upper", "lower", "trim", "round", "cast", "numeric", "text", "integer"}
+             "concat", "upper", "lower", "trim", "round", "cast", "numeric", "text", "integer",
+             "over", "partition", "by", "order", "asc", "desc"}            # 창 함수(공정 단계 누적 원가, S9 D-7)
 
 
 class DslError(ValueError):

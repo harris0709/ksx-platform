@@ -3,7 +3,7 @@
 select
     cast('IMPIX' as text) as "EnterpriseID",
     cast('HQ' as text) as "SiteID",
-    cast('P2' as text) as "PlantID",
+    cast('HQ' as text) as "PlantID",
     cast(concat(s.plan_ym, '_', s.plan_tp, '_', s.plan_ver, '_', s.cust_cd, '_', xfm.upper_trim(s.item_cd)) as text) as "SalesPlanID",
     cast(s.plan_qty as numeric) as "SalesProjection",
     cast(xfm.ym_first(s.plan_ym) as date) as "ProjectionStartDate",

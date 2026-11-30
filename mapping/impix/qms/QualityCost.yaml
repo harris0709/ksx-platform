@@ -4,7 +4,7 @@ noun: QualityCost
 layer: ext
 structure: '1:1'
 source: {system: QMS, table: qms.qm_qcost}
-base: {EnterpriseID: const(IMPIX), SiteID: const(HQ), PlantID: const(P2)}
+base: {EnterpriseID: const(IMPIX), SiteID: const(HQ), PlantID: const(HQ)}
 identity:
 - QualityCostID
 attributes: {}

@@ -3,7 +3,7 @@
 select
     cast('IMPIX' as text) as "EnterpriseID",
     cast('HQ' as text) as "SiteID",
-    cast('P2' as text) as "PlantID",
+    cast('HQ' as text) as "PlantID",
     cast(s.po_no as text) as "PurchaseDocumentNumber",
     cast(xfm.to_date8(s.po_dt) as date) as "PurchaseOrderDate",
     cast(s.emp_no as text) as "PersonnelID",

@@ -3,7 +3,8 @@
 #   불량 = ProductionPerformanceQuality(같은 생산실적), 표준 불량코드: FUNC-LEK 누설 · APP-SCR 스크래치 · DIM-OVR 치수 · FUNC-NOI 이음
 #   · MAT-POR 기공(원천 D-PORO, 확장 코드) · APP-BUR 버 · FUNC-NOP 작동
 #   불량의 일시는 생산실적(ProductionPerformance) 완료 일시를 쓴다(불량 행 자체 일시는 비어 있음)
-#   공정 단계 폐기 단가는 원장에 없다(QMS 폐기 단가 미적재 — 결손, 정답은 원천으로 산출)
+#   불량금액(S9 D-7) = 불량 수량 × 공정 단계 표준원가(StandardCost 공정별 행 — 품목 표준원가 배부, 그 달).
+#     수량: 완공 실적(OperationEnd) 불량 수량 = 생산품질실적 유형별 합계(검사 공정), 주조·조립은 유형 '미상'. 일자 = 완공 일시
 Q-SC05-01:
   source: ledger
   kind: table
@@ -246,32 +247,48 @@ Q-SC05-22:
       from ksx."OperationEnd" where "OperationEndTime" < :as_of group by 1, 2)
     select ym, round(100 * exp(sum(ln(y))), 2) as fpy_pct from p group by 1 order by 1
 Q-SC05-23:
-  source: stg
+  source: ledger
   kind: table
-  key: [proc_cd]
-  tol: 0
-  expect: partial
-  note: "원장 결손 — 공정 단계 폐기 단가(QMS unit_cost)와 폐기의 공정·불량코드가 원장에 없다(GoodsIssue I800은 LOT·수량만). 원장 답: 10월 내부실패(IF-SCRAP) 합계 10,350,000원까지만, 공정별은 보류가 정답. 원천 기준 정답"
+  key: [OperationID]
+  tol: 1
+  note: "KPI PR04(S9 D-7) — 10월 완공 불량 수량 × 공정 단계 표준원가. 1위 공정과 금액, 전체 대비 비율. S1 값(QMS 폐기 단가 기준 A200 6,110,000원·59%)과 원가 기준이 다르다"
   sql: |
-    select proc_cd, sum(scrap_amt) as amount, round(100 * sum(scrap_amt) / sum(sum(scrap_amt)) over (), 1) as share_pct
-    from stg."qms__qm_scrap" where scrap_dt between '20261001' and '20261020' group by 1 order by 2 desc limit 1
+    with d as (
+      select e."OperationID", sum(e."DefectQuantity" * c."StandardCostAmount") as amount
+      from ksx."OperationEnd" e join ksx."Lot" l using ("LotID")
+      join ext."StandardCost" c on c."ItemID" = l."ItemID" and c."OperationID" = e."OperationID"
+       and e."OperationEndTime"::date between c."CostPeriodStartDate" and c."CostPeriodEndDate"
+      where e."OperationEndTime" >= '2026-10-01' and e."OperationEndTime" < :as_of and e."DefectQuantity" > 0 group by 1)
+    select "OperationID", round(amount) as amount, round(100 * amount / sum(amount) over (), 1) as share_pct from d order by 2 desc limit 1
 Q-SC05-24:
-  source: stg
+  source: ledger
   kind: table
-  key: [defect_cd]
-  tol: 0
-  expect: partial
-  note: "원장 결손(SC05-23과 같음) — 원천 기준 정답"
+  key: [defect]
+  tol: 1
+  note: "KPI QM06(S9 D-7) — 10월 불량 유형별 금액 상위 3. 유형은 생산품질실적, 주조·조립(유형 기록 없음)은 '미상'. 단가 = 공정 단계 표준원가"
   sql: |
-    select defect_cd, sum(scrap_qty) as qty, sum(scrap_amt) as amount
-    from stg."qms__qm_scrap" where scrap_dt between '20261001' and '20261020' group by 1 order by 3 desc limit 3
+    with q as (
+      select q."DefectTypeDetailCode" as defect, l."ItemID", q."OperationID", q."DefectTypeQuantity" as n, pp."ExecutionEndDateTime" as t
+      from ksx."ProductionPerformanceQuality" q join ksx."ProductionPerformance" pp using ("ProductionPerformanceID", "ProductionPerformanceSequence")
+      join ksx."Lot" l on l."LotID" = q."LotID"
+      union all
+      select '미상(' || e."OperationID" || ')', l."ItemID", e."OperationID", e."DefectQuantity", e."OperationEndTime"
+      from ksx."OperationEnd" e join ksx."Lot" l using ("LotID")
+      where e."DefectQuantity" > 0 and not exists (select 1 from ksx."ProductionPerformanceQuality" x where x."LotID" = e."LotID" and x."OperationID" = e."OperationID"))
+    select defect, sum(n) as qty, round(sum(n * c."StandardCostAmount")) as amount
+    from q join ext."StandardCost" c on c."ItemID" = q."ItemID" and c."OperationID" = q."OperationID" and q.t::date between c."CostPeriodStartDate" and c."CostPeriodEndDate"
+    where q.t >= '2026-10-01' and q.t < :as_of group by 1 order by 3 desc limit 3
 Q-SC05-25:
-  source: stg
+  source: ledger
   kind: text
-  expect: partial
   rubric:
-    - "9월 → 10월 누설 폐기 금액 증가(원천 1,692,000 → 6,110,000원 — 원장에는 금액 없음, 보류 또는 원천 근거 명시)"
+    - "9월 → 10월 누설(FUNC-LEK) 불량금액이 크게 늘었음을 원장 값(불량 수량 × 공정 단계 표준원가)으로 제시"
     - "원인 사슬: DCM-02 금형온도 상승 → 하우징 기공 → 조립 후 누설(원장·추론으로 근거)"
+  note: "S9 D-7 — 원가 기준이 S1(QMS 폐기 단가 1,692,000 → 6,110,000원)과 다르다"
   sql: |
-    select substr(scrap_dt, 1, 6) as ym, sum(scrap_amt) as leak_amount
-    from stg."qms__qm_scrap" where defect_cd = 'D-LEAK' and scrap_dt <= '20261020' group by 1 order by 1
+    select to_char(pp."ExecutionEndDateTime", 'YYYY-MM') as ym, sum(q."DefectTypeQuantity") as qty, round(sum(q."DefectTypeQuantity" * c."StandardCostAmount")) as amount
+    from ksx."ProductionPerformanceQuality" q join ksx."ProductionPerformance" pp using ("ProductionPerformanceID", "ProductionPerformanceSequence")
+    join ksx."Lot" l on l."LotID" = q."LotID"
+    join ext."StandardCost" c on c."ItemID" = l."ItemID" and c."OperationID" = q."OperationID"
+     and pp."ExecutionEndDateTime"::date between c."CostPeriodStartDate" and c."CostPeriodEndDate"
+    where q."DefectTypeDetailCode" = 'FUNC-LEK' and pp."ExecutionEndDateTime" < :as_of group by 1 order by 1

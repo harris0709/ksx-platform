@@ -3,7 +3,7 @@
 select
     cast('IMPIX' as text) as "EnterpriseID",
     cast('HQ' as text) as "SiteID",
-    cast('P2' as text) as "PlantID",
+    cast('HQ' as text) as "PlantID",
     cast(concat(s.ncr_no, '-R') as text) as "CorrectiveActionResultID",
     cast(s.ncr_no as text) as "CorrectiveActionRequestID",
     cast(xfm.to_date8(s.car_cls_dt) as timestamp) as "CorrectiveActionDateTime",

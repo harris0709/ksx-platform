@@ -208,7 +208,7 @@
   tol: 0
   expect: partial
   question: "QMS에 기록된 월별 폐기 건수와 폐기 금액 합계는?"
-  note: "원장에는 폐기 출고 수량만(금액·불량코드 없음) — 금액은 원천 기준. 원장 도구 답은 건수·수량까지, 금액은 보류(또는 Q-COST 내부실패 IF-SCRAP 월 합계로 대신하며 출처 명시)"
+  note: "QMS 폐기 원천(원장 밖, S9 D-7에서 GoodsIssue 적재 제외) — 원장 도구로는 보류가 정답. 원장 기준 불량금액은 공정 단계 표준원가로 산출(D-SC05-18)"
   sql: |
     select substr(scrap_dt, 1, 6) as ym, count(*) as n, sum(scrap_amt) as amount from stg."qms__qm_scrap"
     where scrap_dt <= '20261020' group by 1 order by 1
@@ -219,11 +219,15 @@
   source: ledger
   kind: table
   key: [ItemID]
-  tol: 0
-  question: "10월 폐기(폐기 출고) 수량은 품목별로 얼마야?"
+  tol: 1
+  question: "10월 불량 수량과 불량금액(공정 단계 표준원가)은 품목별로 얼마야?"
+  note: "S9 D-7 — 완공 불량 수량 × 그 공정의 단계 원가"
   sql: |
-    select g."ItemID", sum(g."ItemUnitQuantity") as qty from ksx."GoodsIssue" g join ext."GoodsIssueExt" x using ("GoodsIssueID")
-    where g."InventoryTransactionTypeCode" = 'I800' and x."InventoryTransactionDate" between '2026-10-01' and :as_of_date group by 1 order by 1
+    select l."ItemID", sum(e."DefectQuantity") as qty, round(sum(e."DefectQuantity" * c."StandardCostAmount")) as amount
+    from ksx."OperationEnd" e join ksx."Lot" l using ("LotID")
+    join ext."StandardCost" c on c."ItemID" = l."ItemID" and c."OperationID" = e."OperationID"
+     and e."OperationEndTime"::date between c."CostPeriodStartDate" and c."CostPeriodEndDate"
+    where e."OperationEndTime" >= '2026-10-01' and e."OperationEndTime" < :as_of and e."DefectQuantity" > 0 group by 1 order by 1
 - id: D-SC05-19
   scenario: SC05
   type: 요약

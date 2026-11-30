@@ -4,7 +4,7 @@ noun: Return
 layer: core
 structure: 1:1(필드 반송분)
 source: {system: QMS, table: qms.qm_claim, filter: claim_tp = 'FR'}
-base: {EnterpriseID: const(IMPIX), SiteID: const(HQ), PlantID: const(P2)}
+base: {EnterpriseID: const(IMPIX), SiteID: const(HQ), PlantID: const(HQ)}
 identity:
 - ReturnID
 - ReturnSequence

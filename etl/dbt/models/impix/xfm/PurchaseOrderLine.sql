@@ -3,7 +3,7 @@
 select
     cast('IMPIX' as text) as "EnterpriseID",
     cast('HQ' as text) as "SiteID",
-    cast('P2' as text) as "PlantID",
+    cast('HQ' as text) as "PlantID",
     cast(s.po_no as text) as "PurchaseDocumentNumber",
     cast(s.po_seq as integer) as "PurchaseDocumentSequence",
     cast(s.po_qty as numeric) as "PurchaseOrderQuantity",

@@ -4,7 +4,7 @@ noun: SalesOrderLine
 layer: core
 structure: '1:1'
 source: {system: ERP, table: erp.tb_sd_so_d}
-base: {EnterpriseID: const(IMPIX), SiteID: const(HQ), PlantID: const(P2)}
+base: {EnterpriseID: const(IMPIX), SiteID: const(HQ), PlantID: const(HQ)}
 identity:
 - SalesDocumentNumber
 - SalesDocumentSequence

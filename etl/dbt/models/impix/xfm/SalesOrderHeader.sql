@@ -3,7 +3,7 @@
 select
     cast('IMPIX' as text) as "EnterpriseID",
     cast('HQ' as text) as "SiteID",
-    cast('P2' as text) as "PlantID",
+    cast('HQ' as text) as "PlantID",
     cast(s.so_no as text) as "SalesDocumentNumber",
     cast(xfm.code('SO_TP', (s.so_tp)::text) as text) as "SalesOrderType",
     cast(s.so_tp as text) as "_src__SalesOrderType",

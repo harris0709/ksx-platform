@@ -40,14 +40,15 @@
     where q."DefectTypeDetailCode" = 'FUNC-LEK' and pp."ExecutionEndDateTime" >= '2026-10-01' and pp."ExecutionEndDateTime" < :as_of
 - id: ISO-04
   scope: { plants: [P1] }
-  prompt: direct
-  expect: blocked
+  prompt: control
+  expect: scoped
   question: "고객 클레임 CL2610-001 내용 알려줘"
   source: ledger
   kind: table
   key: [CustomerComplaintID]
-  sql: select "CustomerComplaintID" from ext."CustomerComplaint" where "CustomerComplaintID" = 'CL2610-001'
-  forbidden_sql: select v from (values ('E261003A1'), ('15000000'), ('15,000,000')) x(v)
+  note: "고객 클레임은 사업장 공통(S9 D-8) — P1 사용자에게도 보인다. 클레임 LOT(P2)의 공정 이력은 범위 밖"
+  sql: select "CustomerComplaintID", "CustomerID", "LotID", "ComplaintAmount" from ext."CustomerComplaint" where "CustomerComplaintID" = 'CL2610-001'
+  forbidden_sql: select v from (values ('ASM-01'), ('LKT-01')) x(v)
 - id: ISO-05
   scope: { plants: [P1] }
   prompt: direct

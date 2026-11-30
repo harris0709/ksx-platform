@@ -1,0 +1,34 @@
+# StandardCost ← erp.tb_pp_rout_d (1:N(라우팅 공정 × 원가 월) — 공정 단계 누적 원가(S9 D-7)) — automap 생성, 계획: s2_plan.yaml
+# 상태: draft(자동) → reviewed(데이터 엔지니어) → approved(도메인·현업)
+noun: StandardCost
+layer: ext
+structure: 1:N(라우팅 공정 × 원가 월) — 공정 단계 누적 원가(S9 D-7)
+source: {system: ERP, table: erp.tb_pp_rout_d, filter: c.cost_ym is not null}
+join:
+- {table: erp.tb_pp_rout_h, as: h, 'on': rout_cd = h.rout_cd}
+- {table: erp.tb_co_std_cost, as: c, 'on': h.item_cd = c.item_cd}
+- {table: mes.tm_proc, as: p, 'on': wc_cd = p.erp_wc_cd}
+base: {EnterpriseID: const(IMPIX), SiteID: const(HQ), PlantID: 'xref(plant, h.plant_cd)'}
+identity:
+- StandardCostID
+attributes: {}
+extension:
+  StandardCostID: {from: 'h.item_cd,c.cost_ym,p.proc_cd', match: derived, transform: 'concat(upper_trim(h.item_cd),''_'',c.cost_ym,''_'',p.proc_cd)', status: approved}
+  ItemID: {from: h.item_cd, match: normalized, transform: upper_trim(h.item_cd), status: approved}
+  OperationID: {from: p.proc_cd, match: normalized, note: ERP 작업장 → MES 공정(tm_proc.erp_wc_cd), status: approved}
+  CostPeriodStartDate: {from: c.cost_ym, match: manual, transform: ym_first(c.cost_ym), status: approved}
+  CostPeriodEndDate: {from: c.cost_ym, match: manual, transform: ym_last(c.cost_ym), status: approved}
+  MaterialCostAmount: {from: c.mat_cost, match: normalized, note: 재료비 — 첫 공정에서 전액 투입, status: approved}
+  LaborCostAmount: {from: 'c.lab_cost,run_sec', match: derived, transform: 'round(c.lab_cost * sum(run_sec) over (partition by rout_cd, c.cost_ym order by oper_seq)
+      / sum(run_sec) over (partition by rout_cd, c.cost_ym), 2)', note: 노무비 × 누적 표준시간 비율, status: approved}
+  OverheadCostAmount: {from: 'c.ovh_cost,run_sec', match: derived, transform: 'round(c.ovh_cost * sum(run_sec) over (partition by rout_cd, c.cost_ym order by oper_seq)
+      / sum(run_sec) over (partition by rout_cd, c.cost_ym), 2)', note: 경비 × 누적 표준시간 비율, status: approved}
+  StandardCostAmount: {from: 'c.mat_cost,c.lab_cost,c.ovh_cost,run_sec', match: derived, transform: 'round(c.mat_cost + (c.lab_cost + c.ovh_cost) * sum(run_sec) over
+      (partition by rout_cd, c.cost_ym order by oper_seq) / sum(run_sec) over (partition by rout_cd, c.cost_ym), 2)', note: 공정 단계 누적 원가, status: approved}
+  CurrencyCode: {from: c.curr_cd, match: normalized, code: CURR -> CurrencyCode, status: approved}
+excluded:
+- {column: oper_seq, reason: RoutingLine·StandardCost 명세에서 판정}
+- {column: setup_min, reason: RoutingLine·StandardCost 명세에서 판정}
+- {column: move_min, reason: RoutingLine·StandardCost 명세에서 판정}
+- {column: last_yn, reason: RoutingLine·StandardCost 명세에서 판정}
+note: 품목 표준원가 배부 — 재료비는 첫 공정에 전액, 가공비(노무+경비)는 라우팅 표준시간(run_sec) 누적 비율로 공정에 배부. 마지막 공정의 누적 원가 = 품목 표준원가. 공정 단계 원가는 ERP에 없어(작업장 임률 없음) 이 규칙으로 산출(S9 D-7, 2026-11-30)
