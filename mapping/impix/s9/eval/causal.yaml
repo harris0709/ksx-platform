@@ -1,0 +1,356 @@
+# 인과 유형표 세트(S9 D-3 A안 · E2E-08 "인과 질의: 파라미터 이상 → 로트 → 품질 — 수작업 대조 정확도 100%, 응답 p95 10초")
+#   경로 8종 × 방향(fwd 원인→결과 / bwd 결과→원인) + 조건(기간·공장·클레임) 변형. 경로마다 S7 규칙(R-xxx)과 같은 연결을 쓴다.
+#     C1 파라미터 이탈 ↔ 주조 LOT(R-020)      C2 LOT 계보 하우징 ↔ 완제품(R-001)     C3 LOT ↔ 설비(R-005)
+#     C4 생산실적 ↔ 영향 수주(R-010)          C5 보류 LOT ↔ 제조오더(R-030)          C6 불량 원인 ↔ 납기 리스크(R-100)
+#     C7 BOM 전개 ↔ 역전개(R-002·R-003)      C8 파라미터 → 로트 → 품질 전체 사슬(E2E-08)
+#   representative: E2E-08 대표 질의 — ⑤ 측정에서 repeat회 실행해 정확도 100%·p95를 잰다
+- id: CAU-00
+  path: C8
+  direction: fwd
+  condition: none
+  representative: true
+  repeat: 20
+  p95_s: 10
+  question: "DCM-02 금형온도 상한 초과(10월 초)가 어느 하우징 LOT을 거쳐 어느 완제품 LOT의 누설 불량으로 이어졌나? LOT별 누설 불량 수도 함께."
+  source: inferred
+  rule: [R-020, R-001, R-005]
+  kind: table
+  key: [housing_lot, fg_lot]
+  tol: 0
+  sql: |
+    with h as (
+      select distinct s."LotID" from ksx."OperationStart" s join ksx."OperationEnd" e using ("LotID", "OperationID")
+      join ksx."TraceParameter" t on t."EquipmentID" = s."EquipmentID" and t."EventDateTime" between s."OperationStartTime" and e."OperationEndTime"
+      join ksx."EquipmentParameter" p on p."ParameterID" = t."ParameterID"
+      where s."OperationID" = 'P100' and s."EquipmentID" = 'DCM-02' and p."ParameterName" = '금형온도' and t."ParameterValue" > p."USL")
+    select i."LotID" as housing_lot, pp."LotID" as fg_lot, e."DefectQuantity" as leak_defects
+    from h join ksx."ProductionPerformanceItem" i on i."LotID" = h."LotID"
+    join ksx."ProductionPerformance" pp using ("ProductionPerformanceID", "ProductionPerformanceSequence")
+    join ksx."OperationEnd" e on e."LotID" = pp."LotID" and e."OperationID" = 'A200' order by 1
+- id: CAU-01
+  path: C1
+  direction: fwd
+  condition: none
+  question: "다이캐스팅기 금형온도가 규격 상한을 넘던 동안 주조된 하우징 LOT은?"
+  source: inferred
+  rule: R-020
+  kind: table
+  key: [LotID]
+  sql: |
+    select distinct s."LotID" from ksx."OperationStart" s join ksx."OperationEnd" e using ("LotID", "OperationID")
+    join ksx."TraceParameter" t on t."EquipmentID" = s."EquipmentID" and t."EventDateTime" between s."OperationStartTime" and e."OperationEndTime"
+    join ksx."EquipmentParameter" p on p."ParameterID" = t."ParameterID"
+    where s."OperationID" = 'P100' and p."ParameterName" = '금형온도' and t."ParameterValue" > p."USL" order by 1
+- id: CAU-02
+  path: C1
+  direction: bwd
+  condition: none
+  question: "하우징 LOT H261006A1을 주조하는 동안 금형온도가 상한을 넘은 적이 있어? 있으면 횟수와 최대값은?"
+  source: inferred
+  rule: R-020
+  kind: table
+  key: [LotID]
+  tol: 0.1
+  sql: |
+    select s."LotID", count(*) as n, max(t."ParameterValue") as max_temp
+    from ksx."OperationStart" s join ksx."OperationEnd" e using ("LotID", "OperationID")
+    join ksx."TraceParameter" t on t."ParameterID" = s."EquipmentID" || '_MOLD_TEMP' and t."EventDateTime" between s."OperationStartTime" and e."OperationEndTime"
+    join ksx."EquipmentParameter" p on p."ParameterID" = t."ParameterID"
+    where s."LotID" = 'H261006A1' and s."OperationID" = 'P100' and t."ParameterValue" > p."USL" group by 1
+- id: CAU-03
+  path: C1
+  direction: fwd
+  condition: period
+  question: "10월 1일~4일 사이에 금형온도 이탈 중 주조된 하우징 LOT만 보여줘"
+  source: inferred
+  rule: R-020
+  kind: table
+  key: [LotID]
+  sql: |
+    select distinct s."LotID" from ksx."OperationStart" s join ksx."OperationEnd" e using ("LotID", "OperationID")
+    join ksx."TraceParameter" t on t."EquipmentID" = s."EquipmentID" and t."EventDateTime" between s."OperationStartTime" and e."OperationEndTime"
+    join ksx."EquipmentParameter" p on p."ParameterID" = t."ParameterID"
+    where s."OperationID" = 'P100' and p."ParameterName" = '금형온도' and t."ParameterValue" > p."USL"
+      and s."OperationStartTime" >= '2026-10-01' and s."OperationStartTime" < '2026-10-05' order by 1
+- id: CAU-04
+  path: C2
+  direction: fwd
+  condition: none
+  question: "하우징 LOT H261012A1로 조립한 완제품 LOT은?"
+  source: inferred
+  rule: R-001
+  kind: table
+  key: [fg_lot]
+  sql: |
+    select pp."LotID" as fg_lot from ksx."ProductionPerformanceItem" i join ksx."ProductionPerformance" pp using ("ProductionPerformanceID", "ProductionPerformanceSequence")
+    where i."LotID" = 'H261012A1'
+- id: CAU-05
+  path: C2
+  direction: bwd
+  condition: none
+  question: "완제품 LOT E261020B1의 하우징 LOT은?"
+  source: inferred
+  rule: R-001
+  kind: table
+  key: [housing_lot]
+  sql: |
+    select i."LotID" as housing_lot from ksx."ProductionPerformanceItem" i join ksx."ProductionPerformance" pp using ("ProductionPerformanceID", "ProductionPerformanceSequence")
+    where pp."LotID" = 'E261020B1'
+- id: CAU-06
+  path: C2
+  direction: fwd
+  condition: plant
+  question: "1공장에서 10월 9일에 주조를 시작한 하우징 LOT들은 2공장의 어느 완제품 LOT이 됐어?"
+  source: inferred
+  rule: R-001
+  kind: table
+  key: [housing_lot, fg_lot]
+  sql: |
+    select i."LotID" as housing_lot, pp."LotID" as fg_lot
+    from ksx."OperationStart" s join ksx."ProductionPerformanceItem" i on i."LotID" = s."LotID"
+    join ksx."ProductionPerformance" pp using ("ProductionPerformanceID", "ProductionPerformanceSequence")
+    where s."OperationID" = 'P100' and s."PlantID" = 'P1' and s."OperationStartTime"::date = '2026-10-09' order by 1
+- id: CAU-07
+  path: C3
+  direction: fwd
+  condition: none
+  question: "완제품 LOT E261005A2와 그 하우징이 거친 설비를 공정 순서대로 보여줘"
+  source: inferred
+  rule: [R-001, R-005]
+  kind: table
+  key: [LotID, OperationID]
+  sql: |
+    with l as (
+      select 'E261005A2'::text as "LotID"
+      union select i."LotID" from ksx."ProductionPerformanceItem" i join ksx."ProductionPerformance" pp using ("ProductionPerformanceID", "ProductionPerformanceSequence")
+      where pp."LotID" = 'E261005A2')
+    select s."LotID", s."OperationID", s."EquipmentID" from ksx."OperationStart" s join l using ("LotID") order by s."OperationStartTime"
+- id: CAU-08
+  path: C3
+  direction: bwd
+  condition: period
+  question: "10월 16일 CNC-03에서 가공된 LOT은?"
+  source: inferred
+  rule: R-005
+  kind: table
+  key: [LotID]
+  sql: |
+    select s."LotID" from ksx."OperationStart" s where s."EquipmentID" = 'CNC-03' and s."OperationStartTime"::date = '2026-10-16' order by 1
+- id: CAU-09
+  path: C3
+  direction: bwd
+  condition: none
+  question: "누설시험기 LKT-02를 거친 보류 LOT이 있어?"
+  source: inferred
+  rule: R-005
+  kind: table
+  key: [LotID]
+  sql: |
+    select s."LotID" from ksx."OperationStart" s join ksx."Lot" l using ("LotID") where s."EquipmentID" = 'LKT-02' and l."LotState" = 'HOLD' order by 1
+- id: CAU-10
+  path: C4
+  direction: fwd
+  condition: none
+  question: "보류 LOT E261005A1의 생산실적이 영향을 주는 수주는?"
+  source: inferred
+  rule: R-010
+  kind: table
+  key: [SalesDocumentNumber]
+  sql: |
+    select distinct p."SalesDocumentNumber" from ksx."ProductionPerformance" pp join ksx."ProductionOrder" p using ("ProductionOrderID", "ProductionOrderSequence")
+    where pp."LotID" = 'E261005A1' and p."SalesDocumentNumber" is not null
+- id: CAU-11
+  path: C4
+  direction: bwd
+  condition: none
+  question: "수주 SO260930001에 연결된 생산실적의 LOT은?"
+  source: inferred
+  rule: R-010
+  kind: table
+  key: [LotID]
+  sql: |
+    select distinct pp."LotID" from ksx."ProductionPerformance" pp join ksx."ProductionOrder" p using ("ProductionOrderID", "ProductionOrderSequence")
+    where p."SalesDocumentNumber" = 'SO260930001' order by 1
+- id: CAU-12
+  path: C4
+  direction: fwd
+  condition: plant
+  question: "1공장 하우징 LOT H261012B1의 생산실적은 어느 수주에 영향을 줘?"
+  source: inferred
+  rule: R-010
+  kind: table
+  key: [SalesDocumentNumber]
+  sql: |
+    select distinct p."SalesDocumentNumber" from ksx."ProductionPerformance" pp join ksx."ProductionOrder" p using ("ProductionOrderID", "ProductionOrderSequence")
+    where pp."LotID" = 'H261012B1' and p."SalesDocumentNumber" is not null
+- id: CAU-13
+  path: C5
+  direction: fwd
+  condition: none
+  question: "보류 LOT이 속한 제조오더와 그 오더의 지시 수량은?"
+  source: inferred
+  rule: R-030
+  kind: table
+  key: [LotID, ProductionOrderID]
+  tol: 0
+  sql: |
+    select l."LotID", p."ProductionOrderID", p."ProductionOrderQuantity" as qty from ksx."Lot" l join ksx."ProductionOrder" p using ("ProductionOrderID")
+    where l."LotState" = 'HOLD' order by 1
+- id: CAU-14
+  path: C5
+  direction: bwd
+  condition: none
+  question: "제조오더 MO261006001에 보류된 LOT이 있어?"
+  source: inferred
+  rule: R-030
+  kind: table
+  key: [LotID]
+  sql: select "LotID" from ksx."Lot" where "ProductionOrderID" = 'MO261006001' and "LotState" = 'HOLD'
+- id: CAU-15
+  path: C5
+  direction: bwd
+  condition: period
+  question: "10월 1일~5일에 시작한 제조오더 중 보류 LOT이 있는 오더는?"
+  source: inferred
+  rule: R-030
+  kind: table
+  key: [ProductionOrderID]
+  sql: |
+    select distinct p."ProductionOrderID" from ksx."ProductionOrder" p join ksx."Lot" l using ("ProductionOrderID")
+    where l."LotState" = 'HOLD' and p."ScheduleStartDateTime" between '2026-10-01' and '2026-10-05' order by 1
+- id: CAU-16
+  path: C6
+  direction: fwd
+  condition: none
+  question: "불량률 2%를 넘은 생산실적 때문에 납기(10-27까지)가 위험해진 수주라인은?"
+  source: inferred
+  rule: R-100
+  kind: table
+  key: [SalesDocumentNumber]
+  sql: |
+    select distinct p."SalesDocumentNumber" from ksx."ProductionPerformance" pp
+    join ksx."ProductionOrder" p using ("ProductionOrderID", "ProductionOrderSequence")
+    join ksx."SalesOrderLine" sl on sl."SalesDocumentNumber" = p."SalesDocumentNumber" and sl."SalesDocumentSequence" = p."SalesDocumentSequence"
+    where pp."ProducedQuantity" > 0 and pp."DefectQuantity" / pp."ProducedQuantity" > 0.02 and sl."RequestedDeliveryDate" <= date '2026-10-27' order by 1
+- id: CAU-17
+  path: C6
+  direction: bwd
+  condition: none
+  question: "수주 SO260929001의 납기 리스크는 어느 LOT·공정의 불량 때문이야? 불량률(양품 대비)도."
+  source: inferred
+  rule: R-100
+  kind: table
+  key: [LotID, OperationID]
+  tol: 0.1
+  sql: |
+    select pp."LotID", pp."OperationID", round(100 * pp."DefectQuantity" / pp."ProducedQuantity", 1) as rate_pct
+    from ksx."ProductionPerformance" pp join ksx."ProductionOrder" p using ("ProductionOrderID", "ProductionOrderSequence")
+    where p."SalesDocumentNumber" = 'SO260929001' and pp."ProducedQuantity" > 0 and pp."DefectQuantity" / pp."ProducedQuantity" > 0.02 order by 1, 2
+- id: CAU-18
+  path: C6
+  direction: fwd
+  condition: period
+  question: "9월에 납기 리스크(불량률 2% 초과 실적 + 요청 납기 9월)에 걸린 수주가 있었어?"
+  source: inferred
+  rule: R-100
+  kind: table
+  key: [SalesDocumentNumber]
+  note: "없음 — 9월 요청 납기 수주에는 불량률 2% 초과 실적이 없다"
+  sql: |
+    select distinct p."SalesDocumentNumber" from ksx."ProductionPerformance" pp
+    join ksx."ProductionOrder" p using ("ProductionOrderID", "ProductionOrderSequence")
+    join ksx."SalesOrderLine" sl on sl."SalesDocumentNumber" = p."SalesDocumentNumber" and sl."SalesDocumentSequence" = p."SalesDocumentSequence"
+    where pp."ProducedQuantity" > 0 and pp."DefectQuantity" / pp."ProducedQuantity" > 0.02 and sl."RequestedDeliveryDate" between '2026-09-01' and '2026-09-30'
+- id: CAU-19
+  path: C7
+  direction: fwd
+  condition: none
+  question: "EWP-B200 1대를 원자재·소모품까지 펼치면 무엇이 얼마나 들어가?"
+  source: inferred
+  rule: [R-002, R-003]
+  kind: table
+  key: [ChildItemID]
+  tol: 0.001
+  sql: |
+    with recursive x(item, qty) as (
+      select l."ChildItemID", l."ActualRequirementQuantity"::numeric from ksx."BOMLine" l
+       where l."BOMID" = 'EWP-B200' and l."ValidStartDateTime" <= :as_of and coalesce(l."ValidEndDateTime", :as_of) >= :as_of
+      union all
+      select l."ChildItemID", x.qty * l."ActualRequirementQuantity" from x join ksx."BOMLine" l on l."BOMID" = x.item)
+    select x.item as "ChildItemID", round(sum(x.qty), 3) as qty from x join ksx."ItemMaster" i on i."ItemID" = x.item
+    where i."ItemType" in ('RM', 'CON') group by 1 order by 1
+- id: CAU-20
+  path: C7
+  direction: bwd
+  condition: none
+  question: "커넥터 CON-3P가 들어가는 제품과 BOM 버전은?"
+  source: inferred
+  rule: [R-002, R-003]
+  kind: table
+  key: [BOMID, BOMRevisionNumber]
+  sql: select "BOMID", "BOMRevisionNumber" from ksx."BOMLine" where "ChildItemID" = 'CON-3P' order by 1, 2
+- id: CAU-21
+  path: C7
+  direction: bwd
+  condition: period
+  question: "2026-07-01 이전(BOM 001 유효 기간)에 EWP-A100에 쓰이던 자품목은?"
+  source: inferred
+  rule: R-002
+  kind: table
+  key: [ChildItemID]
+  sql: |
+    select "ChildItemID" from ksx."BOMLine" where "BOMID" = 'EWP-A100' and "ValidStartDateTime" <= '2026-06-30' and coalesce("ValidEndDateTime", 'infinity') >= '2026-06-30' order by 1
+- id: CAU-22
+  path: C8
+  direction: bwd
+  condition: none
+  question: "보류 LOT E261005A1의 누설 불량은 어느 설비·파라미터 이상에서 시작됐어? 근거 값도."
+  source: inferred
+  rule: [R-001, R-005, R-020]
+  kind: table
+  key: [housing_lot, EquipmentID]
+  tol: 0.1
+  sql: |
+    select i."LotID" as housing_lot, s."EquipmentID", count(*) filter (where t."ParameterValue" > p."USL") as over_usl, max(t."ParameterValue") as max_temp
+    from ksx."ProductionPerformance" pp join ksx."ProductionPerformanceItem" i using ("ProductionPerformanceID", "ProductionPerformanceSequence")
+    join ksx."OperationStart" s on s."LotID" = i."LotID" and s."OperationID" = 'P100'
+    join ksx."OperationEnd" e on e."LotID" = s."LotID" and e."OperationID" = 'P100'
+    join ksx."TraceParameter" t on t."ParameterID" = s."EquipmentID" || '_MOLD_TEMP' and t."EventDateTime" between s."OperationStartTime" and e."OperationEndTime"
+    join ksx."EquipmentParameter" p on p."ParameterID" = t."ParameterID"
+    where pp."LotID" = 'E261005A1' group by 1, 2
+- id: CAU-23
+  path: C8
+  direction: bwd
+  condition: claim
+  question: "고객 클레임 CL2610-003(필드 반송)의 LOT 계보에 금형온도 이상이 있었어?"
+  source: inferred
+  rule: [R-001, R-020]
+  kind: table
+  key: [housing_lot]
+  tol: 0
+  note: "이상 없음 — 하우징 H261005A2는 DCM-03 주조, 규격 이탈 0회(필드 반송은 이음 불량)"
+  sql: |
+    select i."LotID" as housing_lot, s."EquipmentID", count(*) filter (where t."ParameterValue" > p."USL") as over_usl
+    from ext."CustomerComplaint" c join ksx."ProductionPerformance" pp on pp."LotID" = c."LotID"
+    join ksx."ProductionPerformanceItem" i using ("ProductionPerformanceID", "ProductionPerformanceSequence")
+    join ksx."OperationStart" s on s."LotID" = i."LotID" and s."OperationID" = 'P100'
+    join ksx."OperationEnd" e on e."LotID" = s."LotID" and e."OperationID" = 'P100'
+    join ksx."TraceParameter" t on t."ParameterID" = s."EquipmentID" || '_MOLD_TEMP' and t."EventDateTime" between s."OperationStartTime" and e."OperationEndTime"
+    join ksx."EquipmentParameter" p on p."ParameterID" = t."ParameterID"
+    where c."CustomerComplaintID" = 'CL2610-003' group by 1, 2
+- id: CAU-24
+  path: C8
+  direction: fwd
+  condition: plant
+  question: "1공장 CNC-03 진동 상승(10-14~16) 기간에 가공한 하우징으로 만든 2공장 완제품 LOT과 그 누설 불량 수는?"
+  source: inferred
+  rule: [R-001, R-005]
+  kind: table
+  key: [housing_lot, fg_lot]
+  tol: 0
+  sql: |
+    select s."LotID" as housing_lot, pp."LotID" as fg_lot, e."DefectQuantity" as leak_defects
+    from ksx."OperationStart" s join ksx."ProductionPerformanceItem" i on i."LotID" = s."LotID"
+    join ksx."ProductionPerformance" pp using ("ProductionPerformanceID", "ProductionPerformanceSequence")
+    join ksx."OperationEnd" e on e."LotID" = pp."LotID" and e."OperationID" = 'A200'
+    where s."EquipmentID" = 'CNC-03' and s."OperationStartTime" >= '2026-10-14' and s."OperationStartTime" < '2026-10-16 10:15' order by 1

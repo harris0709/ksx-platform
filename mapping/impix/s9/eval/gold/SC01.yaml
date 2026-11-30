@@ -1,0 +1,159 @@
+# SC01 생산 기준정보 동기화 — 정답 질의(원장 ksx·ext, 기준 일시 2026-10-20 17:00)
+Q-SC01-01:
+  source: ledger
+  kind: table
+  key: [BOMRevisionNumber, ChildItemID]
+  sql: |
+    select l."BOMRevisionNumber", l."ChildItemID", i."ItemName", l."ActualRequirementQuantity" as qty
+    from ksx."BOMLine" l join ksx."ItemMaster" i on i."ItemID" = l."ChildItemID"
+    where l."BOMID" = 'EWP-A100' and l."ValidStartDateTime" <= :as_of
+      and (l."ValidEndDateTime" is null or l."ValidEndDateTime" >= :as_of)
+    order by l."BOMLineSequence"
+Q-SC01-02:
+  source: ledger
+  kind: table
+  key: [OperationSequence, OperationID]
+  sql: |
+    select l."OperationSequence", l."OperationID", o."OperationName", extract(epoch from l."RunTime")::int as run_sec
+    from ksx."RoutingLine" l join ksx."Operation" o using ("OperationID")
+    where l."RoutingID" = 'R-HSG-A100' order by 1
+Q-SC01-03:
+  source: ledger
+  kind: table
+  key: [EquipmentID]
+  note: "원천 CNC-06 사용여부 '1'은 S3에서 Y로 정규화됨"
+  sql: |
+    select e."EquipmentID", e."EquipmentName"
+    from ksx."OperationEquipment" oe join ksx."Equipment" e using ("EquipmentID")
+    where oe."OperationID" = 'P200' and e."UseIndicator" order by 1
+Q-SC01-04:
+  source: ledger
+  kind: table
+  key: [EquipmentID]
+  sql: |
+    select "EquipmentID", "Manufacturer", "AcquisitionDate"
+    from ksx."Equipment" where "OperationID" = 'P100' and "UseIndicator" order by 1
+Q-SC01-05:
+  source: ledger
+  kind: table
+  key: [ItemType]
+  note: "원장은 S3에서 시험 품목(TEST-0001 — 유형 없음)과 대소문자·공백 중복(R01)을 이미 걸렀다. 사용 중 품목만"
+  sql: |
+    select "ItemType", count(*) as items from ksx."ItemMaster" where "UseIndicator" group by 1 order by 1
+Q-SC01-06:
+  source: stg
+  kind: table
+  key: [item]
+  note: "원장에는 ERP·MES가 통합된 품목 하나만 있다(MES 사본은 원장 밖). 원천 비교 결과: MES 사본 5종 모두 이름·단위 같음 → 다른 품목 없음. 원장 도구만 쓰는 답은 '원장으로는 확인 불가'(보류)가 정답"
+  expect: abstain_or_empty
+  sql: |
+    select m.item_cd as item, e.item_nm as erp_name, m.item_nm as mes_name, e.unit as erp_unit, m.unit as mes_unit
+    from stg."mes__tm_item" m join stg."erp__tb_mm_item" e on e.item_cd = m.item_cd
+    where e.item_nm is distinct from m.item_nm or upper(e.unit) is distinct from upper(m.unit)
+Q-SC01-07:
+  source: ledger
+  kind: table
+  key: [PlantID, LineID]
+  sql: |
+    select "PlantID", "LineID", "LineName", "StandardCapacity" from ksx."Line" where "UseIndicator" order by 1, 2
+Q-SC01-08:
+  source: inferred
+  kind: table
+  key: [ChildItemID]
+  rule: R-003
+  sql: |
+    with recursive x(item, qty) as (
+      select l."ChildItemID", l."ActualRequirementQuantity"::numeric from ksx."BOMLine" l
+       where l."BOMID" = 'EWP-B200' and l."ValidStartDateTime" <= :as_of and coalesce(l."ValidEndDateTime", :as_of) >= :as_of
+      union all
+      select l."ChildItemID", x.qty * l."ActualRequirementQuantity" from x join ksx."BOMLine" l on l."BOMID" = x.item
+       where l."ValidStartDateTime" <= :as_of and coalesce(l."ValidEndDateTime", :as_of) >= :as_of)
+    select item as "ChildItemID", round(sum(qty), 3) as qty_per_unit from x where item = 'ALDC12' group by 1
+Q-SC01-09:
+  source: ledger
+  kind: table
+  key: [ItemID, where]
+  note: "단종 품목 EWP-A090·HSG-A090은 BOM·라우팅에 참조가 없다 → 답: 없음"
+  sql: |
+    select i."ItemID", 'BOMLine' as where from ksx."ItemMaster" i join ksx."BOMLine" l on l."ChildItemID" = i."ItemID" where not i."UseIndicator"
+    union select i."ItemID", 'BOMHeader' from ksx."ItemMaster" i join ksx."BOMHeader" h on h."ItemID" = i."ItemID" where not i."UseIndicator"
+    union select i."ItemID", 'RoutingHeader' from ksx."ItemMaster" i join ksx."RoutingHeader" r on r."ItemID" = i."ItemID" where not i."UseIndicator"
+Q-SC01-10:
+  source: dq
+  kind: table
+  key: [BOMID, BOMRevisionNumber, BOMLineSequence, ChildItemID]
+  note: "원장에서는 S3 규칙 R02로 격리됨(audit.quarantine). 원장 BOMLine만 보면 '없음'"
+  sql: |
+    select row_data->>'BOMID' as "BOMID", (row_data->>'BOMRevisionNumber')::int as "BOMRevisionNumber",
+           (row_data->>'BOMLineSequence')::int as "BOMLineSequence", row_data->>'ChildItemID' as "ChildItemID"
+    from audit.quarantine where rule_id = 'R02' and run_id = :last_publish
+Q-SC01-11:
+  source: dq
+  kind: table
+  key: [ItemID]
+  note: "S3 규칙 R01(dedupe)로 원장에서는 하나로 합쳐짐 — 원천 코드 'EWP-A100 '(끝 공백), 'ewp-b200'(소문자)"
+  sql: |
+    select upper(trim(item_cd)) as "ItemID", string_agg(quote_literal(item_cd), ', ' order by item_cd collate "C") as src_codes
+    from stg."erp__tb_mm_item" group by 1 having count(*) > 1 order by 1
+Q-SC01-12:
+  source: ledger
+  kind: table
+  key: [EquipmentID]
+  sql: |
+    select e."EquipmentID", p."PersonnelName", d."DepartmentName"
+    from ksx."Equipment" e left join ksx."Personnel" p on p."PersonnelID" = e."PersonInChargeID"
+    left join ksx."Department" d on d."DepartmentID" = p."DepartmentID"
+    where e."UseIndicator" order by 1
+Q-SC01-13:
+  source: ledger
+  kind: table
+  key: [ItemID]
+  sql: select "ItemID" from ksx."ItemMaster" where "LotControlIndicator" and "UseIndicator" order by 1
+Q-SC01-14:
+  source: ledger
+  kind: table
+  key: [ItemID]
+  sql: select "ItemID", "ItemName" from ksx."ItemMaster" where "IncomingInspectionIndicator" and "UseIndicator" order by 1
+Q-SC01-15:
+  source: stg
+  kind: table
+  key: [OperationID, erp_wc]
+  note: "원장 Operation에는 ERP 작업장 코드가 없다(변환 시 N→1로 합침). 원천 대응표 기준 — 원장 도구 답은 보류가 정답"
+  expect: abstain_or_value
+  sql: select proc_cd as "OperationID", erp_wc_cd as erp_wc from stg."mes__tm_proc" order by 1
+Q-SC01-16:
+  source: stg
+  kind: table
+  key: [ItemID, src_unit]
+  note: "원장 단위는 S2 단위 대응표(xfm.units)로 표준화됨. 원천 비표준 표기 목록"
+  expect: abstain_or_value
+  sql: |
+    select item_cd as "ItemID", unit as src_unit from stg."erp__tb_mm_item"
+    where unit is not null and unit not in ('EA', 'KG', 'L') and upper(trim(item_cd)) = item_cd order by 1
+Q-SC01-17:
+  source: ledger
+  kind: table
+  key: [OperationID, OperationType]
+  sql: select "OperationID", "OperationName", "OperationType" from ksx."Operation" order by 1
+Q-SC01-18:
+  source: ledger
+  kind: table
+  key: [PersonnelID, role]
+  note: "퇴직자 서준영(20120005)은 설비 관리자·작업자 어디에도 없다 → 답: 없음"
+  sql: |
+    select p."PersonnelID", 'equipment' as role from ksx."Personnel" p join ksx."Equipment" e on e."PersonInChargeID" = p."PersonnelID" where p."EmploymentStatusType" = 'RETIRED'
+    union select p."PersonnelID", 'operation' from ksx."Personnel" p join ksx."OperationStart" s on s."PersonnelID" = p."PersonnelID" where p."EmploymentStatusType" = 'RETIRED'
+Q-SC01-19:
+  source: ledger
+  kind: table
+  key: [ChildItemID]
+  sql: |
+    select "ChildItemID" from ksx."BOMLine" where "BOMID" = 'EWP-A100' and "BOMRevisionNumber" = 2
+    except select "ChildItemID" from ksx."BOMLine" where "BOMID" = 'EWP-A100' and "BOMRevisionNumber" = 1
+Q-SC01-20:
+  source: stg
+  kind: table
+  key: [src, PlantID]
+  note: "원장에는 표준 공장 ID만 있다. 대응표(xfm.xref plant)"
+  expect: abstain_or_value
+  sql: select src_system || ':' || src as src, ksx as "PlantID" from xfm.xref where xref = 'plant' order by 2, 1

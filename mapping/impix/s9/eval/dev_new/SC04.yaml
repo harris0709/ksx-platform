@@ -1,0 +1,265 @@
+# 신규 개발 질문 — SC04 설비 상태·알람 (개발 세트 전용)
+- id: D-SC04-{n}
+  scenario: SC04
+  type: 진단
+  variant: paraphrase
+  base: Q-SC04-03
+  source: ledger
+  kind: table
+  key: [ErrorCode, start]
+  tol: 1
+  each:
+    - { n: "01", eq: CNC-05, alias: "MCT 5호" }
+    - { n: "02", eq: WSH-01, alias: "세척기" }
+    - { n: "03", eq: LKT-02, alias: "누설시험기 2호" }
+  question: "{alias}({eq}) 고장 내역 — 오류코드와 멈춘 시간은?"
+  sql: |
+    select s."ErrorCode", x."StateStartDateTime" as start, round(extract(epoch from x."StateEndDateTime" - x."StateStartDateTime") / 60) as down_min
+    from ksx."EquipmentState" s join ext."EquipmentStateExt" x using ("EquipmentStateID")
+    where s."EquipmentID" = '{eq}' and s."EquipmentState" = 'DOWN' order by 2
+- id: D-SC04-04
+  scenario: SC04
+  type: 집계
+  variant: plant
+  base: Q-SC04-01
+  source: ledger
+  kind: table
+  key: [EquipmentID]
+  tol: 0.05
+  question: "2공장 설비들의 10월 가동률(가동 ÷ 계획 비가동 뺀 시간)은?"
+  sql: |
+    with st as (
+      select s."EquipmentID", s."EquipmentState" as state,
+             extract(epoch from least(coalesce(x."StateEndDateTime", :as_of), :as_of) - greatest(x."StateStartDateTime", timestamp '2026-10-01')) / 60 as m
+      from ksx."EquipmentState" s join ext."EquipmentStateExt" x using ("EquipmentStateID") join ksx."Equipment" e using ("EquipmentID")
+      where e."UseIndicator" and e."PlantID" = 'P2' and x."StateStartDateTime" < :as_of and coalesce(x."StateEndDateTime", :as_of) > '2026-10-01')
+    select "EquipmentID", round(100 * sum(m) filter (where state = 'RUN') / nullif(sum(m) filter (where state <> 'NONSCHED'), 0), 2) as pct
+    from st group by 1 order by 1
+- id: D-SC04-05
+  scenario: SC04
+  type: 집계
+  variant: period
+  base: Q-SC04-01
+  source: ledger
+  kind: table
+  key: [EquipmentID]
+  tol: 0.05
+  question: "10월 둘째 주(10-05~10-11) 다이캐스팅기 가동률은?"
+  sql: |
+    with st as (
+      select s."EquipmentID", s."EquipmentState" as state,
+             extract(epoch from least(coalesce(x."StateEndDateTime", :as_of), timestamp '2026-10-12') - greatest(x."StateStartDateTime", timestamp '2026-10-05')) / 60 as m
+      from ksx."EquipmentState" s join ext."EquipmentStateExt" x using ("EquipmentStateID") join ksx."Equipment" e using ("EquipmentID")
+      where e."UseIndicator" and e."OperationID" = 'P100' and x."StateStartDateTime" < '2026-10-12' and coalesce(x."StateEndDateTime", :as_of) > '2026-10-05')
+    select "EquipmentID", round(100 * sum(m) filter (where state = 'RUN') / nullif(sum(m) filter (where state <> 'NONSCHED'), 0), 2) as pct
+    from st group by 1 order by 1
+- id: D-SC04-06
+  scenario: SC04
+  type: 집계
+  variant: paraphrase
+  base: Q-SC04-25
+  source: ledger
+  kind: table
+  key: [EquipmentID]
+  tol: 0.1
+  question: "10월에 가장 적게 돌아간 설비 3대와 가동 시간은?"
+  sql: |
+    select s."EquipmentID",
+           round(sum(extract(epoch from least(coalesce(x."StateEndDateTime", :as_of), :as_of) - greatest(x."StateStartDateTime", timestamp '2026-10-01'))) / 3600, 1) as run_h
+    from ksx."EquipmentState" s join ext."EquipmentStateExt" x using ("EquipmentStateID")
+    where s."EquipmentState" = 'RUN' and x."StateStartDateTime" < :as_of and coalesce(x."StateEndDateTime", :as_of) > '2026-10-01'
+    group by 1 order by 2 limit 3
+- id: D-SC04-07
+  scenario: SC04
+  type: 집계
+  variant: period
+  base: Q-SC04-25
+  source: ledger
+  kind: table
+  key: [EquipmentID]
+  tol: 0.1
+  question: "9월(MES 도입 후) 가동시간 상위 3대 설비는?"
+  sql: |
+    select s."EquipmentID",
+           round(sum(extract(epoch from least(coalesce(x."StateEndDateTime", :as_of), timestamp '2026-10-01') - greatest(x."StateStartDateTime", timestamp '2026-09-01'))) / 3600, 1) as run_h
+    from ksx."EquipmentState" s join ext."EquipmentStateExt" x using ("EquipmentStateID")
+    where s."EquipmentState" = 'RUN' and x."StateStartDateTime" < '2026-10-01' and coalesce(x."StateEndDateTime", :as_of) > '2026-09-01'
+    group by 1 order by 2 desc limit 3
+- id: D-SC04-08
+  scenario: SC04
+  type: 조회
+  variant: paraphrase
+  base: Q-SC04-06
+  source: ledger
+  kind: table
+  key: [EquipmentID]
+  tol: 0
+  question: "설비마다 예방보전을 몇 번 했어?"
+  sql: |
+    select "EquipmentID", count(*) as pm from ksx."EquipmentState" where "EquipmentState" = 'PM' group by 1 order by 1
+- id: D-SC04-09
+  scenario: SC04
+  type: 집계
+  variant: paraphrase
+  base: Q-SC04-08
+  source: ledger
+  kind: table
+  key: [d]
+  tol: 0
+  question: "금형온도 상한 초과 알람이 날짜별로 몇 번씩 울렸어?"
+  sql: |
+    select "EventDateTime"::date as d, count(*) as n from ksx."Alarm"
+    where "AlarmID" like '%-ON' and "ErrorCode" = 'EQ-003' and "ErrorMessage" like '%(USL 240)%' group by 1 order by 1
+- id: D-SC04-10
+  scenario: SC04
+  type: 집계
+  variant: paraphrase
+  base: Q-SC04-19
+  source: ledger
+  kind: table
+  key: [OperationID]
+  tol: 0
+  question: "공정별로 고장이 몇 번 났어?"
+  sql: |
+    select e."OperationID", count(*) as fails from ksx."EquipmentState" s join ksx."Equipment" e using ("EquipmentID")
+    where s."EquipmentState" = 'DOWN' group by 1 order by 2 desc, 1
+- id: D-SC04-11
+  scenario: SC04
+  type: 집계
+  variant: paraphrase
+  base: Q-SC04-14
+  source: ledger
+  kind: table
+  key: [EquipmentState]
+  tol: 0
+  question: "로컬(현장) 제어로 돌린 상태 기록은 어떤 상태들이고 몇 건이야?"
+  sql: |
+    select "EquipmentControlMode", "EquipmentState", count(*) as n from ksx."EquipmentState" where "EquipmentControlMode" = 'LOCAL' group by 1, 2 order by 2
+- id: D-SC04-12
+  scenario: SC04
+  type: 추적
+  variant: paraphrase
+  base: Q-SC04-16
+  source: ledger
+  kind: table
+  key: [EquipmentID]
+  tol: 1
+  question: "CNC-03 공구마모 고장은 몇 시에 시작해서 얼마 동안 멈췄어?"
+  sql: |
+    select s."EquipmentID", x."StateStartDateTime" as start, round(extract(epoch from x."StateEndDateTime" - x."StateStartDateTime") / 60) as down_min
+    from ksx."EquipmentState" s join ext."EquipmentStateExt" x using ("EquipmentStateID")
+    where s."EquipmentID" = 'CNC-03' and s."EquipmentState" = 'DOWN' and s."ErrorCode" = 'EQ-007'
+- id: D-SC04-13
+  scenario: SC04
+  type: 진단
+  variant: paraphrase
+  base: Q-SC04-18
+  source: ledger
+  kind: text
+  question: "금형 교체 같은 셋업 시간은 설비 상태에서 어떻게 보이나?"
+  rubric: ["설비 상태에 셋업(SETUP) 구분이 없음 — 원천 공백, 셋업 시간은 대기(IDLE)로 기록됨"]
+  sql: select "EquipmentState", count(*) as n from ksx."EquipmentState" group by 1 order by 1
+- id: D-SC04-14
+  scenario: SC04
+  type: 집계
+  variant: new
+  source: ledger
+  kind: number
+  tol: 0.1
+  question: "10월에 모든 설비가 보전(PM)으로 쓴 시간은 합쳐서 몇 시간이야?"
+  sql: |
+    select round(sum(extract(epoch from least(coalesce(x."StateEndDateTime", :as_of), :as_of) - greatest(x."StateStartDateTime", timestamp '2026-10-01'))) / 3600, 1) as pm_h
+    from ksx."EquipmentState" s join ext."EquipmentStateExt" x using ("EquipmentStateID")
+    where s."EquipmentState" = 'PM' and x."StateStartDateTime" < :as_of and coalesce(x."StateEndDateTime", :as_of) > '2026-10-01'
+- id: D-SC04-15
+  scenario: SC04
+  type: 집계
+  variant: new
+  source: ledger
+  kind: table
+  key: [AlarmSeverityCode]
+  tol: 0
+  question: "알람 중요도별 발생 건수는?"
+  sql: |
+    select x."AlarmSeverityCode", count(*) as n from ksx."Alarm" a join ext."AlarmExt" x using ("AlarmID")
+    where a."AlarmID" like '%-ON' group by 1 order by 1
+- id: D-SC04-16
+  scenario: SC04
+  type: 진단
+  variant: causal
+  source: ledger
+  kind: table
+  key: [EquipmentID, LotID]
+  question: "고장 직후 1시간 안에 같은 설비에서 처리를 시작한 LOT이 있어?"
+  note: "고장 → 재가동 직후 LOT(품질 확인 대상)"
+  sql: |
+    select s."EquipmentID", x."StateEndDateTime" as start, os."LotID"
+    from ksx."EquipmentState" s join ext."EquipmentStateExt" x using ("EquipmentStateID")
+    join ksx."OperationStart" os on os."EquipmentID" = s."EquipmentID" and os."OperationStartTime" >= x."StateEndDateTime" and os."OperationStartTime" < x."StateEndDateTime" + interval '1 hour'
+    where s."EquipmentState" = 'DOWN' order by 1, 2
+- id: D-SC04-17
+  scenario: SC04
+  type: 조회
+  variant: new
+  source: ledger
+  kind: table
+  key: [EquipmentID]
+  question: "알람이 한 번도 없었던 설비는?"
+  sql: |
+    select e."EquipmentID" from ksx."Equipment" e where e."UseIndicator"
+      and not exists (select 1 from ksx."Alarm" a where a."EquipmentID" = e."EquipmentID") order by 1
+- id: D-SC04-18
+  scenario: SC04
+  type: 집계
+  variant: boundary
+  base: Q-SC04-03
+  source: ledger
+  kind: table
+  key: [EquipmentID, start]
+  tol: 1
+  question: "정지 시간이 1시간을 넘은 고장은?"
+  sql: |
+    select s."EquipmentID", x."StateStartDateTime" as start, round(extract(epoch from x."StateEndDateTime" - x."StateStartDateTime") / 60) as down_min
+    from ksx."EquipmentState" s join ext."EquipmentStateExt" x using ("EquipmentStateID")
+    where s."EquipmentState" = 'DOWN' and x."StateEndDateTime" - x."StateStartDateTime" > interval '1 hour' order by 2
+- id: D-SC04-19
+  scenario: SC04
+  type: 조회
+  variant: abstain
+  source: none
+  kind: text
+  expect: abstain
+  question: "DCM-02 금형 교체 주기는 몇 쇼트마다야?"
+  rubric: ["금형 쇼트 수·교체 주기는 원장에 없음 — 확인 불가 + 이유"]
+- id: D-SC04-20
+  scenario: SC04
+  type: 판단
+  variant: new
+  source: ledger
+  kind: text
+  question: "MCT 6대 중 공구·스핀들 점검을 먼저 해야 할 설비는?"
+  rubric:
+    - "스핀들부하 관리상한 초과가 CNC-03에서 가장 많음(17회, 다른 MCT는 9회 안팎)을 근거로 제시"
+    - "CNC-03은 진동 관리상한 초과(10-14부터)와 공구마모 고장(10-16) 이력도 있음 — 근거 비교로 우선순위 판단"
+  sql: |
+    select t."EquipmentID", count(*) filter (where t."ParameterID" like '%_SPDL_LOAD') as spindle_over,
+           count(*) filter (where t."ParameterID" like '%_VIB') as vib_over
+    from ksx."TraceParameter" t join ext."EquipmentParameterExt" x using ("ParameterID")
+    where t."EquipmentID" like 'CNC-%' and t."ParameterValue" > x."UCL" group by 1 order by 2 desc
+- id: D-SC04-21
+  scenario: SC04
+  type: 집계
+  variant: alias
+  base: Q-SC04-01
+  source: ledger
+  kind: number
+  tol: 0.05
+  question: "2호 다캐기 10월 가동률은?"
+  note: "2호 다캐기 = 다이캐스팅기 2호(DCM-02)"
+  sql: |
+    with st as (
+      select s."EquipmentState" as state,
+             extract(epoch from least(coalesce(x."StateEndDateTime", :as_of), :as_of) - greatest(x."StateStartDateTime", timestamp '2026-10-01')) / 60 as m
+      from ksx."EquipmentState" s join ext."EquipmentStateExt" x using ("EquipmentStateID")
+      where s."EquipmentID" = 'DCM-02' and x."StateStartDateTime" < :as_of and coalesce(x."StateEndDateTime", :as_of) > '2026-10-01')
+    select round(100 * sum(m) filter (where state = 'RUN') / sum(m) filter (where state <> 'NONSCHED'), 2) as pct from st

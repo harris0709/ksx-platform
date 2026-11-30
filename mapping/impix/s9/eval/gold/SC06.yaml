@@ -1,0 +1,219 @@
+# SC06 고객 클레임·협력업체 품질·품질비용 — 정답 질의
+#   고객 클레임 = 확장 CustomerComplaint(유형 NC 부적합 · LS 라인 중단 · FR 필드 반송), 반품 = Return
+#   협력업체 부적합 = CorrectiveActionRequest(+Ext), 시정조치 = CorrectiveActionResult
+#   수입검사 = SupplierInspectionResult(+Ext 불량 수), Q-COST = 확장 QualityCost(P·A·IF·EF)
+#   매출 = 출하(ProductRelease.SalesQuantity) × 수주 단가(SalesOrderLineExt.UnitPrice)
+Q-SC06-01:
+  source: ledger
+  kind: table
+  key: [ym, CustomerID]
+  tol: 0
+  sql: |
+    select to_char("OccurrenceDate", 'YYYY-MM') as ym, "CustomerID", count(*) as n
+    from ext."CustomerComplaint" where "OccurrenceDate" >= '2026-09-01' group by 1, 2 order by 1, 2
+Q-SC06-02:
+  source: ledger
+  kind: table
+  key: [CustomerComplaintID]
+  tol: 0
+  sql: |
+    select "CustomerComplaintID", "CustomerID", "LotID", "DefectTypeDetailCode", "ComplaintQuantity", "ComplaintAmount", "ComplaintDescription"
+    from ext."CustomerComplaint" where "CustomerComplaintType" = 'LS' and "OccurrenceDate" >= '2026-10-01'
+Q-SC06-03:
+  source: inferred
+  kind: table
+  key: [step, id]
+  rule: [R-001, R-005]
+  rubric: ["MES 보류 LOT이 ERP 특채로 출하(10-08)된 사실을 함께 제시"]
+  sql: |
+    with c as (select "LotID" from ext."CustomerComplaint" where "CustomerComplaintID" = 'CL2610-001')
+    select 'fg_assembly' as step, s."LotID" as id, s."EquipmentID", s."OperationStartTime" as at
+    from ksx."OperationStart" s join c using ("LotID") where s."OperationID" = 'A100'
+    union all
+    select 'housing_cast', i."LotID", s."EquipmentID", s."OperationStartTime"
+    from c join ksx."ProductionPerformance" pp on pp."LotID" = c."LotID"
+    join ksx."ProductionPerformanceItem" i using ("ProductionPerformanceID", "ProductionPerformanceSequence")
+    join ksx."OperationStart" s on s."LotID" = i."LotID" and s."OperationID" = 'P100'
+    union all
+    select 'release', r."ProductReleaseID", r."CustomerID", r."InventoryTransactionDate"::timestamp
+    from ksx."ProductRelease" r join c using ("LotID")
+    order by 4
+Q-SC06-04:
+  source: ledger
+  kind: table
+  key: [CustomerComplaintID]
+  rubric: ["준수율 = 기한 내 회신 / (기한 도래 + 기한 전 회신) — 66.67%(4/6)"]
+  note: "KPI QM02, 회신 기한이 10월인 클레임(기한 도래 또는 회신된 것)"
+  sql: |
+    select "CustomerComplaintID", "ResponseDueDate", "ResponseDate",
+           ("ResponseDate" is not null and "ResponseDate" <= "ResponseDueDate") as on_time
+    from ext."CustomerComplaint"
+    where to_char("ResponseDueDate", 'YYYY-MM') = '2026-10' and ("ResponseDueDate" < :as_of_date or "ResponseDate" is not null)
+    order by 1
+Q-SC06-05:
+  source: ledger
+  kind: table
+  key: [CustomerComplaintID]
+  sql: |
+    select to_char("OccurrenceDate", 'YYYY-MM') as ym, "CustomerComplaintID", "LotID"
+    from ext."CustomerComplaint" where "CustomerComplaintType" = 'FR' order by 1
+Q-SC06-06:
+  source: ledger
+  kind: table
+  key: [CustomerComplaintID]
+  note: "클레임 LOT이 없거나 원장 Lot은 있으나 MES 공정 이력이 없는 것(출하 LOT A안 — MES 도입 전 LOT)"
+  sql: |
+    select c."CustomerComplaintID", c."LotID",
+           case when c."LotID" is null then 'no_lot' else 'no_mes_history' end as reason
+    from ext."CustomerComplaint" c
+    where c."LotID" is null or not exists (select 1 from ksx."OperationStart" s where s."LotID" = c."LotID")
+    order by 1
+Q-SC06-07:
+  source: ledger
+  kind: table
+  key: [ym]
+  tol: 0.01
+  sql: |
+    with q as (select to_char("CostPeriodStartDate", 'YYYY-MM') as ym, sum("QualityCostAmount") as qcost from ext."QualityCost" group by 1),
+    s as (
+      select to_char(r."InventoryTransactionDate", 'YYYY-MM') as ym, sum(r."SalesQuantity" * x."UnitPrice") as sales
+      from ksx."ProductRelease" r join ext."SalesOrderLineExt" x using ("SalesDocumentNumber", "SalesDocumentSequence") group by 1)
+    select ym, qcost, sales, round(100 * qcost / sales, 2) as pct from q join s using (ym) where ym >= '2026-09' order by 1
+Q-SC06-08:
+  source: ledger
+  kind: table
+  key: [QualityCostClass]
+  tol: 0
+  sql: |
+    select "QualityCostClass", sum("QualityCostAmount") as amount from ext."QualityCost"
+    where "CostPeriodStartDate" = '2026-10-01' group by 1 order by 1
+Q-SC06-09:
+  source: ledger
+  kind: table
+  key: [QualityCostClass]
+  tol: 0
+  rubric: ["외부실패(EF) 1,570,000 → 16,700,000원 급증이 주 요인", "클레임 16,390,000원 중 CL2610-001 라인 중단 15,000,000원(특채 출하 LOT E261003A1)"]
+  sql: |
+    select "QualityCostClass",
+           sum("QualityCostAmount") filter (where "CostPeriodStartDate" = '2026-09-01') as sep,
+           sum("QualityCostAmount") filter (where "CostPeriodStartDate" = '2026-10-01') as oct
+    from ext."QualityCost" group by 1 order by (sum("QualityCostAmount") filter (where "CostPeriodStartDate" = '2026-10-01')
+      - sum("QualityCostAmount") filter (where "CostPeriodStartDate" = '2026-09-01')) desc
+Q-SC06-10:
+  source: ledger
+  kind: table
+  key: [QualityCostClass]
+  tol: 0
+  sql: |
+    select "QualityCostClass", sum("QualityCostAmount") as amount from ext."QualityCost"
+    where "CostPeriodStartDate" = '2026-10-01' and "QualityCostClass" in ('IF', 'EF') group by 1 order by 1
+Q-SC06-11:
+  source: ledger
+  kind: table
+  key: [part]
+  tol: 0
+  note: "KPI QM07 = 사내 폐기(IF-SCRAP) + 고객 클레임 금액(발생일 10월)"
+  sql: |
+    select 'scrap' as part, sum("QualityCostAmount") as amount from ext."QualityCost" where "CostPeriodStartDate" = '2026-10-01' and "QualityCostItem" = 'IF-SCRAP'
+    union all
+    select 'claim', sum("ComplaintAmount") from ext."CustomerComplaint" where "OccurrenceDate" >= '2026-10-01' and "OccurrenceDate" < '2026-11-01'
+Q-SC06-12:
+  source: ledger
+  kind: table
+  key: [ym, VendorID]
+  tol: 0
+  sql: |
+    select to_char(x."OccurrenceDate", 'YYYY-MM') as ym, r."VendorID", count(*) as n
+    from ksx."CorrectiveActionRequest" r join ext."CorrectiveActionRequestExt" x using ("CorrectiveActionRequestID")
+    where x."OccurrenceDate" >= '2026-09-01' group by 1, 2 order by 1, 2
+Q-SC06-13:
+  source: ledger
+  kind: table
+  key: [CorrectiveActionRequestID]
+  sql: |
+    select r."CorrectiveActionRequestID", r."VendorID", r."ItemID", x."DetectionLocationType"
+    from ksx."CorrectiveActionRequest" r join ext."CorrectiveActionRequestExt" x using ("CorrectiveActionRequestID")
+    where not exists (select 1 from ksx."CorrectiveActionResult" c where c."CorrectiveActionRequestID" = r."CorrectiveActionRequestID" and c."CorrectiveActionStatusCode" = 'COMPLETED')
+    order by 1
+Q-SC06-14:
+  source: ledger
+  kind: table
+  key: [metric]
+  tol: 1
+  sql: |
+    select 'ppm' as metric, round(1e6 * sum(x."DefectQuantity") / sum(s."InspectionQuantity")) as value
+    from ksx."SupplierInspectionResult" s join ext."SupplierInspectionResultExt" x using ("InspectionResultID")
+    where s."InspectionDate" between '2026-10-01' and :as_of_date
+    union all
+    select 'lot_reject_pct', round(100.0 * count(*) filter (where s."InspectionResult" = 'FAIL') / count(*), 1)
+    from ksx."SupplierInspectionResult" s where s."InspectionDate" between '2026-10-01' and :as_of_date
+Q-SC06-15:
+  source: ledger
+  kind: table
+  key: [InspectionResultID]
+  rubric: ["처리: 10-06 오후 대체 납품(입고 기록으로 확인)"]
+  sql: |
+    select s."InspectionResultID", s."VendorID", s."ItemID", s."InspectionDate", g."GoodsReceiptQuantity", x."DefectQuantity", x."DefectTypeDetailCode",
+           (select string_agg(g2."GoodsReceiptID" || ' ' || g2."GoodsReceiptDate" || ' ' || g2."GoodsReceiptQuantity", ', ' order by g2."GoodsReceiptID")
+              from ksx."GoodsReceipt" g2 where g2."ItemID" = s."ItemID" and g2."VendorID" = s."VendorID"
+               and g2."GoodsReceiptDate" between s."InspectionDate" + 1 and s."InspectionDate" + 3) as replacement
+    from ksx."SupplierInspectionResult" s join ext."SupplierInspectionResultExt" x using ("InspectionResultID")
+    left join ksx."GoodsReceipt" g on g."GoodsReceiptID" = x."GoodsReceiptID" and g."GoodsReceiptSequence" = x."GoodsReceiptSequence"
+    where s."InspectionResult" = 'FAIL' and s."InspectionDate" >= '2026-10-01'
+Q-SC06-16:
+  source: ledger
+  kind: table
+  key: [ProductionOrderID, ItemID]
+  tol: 0
+  rubric: ["MO261006002 착수 점검에서 PCB-EWP24 24EA 부족 — 10월 자재충족율을 낮춘 원인 중 하나"]
+  sql: |
+    select x."ProductionOrderID", a."ItemID", x."ShortageQuantity", x."AvailabilityCheckDateTime"
+    from ksx."AvailableInventory" a join ext."AvailableInventoryExt" x using ("AvailableInventoryID")
+    where a."ItemID" = 'PCB-EWP24' and x."ShortageQuantity" > 0
+Q-SC06-17:
+  source: ledger
+  kind: table
+  key: [kind, id]
+  note: "클레임 부품(커넥터 CON-3P) → 협력업체 V003의 수입검사·부적합 이력"
+  sql: |
+    select 'iqc' as kind, s."InspectionResultID" as id, s."InspectionDate" as d, s."InspectionResult" as detail, x."DefectQuantity" as qty
+    from ksx."SupplierInspectionResult" s join ext."SupplierInspectionResultExt" x using ("InspectionResultID")
+    where s."ItemID" = 'CON-3P' and x."DefectQuantity" > 0
+    union all
+    select 'ncr', r."CorrectiveActionRequestID", e."OccurrenceDate", e."DetectionLocationType" ||
+           case when exists (select 1 from ksx."CorrectiveActionResult" c where c."CorrectiveActionRequestID" = r."CorrectiveActionRequestID") then '' else ' CAR 미완료' end,
+           e."DefectQuantity"
+    from ksx."CorrectiveActionRequest" r join ext."CorrectiveActionRequestExt" e using ("CorrectiveActionRequestID") where r."ItemID" = 'CON-3P'
+    order by 3
+Q-SC06-18:
+  source: ledger
+  kind: table
+  key: [VendorID]
+  tol: 1
+  sql: |
+    select s."VendorID", round(1e6 * sum(x."DefectQuantity") / sum(s."InspectionQuantity")) as ppm
+    from ksx."SupplierInspectionResult" s join ext."SupplierInspectionResultExt" x using ("InspectionResultID")
+    where to_char(s."InspectionDate", 'YYYY-MM') = '2026-09' group by 1 having sum(x."DefectQuantity") > 0 order by 2 desc, 1 limit 3
+Q-SC06-19:
+  source: ledger
+  kind: table
+  key: [VendorID]
+  tol: 1
+  rubric: ["1위 V003(하늘전자) — 부적합 건수·수입검사 PPM·CAR 미완료·고객 클레임 연결을 근거로"]
+  sql: |
+    with n as (select r."VendorID", count(*) as ncr,
+                      count(*) filter (where not exists (select 1 from ksx."CorrectiveActionResult" c where c."CorrectiveActionRequestID" = r."CorrectiveActionRequestID")) as car_open
+               from ksx."CorrectiveActionRequest" r join ext."CorrectiveActionRequestExt" x using ("CorrectiveActionRequestID")
+               where x."OccurrenceDate" >= '2026-09-01' group by 1),
+    q as (select s."VendorID", round(1e6 * sum(x."DefectQuantity") / sum(s."InspectionQuantity")) as oct_ppm
+          from ksx."SupplierInspectionResult" s join ext."SupplierInspectionResultExt" x using ("InspectionResultID")
+          where s."InspectionDate" >= '2026-10-01' group by 1)
+    select n."VendorID", n.ncr, n.car_open, coalesce(q.oct_ppm, 0) as oct_ppm from n left join q using ("VendorID") order by 2 desc, 3 desc
+Q-SC06-20:
+  source: meta
+  kind: text
+  rubric:
+    - "반품(Return)·사후서비스에 일부 대응"
+    - "클레임 유형·회신 기한·금액은 표준에 없어 확장 CustomerComplaint로 둠"
+    - "품질비용은 확장 QualityCost"
+  note: "온톨로지·매핑 설명 질문 — 문서·T-Box 도구로 답한다(원장 질의 아님)"

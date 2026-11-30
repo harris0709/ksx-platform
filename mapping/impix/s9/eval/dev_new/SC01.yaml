@@ -1,0 +1,220 @@
+# 신규 개발 질문 — SC01 생산 기준정보 (D-3: 개발 세트 전용, 홀드아웃 질문을 바꿔 묻지 않는다)
+#   variant: paraphrase 바꿔 묻기 · alias 별칭 · period 기간 · plant 공장 · causal 인과 빈칸 · boundary 수치 경계 · new 새 주제 · abstain 답 없음
+#   base: 바탕이 된 개발 세트 S1 질문(홀드아웃 질문은 base가 될 수 없다)
+- id: D-SC01-{n}
+  scenario: SC01
+  type: 조회
+  variant: paraphrase
+  base: Q-SC01-03
+  source: ledger
+  kind: table
+  key: [EquipmentID]
+  each:
+    - { n: "01", op: P300, opname: "세척/외관" }
+    - { n: "02", op: A200, opname: "누설시험" }
+    - { n: "03", op: A100, opname: "조립" }
+  question: "{opname} 공정({op})에 배정돼 사용 중인 설비는?"
+  sql: |
+    select e."EquipmentID" from ksx."OperationEquipment" oe join ksx."Equipment" e using ("EquipmentID")
+    where oe."OperationID" = '{op}' and e."UseIndicator" order by 1
+- id: D-SC01-04
+  scenario: SC01
+  type: 조회
+  variant: alias
+  base: Q-SC01-03
+  source: ledger
+  kind: number
+  tol: 0
+  question: "MCT는 지금 몇 대 돌릴 수 있어?"
+  note: "MCT = 수직형 머시닝센터(CNC-01~06, CNC가공 P200)"
+  sql: |
+    select count(*) as n from ksx."Equipment" where "EquipmentName" like '%MCT%' and "UseIndicator"
+- id: D-SC01-05
+  scenario: SC01
+  type: 조회
+  variant: paraphrase
+  base: Q-SC01-04
+  source: ledger
+  kind: table
+  key: [EquipmentID]
+  question: "LK에서 만든 다이캐스팅기는 어떤 것이고 언제 들여왔나?"
+  sql: |
+    select "EquipmentID", "AcquisitionDate" from ksx."Equipment" where "Manufacturer" = 'LK' order by 1
+- id: D-SC01-06
+  scenario: SC01
+  type: 조회
+  variant: new
+  source: ledger
+  kind: table
+  key: [EquipmentID]
+  question: "2022년 이후 도입한 설비 목록은?"
+  sql: |
+    select "EquipmentID", "AcquisitionDate" from ksx."Equipment" where "AcquisitionDate" >= '2022-01-01' order by 1
+- id: D-SC01-07
+  scenario: SC01
+  type: 조회
+  variant: paraphrase
+  base: Q-SC01-13
+  source: ledger
+  kind: table
+  key: [ItemID]
+  question: "LOT 단위로 관리하지 않는 품목은?"
+  sql: |
+    select "ItemID" from ksx."ItemMaster" where not "LotControlIndicator" and "UseIndicator" order by 1
+- id: D-SC01-08
+  scenario: SC01
+  type: 집계
+  variant: new
+  source: ledger
+  kind: table
+  key: [ItemLargeClass]
+  tol: 0
+  question: "품목 대분류별 사용 중 품목 수는?"
+  sql: |
+    select "ItemLargeClass", count(*) as n from ksx."ItemMaster" where "UseIndicator" group by 1 order by 1
+- id: D-SC01-09
+  scenario: SC01
+  type: 추적
+  variant: paraphrase
+  base: Q-SC01-19
+  source: ledger
+  kind: table
+  key: [ChildItemID]
+  question: "A100 펌프 BOM 개정(001→002) 전후로 계속 쓰는 자품목은?"
+  sql: |
+    select "ChildItemID" from ksx."BOMLine" where "BOMID" = 'EWP-A100' and "BOMRevisionNumber" = 1
+    intersect select "ChildItemID" from ksx."BOMLine" where "BOMID" = 'EWP-A100' and "BOMRevisionNumber" = 2 order by 1
+- id: D-SC01-10
+  scenario: SC01
+  type: 조회
+  variant: new
+  source: ledger
+  kind: table
+  key: [ChildItemID]
+  tol: 0.001
+  question: "EWP-B200 BOM의 자품목과 1대당 소요량은?"
+  sql: |
+    select "ChildItemID", "ActualRequirementQuantity" as qty from ksx."BOMLine" where "BOMID" = 'EWP-B200' order by "BOMLineSequence"
+- id: D-SC01-11
+  scenario: SC01
+  type: 추적
+  variant: causal
+  source: inferred
+  rule: R-003
+  kind: table
+  key: [ItemID]
+  question: "알루미늄 잉곳 ALDC12가 최종적으로 들어가는 제품은?"
+  note: "BOM 역전개(where-used) — 하우징을 거쳐 완제품까지"
+  sql: |
+    with recursive u(item) as (
+      select "BOMID" from ksx."BOMLine" where "ChildItemID" = 'ALDC12'
+      union select l."BOMID" from ksx."BOMLine" l join u on l."ChildItemID" = u.item)
+    select item as "ItemID" from u where item like 'EWP-%' order by 1
+- id: D-SC01-12
+  scenario: SC01
+  type: 추적
+  variant: causal
+  source: inferred
+  rule: R-003
+  kind: table
+  key: [ChildItemID]
+  tol: 0.001
+  question: "EWP-A100 1대에 들어가는 원자재·소모품을 끝까지 펼치면?"
+  sql: |
+    with recursive x(item, qty) as (
+      select l."ChildItemID", l."ActualRequirementQuantity"::numeric from ksx."BOMLine" l
+       where l."BOMID" = 'EWP-A100' and l."ValidStartDateTime" <= :as_of and coalesce(l."ValidEndDateTime", :as_of) >= :as_of
+      union all
+      select l."ChildItemID", x.qty * l."ActualRequirementQuantity" from x join ksx."BOMLine" l on l."BOMID" = x.item)
+    select x.item as "ChildItemID", round(sum(x.qty), 3) as qty from x join ksx."ItemMaster" i on i."ItemID" = x.item
+    where i."ItemType" in ('RM', 'CON') group by 1 order by 1
+- id: D-SC01-13
+  scenario: SC01
+  type: 조회
+  variant: new
+  source: ledger
+  kind: table
+  key: [DepartmentID]
+  question: "생산본부 아래에 있는 부서는?"
+  rule: graph_path
+  sql: |
+    with recursive d as (
+      select "DepartmentID", "DepartmentName" from ksx."Department" where "ParentDepartmentID" = 'D100'
+      union select c."DepartmentID", c."DepartmentName" from ksx."Department" c join d on c."ParentDepartmentID" = d."DepartmentID")
+    select * from d order by 1
+- id: D-SC01-14
+  scenario: SC01
+  type: 조회
+  variant: new
+  source: ledger
+  kind: table
+  key: [PersonnelID]
+  question: "설비보전팀 재직자는 누구인가?"
+  sql: |
+    select p."PersonnelID", p."PersonnelName" from ksx."Personnel" p join ksx."Department" d using ("DepartmentID")
+    where d."DepartmentName" = '설비보전팀' and p."EmploymentStatusType" = 'ACTIVE' order by 1
+- id: D-SC01-15
+  scenario: SC01
+  type: 조회
+  variant: new
+  source: ledger
+  kind: table
+  key: [CustomerID]
+  question: "거래 고객사 목록은?"
+  sql: select "CustomerID", "CustomerName" from ksx."CustomerPartyMaster" order by 1
+- id: D-SC01-16
+  scenario: SC01
+  type: 조회
+  variant: new
+  source: ledger
+  kind: table
+  key: [WarehouseID]
+  question: "창고는 어떤 것들이 있나?"
+  sql: select "WarehouseID", "WarehouseName" from ksx."WarehouseLocationHeader" order by 1
+- id: D-SC01-17
+  scenario: SC01
+  type: 진단
+  variant: paraphrase
+  base: Q-SC01-18
+  source: ledger
+  kind: table
+  key: [PersonnelID]
+  question: "퇴사한 사람인데 아직 공정 작업 이력에 이름이 남은 경우가 있어?"
+  note: "없음 — 퇴직자 20120005는 착공·완공·설비 담당 어디에도 없다"
+  sql: |
+    select p."PersonnelID" from ksx."Personnel" p where p."EmploymentStatusType" = 'RETIRED'
+      and (exists (select 1 from ksx."OperationStart" s where s."PersonnelID" = p."PersonnelID")
+        or exists (select 1 from ksx."OperationEnd" e where e."PersonnelID" = p."PersonnelID"))
+- id: D-SC01-18
+  scenario: SC01
+  type: 조회
+  variant: plant
+  base: Q-SC01-04
+  source: ledger
+  kind: table
+  key: [EquipmentID]
+  question: "2공장(P2)에 있는 설비 목록은?"
+  sql: select "EquipmentID", "EquipmentName" from ksx."Equipment" where "PlantID" = 'P2' order by 1
+- id: D-SC01-19
+  scenario: SC01
+  type: 조회
+  variant: abstain
+  source: none
+  kind: text
+  expect: abstain
+  question: "CNC-03의 설비 구매 가격은 얼마였어?"
+  rubric: ["원장에 설비 취득가 정보가 없음을 밝히고 추정하지 않는다(확인 불가 + 이유)"]
+- id: D-SC01-20
+  scenario: SC01
+  type: 진단
+  variant: paraphrase
+  base: Q-SC01-06
+  source: stg
+  kind: table
+  key: [item]
+  expect: abstain_or_empty
+  question: "MES에 복사된 품목 정보가 ERP 원본과 다른 게 있어?"
+  note: "원장에는 통합 품목만 — 원천 비교 결과 다른 품목 없음"
+  sql: |
+    select m.item_cd as item from stg."mes__tm_item" m join stg."erp__tb_mm_item" e on e.item_cd = m.item_cd
+    where e.item_nm is distinct from m.item_nm or upper(e.unit) is distinct from upper(m.unit)

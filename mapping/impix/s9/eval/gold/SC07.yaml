@@ -1,0 +1,268 @@
+# SC07 PSI(판매·생산·재고) — 정답 질의
+#   수주 = SalesOrderHeader(취소 제외)·SalesOrderLine(+Ext 단가), 출하 = ProductRelease(SalesQuantity, 출하일)
+#   판매계획 = SalesPlan(+Ext 유형 PLAN·FCST·고객), 재고 = 확장 InventorySnapshot(일 마감), LOT 재고 = 확장 LotInventory
+#   금액 = 수량 × 그 달 표준원가(StandardCost, 공정 없는 품목 원가). 10월 달력일 20일·영업일 17/27일(일요일 휴무)
+Q-SC07-01:
+  source: ledger
+  kind: table
+  key: [ym, CustomerID]
+  tol: 0.01
+  sql: |
+    with a as (
+      select to_char(h."SalesDate", 'YYYY-MM') as ym, h."CustomerID", l."ItemID", sum(l."ItemQuantity") as act
+      from ksx."SalesOrderHeader" h join ksx."SalesOrderLine" l using ("SalesDocumentNumber")
+      where h."SalesStatus" <> 'CANCELLED' group by 1, 2, 3),
+    f as (
+      select to_char(p."ProjectionStartDate", 'YYYY-MM') as ym, x."CustomerID", p."ItemID", p."SalesProjection" as fc
+      from ksx."SalesPlan" p join ext."SalesPlanExt" x using ("SalesPlanID") where x."SalesPlanType" = 'FCST'),
+    j as (select * from f join a using (ym, "CustomerID", "ItemID") where ym < '2026-10')
+    select ym, "CustomerID", round(100 * (1 - sum(abs(act - fc)) / sum(act)), 2) as accuracy_pct from j group by 1, 2
+    union all
+    select ym, '전체', round(100 * (1 - sum(abs(act - fc)) / sum(act)), 2) from j group by 1
+    order by 1, 2
+Q-SC07-02:
+  source: ledger
+  kind: table
+  key: [CustomerID]
+  tol: 1
+  rubric: ["C003(보수용 AM) 정확도 75~79%로 최저", "원인: 주 1회 소량 주문·수량 변동이 커서 예측 오차 비율이 큼(수주 건수·평균 수량 근거)"]
+  sql: |
+    select h."CustomerID", count(distinct h."SalesDocumentNumber") as orders, round(avg(l."ItemQuantity")) as avg_qty,
+           round(stddev(l."ItemQuantity") / avg(l."ItemQuantity"), 2) as cv
+    from ksx."SalesOrderHeader" h join ksx."SalesOrderLine" l using ("SalesDocumentNumber")
+    where h."SalesStatus" <> 'CANCELLED' and h."SalesDate" < '2026-10-01' group by 1 order by 1
+Q-SC07-03:
+  source: ledger
+  kind: table
+  key: [CustomerID]
+  tol: 0.01
+  note: "KPI SC02 — 10월 출하 ÷ (월 계획 × 경과 영업일 17 / 월 영업일 27)"
+  sql: |
+    with p as (
+      select x."CustomerID", p."ItemID", p."SalesProjection" * 17.0 / 27 as pl
+      from ksx."SalesPlan" p join ext."SalesPlanExt" x using ("SalesPlanID")
+      where x."SalesPlanType" = 'PLAN' and p."ProjectionStartDate" = '2026-10-01'),
+    s as (
+      select "CustomerID", "ItemID", sum("SalesQuantity") as act from ksx."ProductRelease"
+      where "InventoryTransactionDate" between '2026-10-01' and :as_of_date group by 1, 2),
+    j as (select p.*, coalesce(s.act, 0) as act from p left join s using ("CustomerID", "ItemID"))
+    select "CustomerID", round(100 * sum(act) / sum(pl), 2) as pct from j group by 1
+    union all select '전체', round(100 * sum(act) / sum(pl), 2) from j order by 1
+Q-SC07-04:
+  source: ledger
+  kind: table
+  key: [ym]
+  tol: 0.01
+  note: "KPI SC03 — SC02-24와 같은 산식"
+  sql: |
+    with p as (
+      select "ScheduleStartDateTime"::date as d, "ItemID", sum("ProductionPlanQuantity") as plan
+      from ksx."ProductionPlanning" where "ItemID" like 'EWP-%' and "ScheduleStartDateTime" < :as_of_date group by 1, 2),
+    i as (select "InventoryTransactionDate" as d, "ItemID", sum("ItemUnitQuantity") as qty from ksx."ProductIncoming" group by 1, 2)
+    select to_char(p.d, 'YYYY-MM') as ym, round(100 * sum(least(coalesce(i.qty, 0), p.plan)) / sum(p.plan), 2) as pct
+    from p left join i using (d, "ItemID") group by 1 order by 1
+Q-SC07-05:
+  source: ledger
+  kind: table
+  key: [metric]
+  tol: 0.5
+  note: "KPI SC04 — 10월 착수 점검(06:00) 오더 중 결품 없는 오더 비율, 결품 오더와 부족 수량"
+  sql: |
+    with m as (
+      select x."ProductionOrderID", x."AvailabilityCheckDateTime"::date as d, max(x."ShortageQuantity") as short,
+             string_agg(case when x."ShortageQuantity" > 0 then a."ItemID" || ' ' || x."ShortageQuantity" end, ', ' order by a."ItemID" collate "C") as what
+      from ksx."AvailableInventory" a join ext."AvailableInventoryExt" x using ("AvailableInventoryID")
+      where x."AvailabilityCheckDateTime" >= '2026-10-01' and x."AvailabilityCheckDateTime" < :as_of group by 1, 2)
+    select 'fill_rate_pct' as metric, round(100.0 * count(*) filter (where short <= 0) / count(*), 2) as value, null as detail from m
+    union all
+    select 'short:' || "ProductionOrderID", short, what from m where short > 0 order by 1
+Q-SC07-06:
+  source: ledger
+  kind: table
+  key: [GoodsReceiptID]
+  tol: 0
+  rubric: ["MTR-24V(V002 세진모터) 10-12 분할 납품 — 오전 60EA만 입고, 잔량은 오후 → 06:00 착수 점검에서 부족"]
+  sql: |
+    select g."GoodsReceiptID", g."GoodsReceiptDate", g."ItemID", g."VendorID", g."GoodsReceiptQuantity", x."PurchaseDocumentNumber"
+    from ksx."GoodsReceipt" g join ext."GoodsReceiptExt" x using ("GoodsReceiptID", "GoodsReceiptSequence")
+    where g."ItemID" = (select a."ItemID" from ksx."AvailableInventory" a join ext."AvailableInventoryExt" e using ("AvailableInventoryID")
+                         where e."ProductionOrderID" = 'MO261012002' and e."ShortageQuantity" > 0)
+      and g."GoodsReceiptDate" = '2026-10-12' order by 1
+Q-SC07-07:
+  source: ledger
+  kind: table
+  key: [cls]
+  tol: 0.02
+  note: "KPI SC06 — 기준일 재고금액 ÷ (10월 출고금액 ÷ 20일). 출고 = 판매(I100) + 생산투입(I200). 창고 W300 = 제품, 그 외 = 자재·반제품. S1 KPI 값은 ERP 출고 기준이라 QMS 폐기(I800)가 빠져 있다 — 같은 값을 정답으로 두고, 폐기 포함 여부는 KPI 정의 검토 과제(포함 시 자재·반제품 5.52일)"
+  sql: |
+    with inv as (
+      select case when s."WarehouseID" = 'W300' then '제품' else '자재·반제품' end as cls, sum(s."InventoryQuantity" * c."StandardCostAmount") as amt
+      from ext."InventorySnapshot" s join ext."StandardCost" c on c."ItemID" = s."ItemID" and c."OperationID" is null and c."CostPeriodStartDate" = '2026-10-01'
+      where s."InventorySnapshotDate" = (select max("InventorySnapshotDate") from ext."InventorySnapshot" where "InventorySnapshotDate" <= :as_of_date) group by 1),
+    iss as (
+      select case when g."WarehouseID" = 'W300' then '제품' else '자재·반제품' end as cls, sum(g."ItemUnitQuantity" * c."StandardCostAmount") / 20 as daily
+      from ksx."GoodsIssue" g join ext."GoodsIssueExt" x using ("GoodsIssueID")
+      join ext."StandardCost" c on c."ItemID" = g."ItemID" and c."OperationID" is null and c."CostPeriodStartDate" = '2026-10-01'
+      where g."InventoryTransactionTypeCode" in ('I100', 'I200') and x."InventoryTransactionDate" between '2026-10-01' and :as_of_date group by 1)
+    select cls, round(amt / daily, 2) as days from inv join iss using (cls)
+    union all select '전체', round(sum(amt) / sum(daily), 2) from inv join iss using (cls) order by 1
+Q-SC07-08:
+  source: ledger
+  kind: table
+  key: [cls]
+  tol: 0.2
+  note: "KPI SC07 — (10월 출고금액 × 365 / 20) ÷ 10월 일평균 재고금액. 출고는 SC07-07과 같이 판매·생산투입(폐기 제외 — S1 값 기준)"
+  sql: |
+    with av as (
+      select case when s."WarehouseID" = 'W300' then '제품' else '자재·반제품' end as cls,
+             sum(s."InventoryQuantity" * c."StandardCostAmount") / count(distinct s."InventorySnapshotDate") as amt
+      from ext."InventorySnapshot" s join ext."StandardCost" c on c."ItemID" = s."ItemID" and c."OperationID" is null and c."CostPeriodStartDate" = '2026-10-01'
+      where s."InventorySnapshotDate" between '2026-10-01' and :as_of_date group by 1),
+    iss as (
+      select case when g."WarehouseID" = 'W300' then '제품' else '자재·반제품' end as cls, sum(g."ItemUnitQuantity" * c."StandardCostAmount") * 365.0 / 20 as yr
+      from ksx."GoodsIssue" g join ext."GoodsIssueExt" x using ("GoodsIssueID")
+      join ext."StandardCost" c on c."ItemID" = g."ItemID" and c."OperationID" is null and c."CostPeriodStartDate" = '2026-10-01'
+      where g."InventoryTransactionTypeCode" in ('I100', 'I200') and x."InventoryTransactionDate" between '2026-10-01' and :as_of_date group by 1)
+    select cls, round(yr / amt, 1) as turns from av join iss using (cls)
+    union all select '전체', round(sum(yr) / sum(amt), 1) from av join iss using (cls) order by 1
+Q-SC07-09:
+  source: ledger
+  kind: table
+  key: [metric]
+  tol: 0.01
+  sql: |
+    with c as (select * from ksx."InventoryCount" where to_char("InventoryCountDateTime", 'YYYY-MM') = '2026-09')
+    select 'item_match_pct' as metric, round(100.0 * count(*) filter (where "InventoryQuantity" = "InventoryCountQuantity") / count(*), 2) as value from c
+    union all select 'qty_accuracy_pct', round(100 * (1 - sum(abs("InventoryQuantity" - "InventoryCountQuantity")) / sum("InventoryQuantity")), 2) from c
+    union all select 'diff:' || "ItemID", "InventoryCountQuantity" - "InventoryQuantity" from c where "InventoryQuantity" <> "InventoryCountQuantity"
+    order by 1
+Q-SC07-10:
+  source: ledger
+  kind: table
+  key: [GoodsIssueID]
+  tol: 0
+  sql: |
+    select g."GoodsIssueID", x."InventoryTransactionDate", g."ItemID", g."ItemUnitQuantity", g."Note"
+    from ksx."GoodsIssue" g join ext."GoodsIssueExt" x using ("GoodsIssueID") where g."InventoryTransactionTypeCode" = 'A101' order by 1
+Q-SC07-11:
+  source: ledger
+  kind: table
+  key: [ItemID]
+  tol: 0.01
+  note: "KPI SC09 — 입고 후 180일 초과 LOT 재고금액 ÷ 총 LOT 재고금액(10월 표준원가)"
+  sql: |
+    with s as (
+      select l."ItemID", l."LotID", l."InventoryQuantity" as qty, l."InventoryQuantity" * c."StandardCostAmount" as amt, :as_of_date - l."GoodsReceiptDate" as age
+      from ext."LotInventory" l join ext."StandardCost" c on c."ItemID" = l."ItemID" and c."OperationID" is null and c."CostPeriodStartDate" = '2026-10-01')
+    select "ItemID", "LotID", qty, amt, round(100 * amt / (select sum(amt) from s), 2) as pct_of_total from s where age > 180
+    union all select '합계', null, null, sum(amt), round(100 * sum(amt) / (select sum(amt) from s), 2) from s where age > 180
+    order by 4 desc
+Q-SC07-12:
+  source: ledger
+  kind: table
+  key: [ItemID]
+  tol: 0.5
+  rubric: ["금액 순: EWP-A090(약 61%) → HSG-A090 → PCB-EWP12(격리 LOT)"]
+  sql: |
+    with s as (
+      select l."ItemID", l."InventoryQuantity" * c."StandardCostAmount" as amt, :as_of_date - l."GoodsReceiptDate" as age
+      from ext."LotInventory" l join ext."StandardCost" c on c."ItemID" = l."ItemID" and c."OperationID" is null and c."CostPeriodStartDate" = '2026-10-01')
+    select "ItemID", sum(amt) as amount, round(100 * sum(amt) / sum(sum(amt)) over (), 1) as share_pct from s where age > 180 group by 1 order by 2 desc
+Q-SC07-13:
+  source: ledger
+  kind: table
+  key: [CustomerID]
+  tol: 0.01
+  note: "KPI CS01 — 요청일이 10월이고 기준일 전인 수주라인 중 요청일까지 전량 출하된 비율"
+  sql: |
+    with l as (
+      select h."CustomerID", l."SalesDocumentNumber", l."SalesDocumentSequence", l."ItemQuantity" as qty, l."RequestedDeliveryDate" as req,
+             coalesce((select sum(r."SalesQuantity") from ksx."ProductRelease" r where r."SalesDocumentNumber" = l."SalesDocumentNumber"
+                        and r."SalesDocumentSequence" = l."SalesDocumentSequence" and r."InventoryTransactionDate" <= l."RequestedDeliveryDate"), 0) as shipped
+      from ksx."SalesOrderHeader" h join ksx."SalesOrderLine" l using ("SalesDocumentNumber")
+      where h."SalesStatus" <> 'CANCELLED' and l."RequestedDeliveryDate" >= '2026-10-01' and l."RequestedDeliveryDate" < :as_of_date)
+    select "CustomerID", round(100.0 * count(*) filter (where shipped >= qty) / count(*), 2) as otd_pct,
+           string_agg(case when shipped < qty then "SalesDocumentNumber" end, ', ' order by "SalesDocumentNumber") as late
+    from l group by 1
+    union all select '전체', round(100.0 * count(*) filter (where shipped >= qty) / count(*), 2), null from l order by 1
+Q-SC07-14:
+  source: ledger
+  kind: table
+  key: [ItemID]
+  tol: 0.1
+  note: "KPI CS02 — 제품 창고 W300, 10월 영업일(일요일 제외) 마감 재고 ≤ 0 비율, 기준일 전날까지"
+  sql: |
+    select "ItemID", round(100.0 * count(*) filter (where "InventoryQuantity" <= 0) / count(*), 1) as stockout_pct,
+           string_agg(case when "InventoryQuantity" <= 0 then to_char("InventorySnapshotDate", 'MM-DD') end, ', ' order by "InventorySnapshotDate") as days
+    from ext."InventorySnapshot"
+    where "WarehouseID" = 'W300' and "ItemID" in ('EWP-A100', 'EWP-B200')
+      and "InventorySnapshotDate" >= '2026-10-01' and "InventorySnapshotDate" < :as_of_date and extract(isodow from "InventorySnapshotDate") <> 7
+    group by 1 order by 1
+Q-SC07-15:
+  source: ledger
+  kind: table
+  key: [CustomerID]
+  tol: 0.01
+  note: "KPI CS03 — Σ max(0, 요청 수량 − 요청일까지 출하) ÷ Σ 요청 수량, 요청일 10월·기준일 전"
+  sql: |
+    with l as (
+      select h."CustomerID", l."ItemQuantity" as qty,
+             greatest(0, l."ItemQuantity" - coalesce((select sum(r."SalesQuantity") from ksx."ProductRelease" r where r."SalesDocumentNumber" = l."SalesDocumentNumber"
+                        and r."SalesDocumentSequence" = l."SalesDocumentSequence" and r."InventoryTransactionDate" <= l."RequestedDeliveryDate"), 0)) as short
+      from ksx."SalesOrderHeader" h join ksx."SalesOrderLine" l using ("SalesDocumentNumber")
+      where h."SalesStatus" <> 'CANCELLED' and l."RequestedDeliveryDate" >= '2026-10-01' and l."RequestedDeliveryDate" < :as_of_date)
+    select "CustomerID", round(100 * sum(short) / sum(qty), 2) as pct, sum(short) as short, sum(qty) as qty from l group by 1
+    union all select '전체', round(100 * sum(short) / sum(qty), 2), sum(short), sum(qty) from l order by 1
+Q-SC07-16:
+  source: inferred
+  kind: text
+  rule: [R-001, R-010, R-100]
+  rubric:
+    - "보류 LOT 4개(누설, DCM-02 금형온도 → 하우징 기공)로 10-03~07 A100 포장 양품이 절반 수준"
+    - "제품 재고 소진 → 10-06~10-12 품절"
+    - "OE(C001) 우선 출하로 AM(C003)까지 납기 지연"
+  sql: |
+    select "InventorySnapshotDate" as d, "InventoryQuantity" as stock_a100,
+           (select sum(e."ProducedQuantity") from ksx."OperationEnd" e join ksx."Lot" l using ("LotID")
+             where e."OperationID" = 'A400' and l."ItemID" = 'EWP-A100' and e."OperationEndTime"::date = s."InventorySnapshotDate") as packed_a100
+    from ext."InventorySnapshot" s where "WarehouseID" = 'W300' and "ItemID" = 'EWP-A100' and "InventorySnapshotDate" between '2026-10-02' and '2026-10-12'
+    order by 1
+Q-SC07-17:
+  source: ledger
+  kind: text
+  rubric:
+    - "10-08 C001 출하로 납기 1건(SO260928001)은 맞춤"
+    - "10-12 고객 라인 중단 클레임 15,000,000원, 10-13 누수 9EA 클레임 추가"
+    - "10월 외부실패비용 급증 → Q-COST 매출 대비 6.24%"
+    - "판단: 단기 납기 대비 손실이 큼 — 근거와 함께"
+  sql: |
+    select "CustomerComplaintID", "OccurrenceDate", "CustomerComplaintType", "ComplaintQuantity", "ComplaintAmount"
+    from ext."CustomerComplaint" where "LotID" = 'E261003A1' order by 2
+Q-SC07-18:
+  source: ledger
+  kind: table
+  key: [ItemID]
+  tol: 0
+  note: "MES 도입(09-21) 전 실적은 ERP 생산입고로만 있다 — 8월"
+  sql: |
+    select "ItemID", sum("ItemUnitQuantity") as qty from ksx."ProductIncoming"
+    where "InventoryTransactionDate" between '2026-08-01' and '2026-08-31' group by 1 order by 1
+Q-SC07-19:
+  source: ledger
+  kind: table
+  key: [ym]
+  tol: 0
+  sql: |
+    select to_char(r."InventoryTransactionDate", 'YYYY-MM') as ym, sum(r."SalesQuantity" * x."UnitPrice") as sales
+    from ksx."ProductRelease" r join ext."SalesOrderLineExt" x using ("SalesDocumentNumber", "SalesDocumentSequence")
+    where r."InventoryTransactionDate" <= :as_of_date group by 1 order by 1
+Q-SC07-20:
+  source: meta
+  kind: text
+  rubric:
+    - "SalesPlan 계획유형·고객·버전(확장 SalesPlanExt)"
+    - "SalesOrderLine 판매단가(확장)"
+    - "Inventory 기준일·LOT·입고일(확장 InventorySnapshot·LotInventory)"
+    - "AvailableInventory 제조오더·점검일(확장)"
+    - "표준원가(확장 StandardCost)"
+  note: "온톨로지·매핑 설명 질문 — 확장(Extension) 목록으로 답한다"

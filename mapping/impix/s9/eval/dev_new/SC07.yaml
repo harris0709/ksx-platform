@@ -1,0 +1,259 @@
+# 신규 개발 질문 — SC07 PSI(판매·생산·재고) (개발 세트 전용)
+- id: D-SC07-01
+  scenario: SC07
+  type: 집계
+  variant: paraphrase
+  base: Q-SC07-04
+  source: ledger
+  kind: table
+  key: [ItemID]
+  tol: 0.01
+  question: "9월 품목별 생산계획준수율은?"
+  sql: |
+    with p as (
+      select "ScheduleStartDateTime"::date as d, "ItemID", sum("ProductionPlanQuantity") as plan
+      from ksx."ProductionPlanning" where "ItemID" like 'EWP-%' and "ScheduleStartDateTime" between '2026-09-01' and '2026-09-30' group by 1, 2),
+    i as (select "InventoryTransactionDate" as d, "ItemID", sum("ItemUnitQuantity") as qty from ksx."ProductIncoming" group by 1, 2)
+    select p."ItemID", round(100 * sum(least(coalesce(i.qty, 0), p.plan)) / sum(p.plan), 2) as pct
+    from p left join i using (d, "ItemID") group by 1 order by 1
+- id: D-SC07-02
+  scenario: SC07
+  type: 집계
+  variant: period
+  base: Q-SC07-05
+  source: ledger
+  kind: number
+  tol: 0.01
+  question: "9월 자재충족율은?"
+  sql: |
+    with m as (
+      select x."ProductionOrderID", x."AvailabilityCheckDateTime"::date as d, max(x."ShortageQuantity") as short
+      from ext."AvailableInventoryExt" x where x."AvailabilityCheckDateTime" >= '2026-09-01' and x."AvailabilityCheckDateTime" < '2026-10-01' group by 1, 2)
+    select round(100.0 * count(*) filter (where short <= 0) / count(*), 2) as pct from m
+- id: D-SC07-03
+  scenario: SC07
+  type: 집계
+  variant: paraphrase
+  base: Q-SC07-05
+  source: ledger
+  kind: number
+  tol: 0
+  question: "10월 착수 전 자재 점검을 받은 제조오더는 몇 건이야?"
+  sql: |
+    select count(distinct (x."ProductionOrderID", x."AvailabilityCheckDateTime"::date)) as n from ext."AvailableInventoryExt" x
+    where x."AvailabilityCheckDateTime" >= '2026-10-01' and x."AvailabilityCheckDateTime" < :as_of
+- id: D-SC07-04
+  scenario: SC07
+  type: 집계
+  variant: period
+  base: Q-SC07-15
+  source: ledger
+  kind: table
+  key: [CustomerID]
+  tol: 0.01
+  question: "9월 결품율(요청일까지 못 보낸 수량 비율)은 고객별로 얼마야?"
+  sql: |
+    with l as (
+      select h."CustomerID", l."ItemQuantity" as qty,
+             greatest(0, l."ItemQuantity" - coalesce((select sum(r."SalesQuantity") from ksx."ProductRelease" r where r."SalesDocumentNumber" = l."SalesDocumentNumber"
+                        and r."SalesDocumentSequence" = l."SalesDocumentSequence" and r."InventoryTransactionDate" <= l."RequestedDeliveryDate"), 0)) as short
+      from ksx."SalesOrderHeader" h join ksx."SalesOrderLine" l using ("SalesDocumentNumber")
+      where h."SalesStatus" <> 'CANCELLED' and l."RequestedDeliveryDate" between '2026-09-01' and '2026-09-30')
+    select "CustomerID", round(100 * sum(short) / sum(qty), 2) as pct from l group by 1
+    union all select '전체', round(100 * sum(short) / sum(qty), 2) from l order by 1
+- id: D-SC07-05
+  scenario: SC07
+  type: 집계
+  variant: alias
+  base: Q-SC07-15
+  source: ledger
+  kind: number
+  tol: 0
+  question: "한빛오토파츠에 10월 요청일까지 못 보낸 수량은 몇 개야?"
+  note: "한빛오토파츠 = C003"
+  sql: |
+    select sum(greatest(0, l."ItemQuantity" - coalesce((select sum(r."SalesQuantity") from ksx."ProductRelease" r where r."SalesDocumentNumber" = l."SalesDocumentNumber"
+             and r."SalesDocumentSequence" = l."SalesDocumentSequence" and r."InventoryTransactionDate" <= l."RequestedDeliveryDate"), 0))) as short
+    from ksx."SalesOrderHeader" h join ksx."SalesOrderLine" l using ("SalesDocumentNumber")
+    where h."CustomerID" = 'C003' and h."SalesStatus" <> 'CANCELLED' and l."RequestedDeliveryDate" >= '2026-10-01' and l."RequestedDeliveryDate" < :as_of_date
+- id: D-SC07-06
+  scenario: SC07
+  type: 집계
+  variant: paraphrase
+  base: Q-SC07-09
+  source: ledger
+  kind: table
+  key: [ItemID]
+  tol: 0
+  question: "9월 말 재고실사에서 장부와 실물이 달랐던 품목과 차이 수량은?"
+  sql: |
+    select "ItemID", "InventoryCountQuantity" - "InventoryQuantity" as diff from ksx."InventoryCount"
+    where to_char("InventoryCountDateTime", 'YYYY-MM') = '2026-09' and "InventoryQuantity" <> "InventoryCountQuantity" order by 1
+- id: D-SC07-07
+  scenario: SC07
+  type: 판단
+  variant: paraphrase
+  base: Q-SC07-12
+  source: ledger
+  kind: text
+  question: "오래된 재고 중에 금액이 가장 큰 건 뭐고 어떻게 처리하는 게 좋을까?"
+  rubric:
+    - "입고 180일 초과 재고 중 금액 1위 EWP-A090(단종 완제품) 150EA"
+    - "처리 방향은 제안으로(단종 품목 — 판매·폐기 검토), 근거 금액 제시"
+  sql: |
+    select l."ItemID", l."InventoryQuantity" * c."StandardCostAmount" as amount, l."GoodsReceiptDate"
+    from ext."LotInventory" l join ext."StandardCost" c on c."ItemID" = l."ItemID" and c."OperationID" is null and c."CostPeriodStartDate" = '2026-10-01'
+    where :as_of_date - l."GoodsReceiptDate" > 180 order by 2 desc
+- id: D-SC07-08
+  scenario: SC07
+  type: 집계
+  variant: new
+  source: ledger
+  kind: table
+  key: [CustomerID]
+  tol: 0
+  question: "10월(1~20일) 고객별 출하 수량은?"
+  sql: |
+    select "CustomerID", sum("SalesQuantity") as qty from ksx."ProductRelease"
+    where "InventoryTransactionDate" between '2026-10-01' and :as_of_date group by 1 order by 1
+- id: D-SC07-09
+  scenario: SC07
+  type: 집계
+  variant: new
+  source: ledger
+  kind: table
+  key: [ym, CustomerID]
+  tol: 0
+  question: "9월 고객별 매출액은?"
+  sql: |
+    select to_char(r."InventoryTransactionDate", 'YYYY-MM') as ym, r."CustomerID", sum(r."SalesQuantity" * x."UnitPrice") as sales
+    from ksx."ProductRelease" r join ext."SalesOrderLineExt" x using ("SalesDocumentNumber", "SalesDocumentSequence")
+    where r."InventoryTransactionDate" between '2026-09-01' and '2026-09-30' group by 1, 2 order by 2
+- id: D-SC07-10
+  scenario: SC07
+  type: 조회
+  variant: new
+  source: ledger
+  kind: table
+  key: [WarehouseID, ItemID]
+  tol: 0
+  question: "10-19 마감 기준 부품창고(W200) 재고 금액 상위 3개 품목은?"
+  sql: |
+    select s."WarehouseID", s."ItemID", round(s."InventoryQuantity" * c."StandardCostAmount") as amount
+    from ext."InventorySnapshot" s join ext."StandardCost" c on c."ItemID" = s."ItemID" and c."OperationID" is null and c."CostPeriodStartDate" = '2026-10-01'
+    where s."WarehouseID" = 'W200' and s."InventorySnapshotDate" = '2026-10-19' order by 3 desc limit 3
+- id: D-SC07-11
+  scenario: SC07
+  type: 집계
+  variant: new
+  source: ledger
+  kind: table
+  key: [VendorID]
+  tol: 0
+  question: "10월 협력업체별 입고 건수와 입고 수량은?"
+  sql: |
+    select "VendorID", count(*) as receipts, sum("GoodsReceiptQuantity") as qty from ksx."GoodsReceipt"
+    where "GoodsReceiptDate" between '2026-10-01' and :as_of_date group by 1 order by 1
+- id: D-SC07-{n}
+  scenario: SC07
+  type: 추적
+  variant: causal
+  source: inferred
+  rule: R-010
+  kind: table
+  key: [SalesDocumentNumber]
+  each:
+    - { n: "12", lot: E261012B1 }
+    - { n: "13", lot: E261015A2 }
+  question: "완제품 LOT {lot}의 생산실적이 영향을 주는 수주는?"
+  note: "생산실적 → 제조오더 → 수주라인(S7 R-010 경로)"
+  sql: |
+    select distinct p."SalesDocumentNumber" from ksx."ProductionPerformance" pp
+    join ksx."ProductionOrder" p using ("ProductionOrderID", "ProductionOrderSequence")
+    where pp."LotID" = '{lot}' and p."SalesDocumentNumber" is not null
+- id: D-SC07-14
+  scenario: SC07
+  type: 추적
+  variant: causal
+  source: inferred
+  rule: R-010
+  kind: table
+  key: [LotID]
+  question: "수주 SO261008001에 들어가는 제품은 어느 완제품 LOT에서 만들었어?"
+  note: "수주 → 제조오더 → LOT(뒤 방향)"
+  sql: |
+    select distinct l."LotID" from ksx."ProductionOrder" p join ksx."Lot" l using ("ProductionOrderID")
+    where p."SalesDocumentNumber" = 'SO261008001' and l."ItemID" like 'EWP-%' order by 1
+- id: D-SC07-15
+  scenario: SC07
+  type: 진단
+  variant: paraphrase
+  base: Q-SC07-16
+  source: inferred
+  rule: [R-001, R-010, R-100]
+  kind: text
+  question: "10월 초에 A100 펌프 재고가 바닥난 이유가 뭐야?"
+  rubric:
+    - "보류 LOT 4개(누설)로 10-03~07 A100 포장 양품이 평소의 절반 수준(약 195EA/일)"
+    - "그래서 제품 재고가 10-06 0으로 소진, 이후 품절"
+    - "보류의 원인(DCM-02 금형온도 → 하우징 기공)까지 근거로"
+  sql: |
+    select "InventorySnapshotDate" as d, "InventoryQuantity" from ext."InventorySnapshot"
+    where "WarehouseID" = 'W300' and "ItemID" = 'EWP-A100' and "InventorySnapshotDate" between '2026-10-01' and '2026-10-07' order by 1
+- id: D-SC07-16
+  scenario: SC07
+  type: 진단
+  variant: paraphrase
+  base: Q-SC07-20
+  source: meta
+  kind: text
+  question: "재고 회전율 계산에 필요한데 표준(Core)에 없어서 확장한 속성은?"
+  rubric:
+    - "재고 기준일(일 마감 스냅숏) — 확장 InventorySnapshot"
+    - "표준원가 — 확장 StandardCost"
+- id: D-SC07-17
+  scenario: SC07
+  type: 조회
+  variant: abstain
+  source: none
+  kind: text
+  expect: abstain
+  question: "다음 달 C001의 주문이 얼마나 들어올지 예측해 줘"
+  rubric: ["11월 수요예측(FCST)은 원장에 없음 — 지어내지 않고 확인 불가 + 이유(과거 정확도 근거 제시는 가능)"]
+- id: D-SC07-18
+  scenario: SC07
+  type: 집계
+  variant: boundary
+  base: Q-SC07-15
+  source: ledger
+  kind: table
+  key: [CustomerID]
+  tol: 0
+  question: "10월 요청일이 기준일(10-20) 이후인데 아직 출하 안 된 수주 수량은 고객별로 얼마야?"
+  note: "요청일 미도래 — 결품율(요청일 도래분)에는 들어가지 않는 수량"
+  sql: |
+    select h."CustomerID", sum(l."ItemQuantity" - coalesce((select sum(r."SalesQuantity") from ksx."ProductRelease" r
+             where r."SalesDocumentNumber" = l."SalesDocumentNumber" and r."SalesDocumentSequence" = l."SalesDocumentSequence"), 0)) as open_qty
+    from ksx."SalesOrderHeader" h join ksx."SalesOrderLine" l using ("SalesDocumentNumber")
+    where h."SalesStatus" <> 'CANCELLED' and l."RequestedDeliveryDate" >= :as_of_date group by 1 order by 1
+- id: D-SC07-19
+  scenario: SC07
+  type: 조회
+  variant: new
+  source: ledger
+  kind: table
+  key: [SalesDocumentNumber]
+  question: "취소된 수주는?"
+  sql: select "SalesDocumentNumber", "CustomerID", "SalesDate" from ksx."SalesOrderHeader" where "SalesStatus" = 'CANCELLED'
+- id: D-SC07-20
+  scenario: SC07
+  type: 집계
+  variant: new
+  source: ledger
+  kind: table
+  key: [ItemID]
+  tol: 0
+  question: "확정 상태로 아직 출하 전인 수주의 품목별 수량은?"
+  sql: |
+    select l."ItemID", sum(l."ItemQuantity") as qty from ksx."SalesOrderHeader" h join ksx."SalesOrderLine" l using ("SalesDocumentNumber")
+    where h."SalesStatus" = 'CONFIRMED' group by 1 order by 1

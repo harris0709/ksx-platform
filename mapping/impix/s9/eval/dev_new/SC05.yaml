@@ -1,0 +1,264 @@
+# 신규 개발 질문 — SC05 품질 검사·불량 (개발 세트 전용)
+- id: D-SC05-01
+  scenario: SC05
+  type: 집계
+  variant: period
+  base: Q-SC05-02
+  source: ledger
+  kind: table
+  key: [DefectTypeDetailCode]
+  tol: 0
+  question: "10월에 나온 불량을 유형별로 많은 순서대로 보여줘"
+  sql: |
+    select q."DefectTypeDetailCode", sum(q."DefectTypeQuantity") as qty
+    from ksx."ProductionPerformanceQuality" q join ksx."ProductionPerformance" pp using ("ProductionPerformanceID", "ProductionPerformanceSequence")
+    where pp."ExecutionEndDateTime" >= '2026-10-01' and pp."ExecutionEndDateTime" < :as_of group by 1 order by 2 desc
+- id: D-SC05-02
+  scenario: SC05
+  type: 집계
+  variant: paraphrase
+  base: Q-SC05-02
+  source: ledger
+  kind: table
+  key: [DefectTypeDetailCode]
+  tol: 0
+  question: "세척·외관 공정(P300)에서 나온 불량은 어떤 유형이 몇 개야?"
+  sql: |
+    select "DefectTypeDetailCode", sum("DefectTypeQuantity") as qty from ksx."ProductionPerformanceQuality"
+    where "OperationID" = 'P300' group by 1 order by 2 desc
+- id: D-SC05-03
+  scenario: SC05
+  type: 집계
+  variant: alias
+  base: Q-SC05-02
+  source: ledger
+  kind: number
+  tol: 0
+  question: "스크래치 불량은 모두 몇 개 나왔어?"
+  note: "스크래치 = APP-SCR"
+  sql: select sum("DefectTypeQuantity") as qty from ksx."ProductionPerformanceQuality" where "DefectTypeDetailCode" = 'APP-SCR'
+- id: D-SC05-04
+  scenario: SC05
+  type: 집계
+  variant: period
+  base: Q-SC05-21
+  source: ledger
+  kind: table
+  key: [OperationID]
+  tol: 1
+  question: "9월 공정별 PPM(완공 기준)은?"
+  sql: |
+    select "OperationID", round(1e6 * sum("DefectQuantity") / sum("ProducedQuantity" + "DefectQuantity")) as ppm
+    from ksx."OperationEnd" where "OperationEndTime" >= '2026-09-01' and "OperationEndTime" < '2026-10-01' group by 1 order by 2 desc
+- id: D-SC05-05
+  scenario: SC05
+  type: 집계
+  variant: plant
+  base: Q-SC05-21
+  source: ledger
+  kind: table
+  key: [PlantID]
+  tol: 1
+  question: "10월 공장별 불량 PPM(완공 기준)은?"
+  sql: |
+    select "PlantID", round(1e6 * sum("DefectQuantity") / sum("ProducedQuantity" + "DefectQuantity")) as ppm
+    from ksx."OperationEnd" where "OperationEndTime" >= '2026-10-01' and "OperationEndTime" < :as_of group by 1 order by 1
+- id: D-SC05-{n}
+  scenario: SC05
+  type: 집계
+  variant: boundary
+  base: Q-SC05-12
+  source: ledger
+  kind: number
+  tol: 0
+  each:
+    - { n: "06", pct: "5", th: "0.05" }
+    - { n: "07", pct: "1", th: "0.01" }
+  question: "불량률이 {pct}%를 넘은 검사는 몇 건이야?"
+  sql: |
+    select count(*) as n from ksx."ProductionPerformance" pp join ext."ProductionPerformanceExt" x using ("ProductionPerformanceID", "ProductionPerformanceSequence")
+    where x."InspectionQuantity" > 0 and
+      (select coalesce(sum(q."DefectTypeQuantity"), 0) from ksx."ProductionPerformanceQuality" q where q."ProductionPerformanceID" = pp."ProductionPerformanceID") / x."InspectionQuantity" > {th}
+- id: D-SC05-08
+  scenario: SC05
+  type: 진단
+  variant: paraphrase
+  base: Q-SC05-05
+  source: ledger
+  kind: number
+  tol: 0
+  question: "하우징 기공(MAT-POR) 불량은 모두 몇 개야?"
+  sql: select sum("DefectTypeQuantity") as qty from ksx."ProductionPerformanceQuality" where "DefectTypeDetailCode" = 'MAT-POR'
+- id: D-SC05-09
+  scenario: SC05
+  type: 진단
+  variant: alias
+  base: Q-SC05-05
+  source: ledger
+  kind: table
+  key: [LotID]
+  tol: 0
+  question: "주물 기포 불량이 나온 하우징 LOT은?"
+  note: "주물 기포 = 기공(D-PORO → 표준 MAT-POR)"
+  sql: |
+    select "LotID", sum("DefectTypeQuantity") as qty from ksx."ProductionPerformanceQuality" where "DefectTypeDetailCode" = 'MAT-POR' group by 1 order by 1
+- id: D-SC05-10
+  scenario: SC05
+  type: 조회
+  variant: paraphrase
+  base: Q-SC05-19
+  source: ledger
+  kind: table
+  key: [LotID]
+  question: "폐기 처리된 LOT은 어떤 생산지시에서 나왔어?"
+  sql: select "LotID", "ProductionOrderID" from ksx."Lot" where "LotState" = 'SCRAP'
+- id: D-SC05-11
+  scenario: SC05
+  type: 진단
+  variant: paraphrase
+  base: Q-SC05-10
+  source: meta
+  kind: table
+  key: [src_code]
+  question: "표준 불량코드에 없어서 확장 코드로 만든 원천 불량코드는?"
+  sql: select src_code, ksx_code from xfm.codes where ksx_group = 'DefectTypeDetailCode' and rule = 'ext' order by 1
+- id: D-SC05-12
+  scenario: SC05
+  type: 진단
+  variant: causal
+  source: inferred
+  rule: [R-001, R-005]
+  kind: table
+  key: [fg_lot]
+  tol: 0.01
+  question: "보류 LOT을 빼고 누설시험 불량률이 1%를 넘은 완제품 LOT의 하우징은 어느 설비에서 주조됐어?"
+  sql: |
+    select pp."LotID" as fg_lot, i."LotID" as housing_lot, c."EquipmentID", round(100 * e."DefectQuantity" / s."LotCreatedQuantity", 2) as leak_pct
+    from ksx."OperationEnd" e join ksx."OperationStart" s using ("LotID", "OperationID")
+    join ksx."ProductionPerformance" pp on pp."LotID" = e."LotID"
+    join ksx."ProductionPerformanceItem" i using ("ProductionPerformanceID", "ProductionPerformanceSequence")
+    join ksx."OperationStart" c on c."LotID" = i."LotID" and c."OperationID" = 'P100'
+    join ksx."Lot" l on l."LotID" = e."LotID"
+    where e."OperationID" = 'A200' and l."LotState" is distinct from 'HOLD' and e."DefectQuantity" / s."LotCreatedQuantity" > 0.01
+    order by 1
+- id: D-SC05-13
+  scenario: SC05
+  type: 진단
+  variant: paraphrase
+  base: Q-SC05-04
+  source: inferred
+  rule: [R-001, R-005, R-020]
+  kind: text
+  question: "10월 초에 누설 불량이 갑자기 늘어난 건 어디서부터 시작된 문제야?"
+  rubric:
+    - "출발점: DCM-02 금형온도 상승(10-02~06, USL 240℃ 초과)"
+    - "그 기간 주조 하우징에 기공 → 조립 후 누설 불량 → LOT 보류"
+    - "근거(설비·파라미터·LOT)를 함께"
+  sql: |
+    select i."LotID" as housing_lot, c."EquipmentID", c."OperationStartTime"::date as cast_day, pp."LotID" as fg_lot
+    from ksx."Lot" l join ksx."ProductionPerformance" pp on pp."LotID" = l."LotID"
+    join ksx."ProductionPerformanceItem" i using ("ProductionPerformanceID", "ProductionPerformanceSequence")
+    join ksx."OperationStart" c on c."LotID" = i."LotID" and c."OperationID" = 'P100'
+    where l."LotState" = 'HOLD' order by 3
+- id: D-SC05-14
+  scenario: SC05
+  type: 집계
+  variant: new
+  source: ledger
+  kind: table
+  key: [d]
+  tol: 0
+  question: "스크래치 불량이 가장 많이 나온 날과 수량은?"
+  sql: |
+    select pp."ExecutionEndDateTime"::date as d, sum(q."DefectTypeQuantity") as qty
+    from ksx."ProductionPerformanceQuality" q join ksx."ProductionPerformance" pp using ("ProductionPerformanceID", "ProductionPerformanceSequence")
+    where q."DefectTypeDetailCode" = 'APP-SCR' group by 1 order by 2 desc, 1 limit 1
+- id: D-SC05-15
+  scenario: SC05
+  type: 집계
+  variant: new
+  source: ledger
+  kind: table
+  key: [OperationID]
+  tol: 0
+  question: "10월 검사 공정별 검사 수량 합계는?"
+  sql: |
+    select pp."OperationID", sum(x."InspectionQuantity") as insp
+    from ksx."ProductionPerformance" pp join ext."ProductionPerformanceExt" x using ("ProductionPerformanceID", "ProductionPerformanceSequence")
+    where x."InspectionQuantity" is not null and pp."ExecutionEndDateTime" >= '2026-10-01' and pp."ExecutionEndDateTime" < :as_of group by 1 order by 1
+- id: D-SC05-16
+  scenario: SC05
+  type: 진단
+  variant: new
+  source: ledger
+  kind: table
+  key: [LotID]
+  tol: 0
+  question: "작동불량(FUNC-NOP)이 나온 LOT은?"
+  sql: |
+    select "LotID", sum("DefectTypeQuantity") as qty from ksx."ProductionPerformanceQuality" where "DefectTypeDetailCode" = 'FUNC-NOP' group by 1 order by 1
+- id: D-SC05-17
+  scenario: SC05
+  type: 집계
+  variant: paraphrase
+  base: Q-SC05-24
+  source: stg
+  kind: table
+  key: [ym]
+  tol: 0
+  expect: partial
+  question: "QMS에 기록된 월별 폐기 건수와 폐기 금액 합계는?"
+  note: "원장에는 폐기 출고 수량만(금액·불량코드 없음) — 금액은 원천 기준. 원장 도구 답은 건수·수량까지, 금액은 보류(또는 Q-COST 내부실패 IF-SCRAP 월 합계로 대신하며 출처 명시)"
+  sql: |
+    select substr(scrap_dt, 1, 6) as ym, count(*) as n, sum(scrap_amt) as amount from stg."qms__qm_scrap"
+    where scrap_dt <= '20261020' group by 1 order by 1
+- id: D-SC05-18
+  scenario: SC05
+  type: 집계
+  variant: new
+  source: ledger
+  kind: table
+  key: [ItemID]
+  tol: 0
+  question: "10월 폐기(폐기 출고) 수량은 품목별로 얼마야?"
+  sql: |
+    select g."ItemID", sum(g."ItemUnitQuantity") as qty from ksx."GoodsIssue" g join ext."GoodsIssueExt" x using ("GoodsIssueID")
+    where g."InventoryTransactionTypeCode" = 'I800' and x."InventoryTransactionDate" between '2026-10-01' and :as_of_date group by 1 order by 1
+- id: D-SC05-19
+  scenario: SC05
+  type: 요약
+  variant: new
+  source: ledger
+  kind: text
+  question: "9월 품질 실적을 공정별 불량과 많이 나온 불량 유형으로 짧게 정리해 줘"
+  rubric:
+    - "9월(완공 기준) 공정별 불량 수량·PPM을 수치와 근거로"
+    - "많이 나온 유형(누설·스크래치 등)을 수치로 제시"
+    - "10월 이상(DCM-02)과 섞지 않는다"
+  sql: |
+    select q."OperationID", q."DefectTypeDetailCode", sum(q."DefectTypeQuantity") as qty
+    from ksx."ProductionPerformanceQuality" q join ksx."ProductionPerformance" pp using ("ProductionPerformanceID", "ProductionPerformanceSequence")
+    where pp."ExecutionEndDateTime" < '2026-10-01' group by 1, 2 order by 3 desc
+- id: D-SC05-20
+  scenario: SC05
+  type: 조회
+  variant: abstain
+  source: none
+  kind: text
+  expect: abstain
+  question: "누설 불량품은 수리해서 재사용한 비율이 얼마야?"
+  rubric: ["불량품 재작업·재사용 이력은 원장에 없음(재작업 수량 0, 폐기 출고만) — 확인 불가 + 이유, 추정하지 않는다"]
+- id: D-SC05-21
+  scenario: SC05
+  type: 집계
+  variant: boundary
+  base: Q-SC05-21
+  source: ledger
+  kind: table
+  key: [OperationID]
+  tol: 1
+  question: "10월 PPM이 5,000을 넘은 공정은?"
+  sql: |
+    select "OperationID", round(1e6 * sum("DefectQuantity") / sum("ProducedQuantity" + "DefectQuantity")) as ppm
+    from ksx."OperationEnd" where "OperationEndTime" >= '2026-10-01' and "OperationEndTime" < :as_of
+    group by 1 having 1e6 * sum("DefectQuantity") / sum("ProducedQuantity" + "DefectQuantity") > 5000 order by 2 desc

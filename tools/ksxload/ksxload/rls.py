@@ -82,7 +82,7 @@ def build_sql(texts: list[str], common: set[str]) -> tuple[str, dict]:
 BATCH_GRANTS = """
 grant usage on schema ksx, ext, stg, xfm, audit to ksx_batch;
 grant select on all tables in schema ksx, ext, stg, xfm to ksx_batch;
-grant select on audit.healthcheck to ksx_batch;
+grant select on audit.healthcheck, audit.quarantine, audit.load_log to ksx_batch;   -- S9 평가 세트 정답(S3 정제 기록)
 alter default privileges for role ksx_owner in schema ksx, ext, stg, xfm grant select on tables to ksx_batch;
 -- 조회 계정(MCP)은 원천 복제(stg)·변환 뷰(xfm)를 읽지 않는다 — 범위 열·RLS가 없는 원천 데이터 우회 차단(S9 D-5)
 revoke all on all tables in schema stg, xfm from ksx_reader;

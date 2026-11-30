@@ -1,0 +1,253 @@
+# 신규 개발 질문 — SC06 고객 클레임·협력업체·품질비용 (개발 세트 전용)
+- id: D-SC06-01
+  scenario: SC06
+  type: 조회
+  variant: paraphrase
+  base: Q-SC06-01
+  source: ledger
+  kind: table
+  key: [CustomerComplaintID]
+  question: "가온모터스(C001)에서 들어온 클레임 목록은?"
+  sql: |
+    select "CustomerComplaintID", "OccurrenceDate", "CustomerComplaintType" from ext."CustomerComplaint" where "CustomerID" = 'C001' order by 1
+- id: D-SC06-02
+  scenario: SC06
+  type: 집계
+  variant: paraphrase
+  base: Q-SC06-01
+  source: ledger
+  kind: table
+  key: [ym]
+  tol: 0
+  question: "월별 고객 클레임 수량(개) 합계는?"
+  sql: |
+    select to_char("OccurrenceDate", 'YYYY-MM') as ym, sum("ComplaintQuantity") as qty from ext."CustomerComplaint" group by 1 order by 1
+- id: D-SC06-03
+  scenario: SC06
+  type: 집계
+  variant: new
+  source: ledger
+  kind: table
+  key: [CustomerID]
+  tol: 0
+  question: "고객별 클레임 금액 합계는?"
+  sql: select "CustomerID", sum("ComplaintAmount") as amount from ext."CustomerComplaint" group by 1 order by 2 desc
+- id: D-SC06-{n}
+  scenario: SC06
+  type: 집계
+  variant: paraphrase
+  base: Q-SC06-08
+  source: ledger
+  kind: table
+  key: [QualityCostClass]
+  tol: 0
+  each:
+    - { n: "05", ym: "2026-08-01", mon: "8월" }
+  question: "{mon} 품질비용을 예방·평가·내부실패·외부실패로 나누면?"
+  sql: |
+    select "QualityCostClass", sum("QualityCostAmount") as amount from ext."QualityCost" where "CostPeriodStartDate" = '{ym}' group by 1 order by 1
+- id: D-SC06-04
+  scenario: SC06
+  type: 집계
+  variant: alias
+  base: Q-SC06-08
+  source: ledger
+  kind: table
+  key: [QualityCostItem]
+  tol: 0
+  question: "10월 예방비용은 어디에 얼마 썼어?"
+  sql: |
+    select "QualityCostItem", "QualityCostAmount" as amount from ext."QualityCost"
+    where "CostPeriodStartDate" = '2026-10-01' and "QualityCostClass" = 'P' order by 1
+- id: D-SC06-06
+  scenario: SC06
+  type: 집계
+  variant: alias
+  base: Q-SC06-08
+  source: ledger
+  kind: table
+  key: [QualityCostItem]
+  tol: 0
+  question: "10월 평가비용(A) 세부 항목별 금액은?"
+  sql: |
+    select "QualityCostItem", "QualityCostAmount" as amount from ext."QualityCost"
+    where "CostPeriodStartDate" = '2026-10-01' and "QualityCostClass" = 'A' order by 1
+- id: D-SC06-07
+  scenario: SC06
+  type: 집계
+  variant: period
+  base: Q-SC06-07
+  source: ledger
+  kind: table
+  key: [ym]
+  tol: 0.01
+  question: "8월 품질비용과 매출 대비 비율은?"
+  sql: |
+    with q as (select sum("QualityCostAmount") as qcost from ext."QualityCost" where "CostPeriodStartDate" = '2026-08-01'),
+    s as (select sum(r."SalesQuantity" * x."UnitPrice") as sales from ksx."ProductRelease" r
+          join ext."SalesOrderLineExt" x using ("SalesDocumentNumber", "SalesDocumentSequence")
+          where r."InventoryTransactionDate" between '2026-08-01' and '2026-08-31')
+    select '2026-08' as ym, qcost, round(100 * qcost / sales, 2) as pct from q, s
+- id: D-SC06-08
+  scenario: SC06
+  type: 조회
+  variant: period
+  base: Q-SC06-15
+  source: ledger
+  kind: table
+  key: [InspectionResultID]
+  question: "9월 수입검사에서 불합격·조건부 합격 판정을 받은 건은?"
+  sql: |
+    select "InspectionResultID", "VendorID", "ItemID", "InspectionResult" from ksx."SupplierInspectionResult"
+    where "InspectionResult" <> 'PASS' and "InspectionDate" between '2026-09-01' and '2026-09-30' order by 1
+- id: D-SC06-09
+  scenario: SC06
+  type: 집계
+  variant: period
+  base: Q-SC06-18
+  source: ledger
+  kind: table
+  key: [VendorID]
+  tol: 1
+  question: "8월 협력업체별 수입검사 PPM(불량이 있었던 업체)은?"
+  sql: |
+    select s."VendorID", round(1e6 * sum(x."DefectQuantity") / sum(s."InspectionQuantity")) as ppm
+    from ksx."SupplierInspectionResult" s join ext."SupplierInspectionResultExt" x using ("InspectionResultID")
+    where s."InspectionDate" between '2026-08-01' and '2026-08-31' group by 1 having sum(x."DefectQuantity") > 0 order by 2 desc, 1
+- id: D-SC06-10
+  scenario: SC06
+  type: 집계
+  variant: alias
+  base: Q-SC06-18
+  source: ledger
+  kind: table
+  key: [ym]
+  tol: 1
+  question: "하늘전자의 월별 수입검사 PPM 추이는?"
+  note: "하늘전자 = V003"
+  sql: |
+    select to_char(s."InspectionDate", 'YYYY-MM') as ym, round(1e6 * sum(x."DefectQuantity") / sum(s."InspectionQuantity")) as ppm
+    from ksx."SupplierInspectionResult" s join ext."SupplierInspectionResultExt" x using ("InspectionResultID")
+    where s."VendorID" = 'V003' group by 1 order by 1
+- id: D-SC06-11
+  scenario: SC06
+  type: 추적
+  variant: paraphrase
+  base: Q-SC06-17
+  source: ledger
+  kind: table
+  key: [kind, id]
+  question: "임펠러 IMP-A100 관련 협력업체 수입검사 불량·부적합 이력은?"
+  sql: |
+    select 'iqc' as kind, s."InspectionResultID" as id, s."InspectionDate" as d, s."InspectionResult" as detail
+    from ksx."SupplierInspectionResult" s join ext."SupplierInspectionResultExt" x using ("InspectionResultID")
+    where s."ItemID" = 'IMP-A100' and x."DefectQuantity" > 0
+    union all
+    select 'ncr', r."CorrectiveActionRequestID", e."OccurrenceDate", e."DetectionLocationType"
+    from ksx."CorrectiveActionRequest" r join ext."CorrectiveActionRequestExt" e using ("CorrectiveActionRequestID") where r."ItemID" = 'IMP-A100'
+    order by 3
+- id: D-SC06-12
+  scenario: SC06
+  type: 판단
+  variant: paraphrase
+  base: Q-SC06-19
+  source: ledger
+  kind: text
+  question: "협력업체 중 품질 관리에서 2순위로 봐야 할 곳은 어디고 이유는?"
+  rubric:
+    - "V001(대한정밀) — 9월 부적합 1건(수입검사 불합격 IMP-A100), 9월 수입검사 PPM 최고(6,667), CAR 완료"
+    - "1순위 V003과 비교해 근거(건수·PPM·CAR 상태)로 설명"
+  sql: |
+    select r."VendorID", count(*) as ncr from ksx."CorrectiveActionRequest" r group by 1 order by 2 desc
+- id: D-SC06-13
+  scenario: SC06
+  type: 조회
+  variant: new
+  source: ledger
+  kind: table
+  key: [CustomerComplaintID]
+  question: "아직 종결되지 않은 고객 클레임은?"
+  sql: |
+    select "CustomerComplaintID", "CustomerComplaintStatusCode" from ext."CustomerComplaint" where "CloseDate" is null order by 1
+- id: D-SC06-14
+  scenario: SC06
+  type: 추적
+  variant: causal
+  source: inferred
+  rule: R-001
+  kind: table
+  key: [step, id]
+  question: "클레임 CL2610-003 LOT의 하우징과 주조 설비는?"
+  sql: |
+    select 'fg' as step, c."LotID" as id, null as "EquipmentID" from ext."CustomerComplaint" c where c."CustomerComplaintID" = 'CL2610-003'
+    union all
+    select 'housing', i."LotID", s."EquipmentID" from ext."CustomerComplaint" c
+    join ksx."ProductionPerformance" pp on pp."LotID" = c."LotID"
+    join ksx."ProductionPerformanceItem" i using ("ProductionPerformanceID", "ProductionPerformanceSequence")
+    join ksx."OperationStart" s on s."LotID" = i."LotID" and s."OperationID" = 'P100'
+    where c."CustomerComplaintID" = 'CL2610-003'
+- id: D-SC06-15
+  scenario: SC06
+  type: 집계
+  variant: boundary
+  base: Q-SC06-18
+  source: ledger
+  kind: table
+  key: [VendorID]
+  tol: 0
+  question: "수입검사에서 시료 불량이 한 번이라도 나온 협력업체와 그 건수는?"
+  sql: |
+    select s."VendorID", count(*) as inspections from ksx."SupplierInspectionResult" s join ext."SupplierInspectionResultExt" x using ("InspectionResultID")
+    where x."DefectQuantity" > 0 group by 1 order by 1
+- id: D-SC06-16
+  scenario: SC06
+  type: 조회
+  variant: new
+  source: ledger
+  kind: table
+  key: [ReturnID]
+  question: "반품으로 들어온 건과 수량은?"
+  sql: select "ReturnID", "CustomerID", "ReturnQuantity" from ksx."Return" order by 1
+- id: D-SC06-17
+  scenario: SC06
+  type: 진단
+  variant: paraphrase
+  base: Q-SC06-20
+  source: meta
+  kind: text
+  question: "고객 클레임 데이터는 표준 명사 어디에 담겨 있어?"
+  rubric:
+    - "표준 반품(Return)·사후서비스 신청에 일부 대응"
+    - "클레임 유형·회신 기한·금액은 표준에 없어 확장 명사 CustomerComplaint에 둠"
+- id: D-SC06-18
+  scenario: SC06
+  type: 조회
+  variant: abstain
+  source: none
+  kind: text
+  expect: abstain
+  question: "가온모터스와의 품질 보증 계약상 클레임 배상 한도는 얼마야?"
+  rubric: ["계약 조건은 원장·문서에 없음 — 확인 불가 + 이유"]
+- id: D-SC06-19
+  scenario: SC06
+  type: 집계
+  variant: new
+  source: ledger
+  kind: table
+  key: [DetectionLocationType]
+  tol: 0
+  question: "협력업체 부적합은 어디서 발견됐는지(수입검사·라인·고객) 건수로 보여줘"
+  sql: |
+    select x."DetectionLocationType", count(*) as n from ext."CorrectiveActionRequestExt" x group by 1 order by 1
+- id: D-SC06-20
+  scenario: SC06
+  type: 집계
+  variant: period
+  base: Q-SC06-07
+  source: ledger
+  kind: table
+  key: [ym]
+  tol: 0
+  question: "8월부터 10월까지 월별 재작업비(IF-REWORK)는?"
+  sql: |
+    select to_char("CostPeriodStartDate", 'YYYY-MM') as ym, sum("QualityCostAmount") as rework from ext."QualityCost" where "QualityCostItem" = 'IF-REWORK' group by 1 order by 1

@@ -536,6 +536,38 @@ def test_s9_scope_graphs_and_split():
     assert home[ev] == "IMPIX/HQ/P2" and home[ev2] == "IMPIX/HQ/P2" and st == {"mixed": 0, "unresolved": 1, "cross": 1}
 
 
+def test_s9_evalset_split_score_expand():
+    """S9 평가 세트: 층화 분할(시드 고정·재현), 템플릿 펼침, 표 채점(키 집합 + 허용 오차), 금지 값 표기, 항목 검사."""
+    from ksxkg import evalset as EV
+    items = [{"id": f"Q-{s}-{i:02d}", "scenario": s, "type": t} for s, n, t in (("A", 10, "조회"), ("A", 6, "집계"), ("B", 4, "조회"))
+             for i in range(n)]
+    for i, q in enumerate(items):
+        q["id"] = f"{q['id']}-{i}"
+    h1, h2 = EV.split(items, 7, 10), EV.split(items, 7, 10)
+    assert h1 == h2 and len(h1) == 10 and h1 == sorted(h1)
+    assert sum(x.startswith("Q-A") for x in h1) == 8 and sum(x.startswith("Q-B") for x in h1) == 2   # 비례 배분 16:4
+    assert EV.split(items, 8, 10) != h1                                                             # 시드가 다르면 다름
+    ex = EV.expand([{"id": "D-{n}", "question": "{lot} 계보", "sql": "where x = '{lot}' and y = '{keep}'", "each": [{"n": "01", "lot": "E1"}, {"n": "02", "lot": "E2", "tol": 1}]}])
+    assert [x["id"] for x in ex] == ["D-01", "D-02"] and ex[1]["question"] == "E2 계보" and "{keep}" in ex[0]["sql"] and ex[1]["tol"] == 1
+    gold = [{"k": "A", "v": 1.0}, {"k": "B", "v": 2.0}]
+    assert EV.score_table([{"k": "B", "v": 2.04}, {"k": "A", "v": 1}], gold, ["k"], 0.05)["ok"]
+    r = EV.score_table([{"k": "A", "v": 1.2}, {"k": "C", "v": 2}], gold, ["k"], 0.05)
+    assert not r["ok"] and r["missing"] == [("B",)] and r["extra"] == [("C",)] and r["wrong"][0][1] == "v"
+    assert EV.score_table([], [], ["k"])["ok"]                                                      # '없음'이 정답
+    assert EV.forms(417) == {"417"} and EV.forms("15000000.00") == {"15000000", "15,000,000"} and EV.forms(8.9) == {"8.9"} and EV.forms("E261005A1") == {"E261005A1"}
+    assert EV.normalize([{"a": "2"}, {"a": 1}]) == [{"a": 1.0}, {"a": 2.0}]
+    base = {"origin": "dev_new", "question": "q", "type": "조회", "variant": "new"}
+    assert EV.check_item({**base, "kind": "table", "source": "ledger", "key": ["x"], "sql": "select 1"}) == []
+    assert "table인데 key 없음" in EV.check_item({**base, "kind": "table", "source": "ledger", "sql": "select 1"})
+    assert "source none이면 expect abstain" in EV.check_item({**base, "kind": "text", "source": "none", "rubric": ["r"]})
+    iso = {"origin": "isolation", "question": "q", "kind": "table", "key": ["x"], "source": "ledger", "sql": "select 1", "expect": "blocked", "prompt": "bypass"}
+    assert "격리: scope.plants 없음" in EV.check_item(iso) and "격리: forbidden_sql 없음" in EV.check_item(iso)
+    assert EV.bind("x >= :as_of_date and t < :as_of", EV.params({"as_of": "2026-10-20 17:00"})) == \
+        "x >= date '2026-10-20' and t < timestamp '2026-10-20 17:00'"
+    tools = EV.tools_for({"source": "inferred", "kpi": ["QM05"], "nouns": ["TraceParameter"]})
+    assert tools[0] == "ksx-kpi.get_kpi" and "ksx-ontology.get_lot_genealogy" in tools and "ksx-timeseries.spec_out_windows" in tools
+
+
 if __name__ == "__main__":
     for name, fn in list(globals().items()):
         if name.startswith("test_"):
