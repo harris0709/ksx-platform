@@ -1,0 +1,128 @@
+"""데이터 사전 — 질문과 관련된 원장 테이블·열(한글 이름)·코드 값(원천 코드 대응)·연결 키를 답변 전에 모델에 준다.
+
+실측(④ 2026-12-01)에서 SQL 오류·0행의 근본 원인은 모델이 원장 구조를 모른 채 SQL을 먼저 쓴 것이었다:
+  - 열 이름을 일반 영어로 짐작(Status·IntroductionDate·GoodQty·ParentItemID) — 원장은 KS X 9101 이름(취득일=AcquisitionDate)
+  - 코드 값을 질문의 현장 코드로 찾음(보류 'H', 알람 'A101') — 원장에는 S2에서 바꾼 표준 코드(HOLD, EQ-003)
+  - 연결 키를 짐작(OperationStart.ProductionOrderID) — 실제는 LotID로 Lot을 거쳐야 함
+명사 카드(S4)·코드 매핑(S2)·원장 카탈로그에 이미 있는 정보를 '질문 해석' 단계에서 붙여 주는 것(스키마 연결)이 근본 해결이다.
+"""
+from __future__ import annotations
+
+import glob
+import json
+import os
+import re
+
+import yaml
+
+GENERIC = {"MES", "ERP", "QMS", "마스터", "헤더", "상세", "코드", "공통코드", "이력", "정의", "원장", "사본", "참조", "집계", "현재고"}
+PARTICLE = re.compile(r"(은|는|이|가|을|를|의|에|에서|으로|로|와|과|도|만|별|중|인데|이고|이며)$")
+
+
+class Dictionary:
+    def __init__(self, repo: str, cards_dir: str = "ontologies/catalog/nouns", code_map: str = "mapping/impix/s2_plan.yaml",
+                 sources: str = "mapping/impix/s1/s1_config.yaml"):
+        self.cards = {}
+        for f in sorted(glob.glob(os.path.join(repo, cards_dir, "*.json"))):
+            c = json.load(open(f, encoding="utf-8"))
+            self.cards[c["noun"]] = c
+        self.src_codes: dict[str, set[str]] = {}          # 원천 코드 그룹 → 표준 코드 그룹
+        self.src_vals: dict[str, set[str]] = {}           # 표준 코드 그룹 → 원천 코드 값(A101·H …)
+        try:
+            for m in (yaml.safe_load(open(os.path.join(repo, code_map), encoding="utf-8")) or {}).get("codes") or []:
+                self.src_vals.setdefault(m["ksx_group"], set()).update(str(k) for k in (m.get("map") or {}))
+        except OSError:
+            pass
+        # S1 원천 테이블의 업무 의미(현장 용어) → 명사: "제조오더(생산지시)" → ProductionOrder, "착공(Track-In)" → OperationStart
+        self.field: dict[str, set[str]] = {}
+        try:
+            for t in (yaml.safe_load(open(os.path.join(repo, sources), encoding="utf-8")) or {}).get("noun_hints") or []:
+                nouns = {self._card_noun(n) for n in t.get("nouns") or []} - {None}
+                for w in re.split(r"[\s()·,=/]+", str(t.get("meaning") or "")):
+                    if len(w) >= 2 and w not in GENERIC:
+                        self.field.setdefault(w, set()).update(nouns)
+        except OSError:
+            pass
+
+    def _card_noun(self, n: str) -> str | None:
+        n = n.rstrip("*")
+        for cand in (n, re.sub(r"(Header|Line)$", "", n), "impix:" + n):
+            if cand in self.cards:
+                return cand
+        return None
+
+    @staticmethod
+    def _terms(q: str) -> list[str]:
+        out = []
+        for w in re.findall(r"[가-힣]+|[A-Za-z][A-Za-z0-9_\-]*", q):
+            w = PARTICLE.sub("", w)
+            if len(w) >= 2:
+                out.append(w)
+        return out
+
+    def link(self, question: str, k: int = 3, extra: list[str] | None = None) -> list[str]:
+        """질문 → 관련 명사(어휘 일치: 명사 이름·열 한글 이름·원천 코드). 벡터 후보(extra)를 앞에 둔다."""
+        terms = self._terms(question)
+        codes = set(re.findall(r"\(([A-Z0-9]{1,6})\)|\b([A-Z]\d{3})\b", question))
+        codes = {a or b for a, b in codes}
+        scores = {}
+        for n, c in self.cards.items():
+            sc = 0
+            ko = c.get("ko") or ""
+            for t in terms:
+                if t.lower() == n.lower():
+                    sc += 8                                           # LOT·BOM처럼 영문 명사 그대로
+                elif t == ko or (len(ko) >= 2 and ko in t):
+                    sc += 6
+                elif len(t) >= 2 and t in ko:
+                    sc += 3
+                hit = sum(1 for a in c.get("attributes") or [] if t in (a.get("ko") or ""))
+                if hit:
+                    sc += 4 if len(t) >= 4 else 1                     # '검증결과코드'처럼 긴 열 이름 일치는 강하게, '수량'은 약하게
+            for g in (x["group"] for x in c.get("codes") or []):
+                if codes & self.src_vals.get(g, set()):
+                    sc += 8                                           # 현장 코드가 이 명사의 코드 값
+            for t in terms:
+                for w, ns in self.field.items():
+                    if n in ns and (t == w or (len(w) >= 2 and w in t)):
+                        sc += 5                                       # 현장 용어(S1 업무 의미)
+                        break
+            if sc >= 3:
+                scores[n] = sc
+        ranked = [n for n, _ in sorted(scores.items(), key=lambda x: -x[1])]
+        out = []
+        for n in (extra or []) + ranked:
+            if n in self.cards and n not in out:
+                out.append(n)
+        return out[:k + len(extra or [])][: max(k, len(extra or []))]
+
+    def render(self, noun: str, card: dict) -> str:
+        """get_noun_card 결과(원장 sql_tables·code_values 포함) → 짧은 사전 항목."""
+        c = self.cards.get(noun) or card
+        ko = {a["en"]: a.get("ko", "") for a in c.get("attributes") or []}
+        vals = card.get("code_values") or {}
+        lines = [f"■ {noun}({c.get('ko', '')}) — {c.get('definition', '')}".rstrip(" —")]
+        for t, cols in (card.get("sql_tables") or {}).items():
+            parts = []
+            for col in cols:
+                if col in ("EnterpriseID", "SiteID", "CreatorID", "CreationDateTime", "ModifierID", "ModificationDateTime") \
+                        or col.endswith("SequenceNo"):
+                    continue
+                p = f"{col}({ko[col]})" if ko.get(col) else col
+                if col in vals:
+                    p += "{" + " | ".join(vals[col][:12]) + "}"
+                parts.append(p)
+            lines.append(f"  {t}: " + ", ".join(parts))
+        refs = [f"{r['attr'].replace('EnterpriseID, ', '')} → {r['target']}" for r in c.get("references") or []]
+        if refs:
+            lines.append("  연결: " + "; ".join(refs[:8]))
+        return "\n".join(lines)
+
+
+_CACHE: dict[str, Dictionary] = {}
+
+
+def get_dictionary(repo: str) -> Dictionary:
+    if repo not in _CACHE:
+        _CACHE[repo] = Dictionary(repo)
+    return _CACHE[repo]

@@ -194,3 +194,10 @@ def test_filter_value_columns():
     # 0행일 때 조건 열의 실제 값을 붙이는 대상 — 문자 값 비교만
     sql = 'select * from ksx."Lot" l where l."LotState" = \'H\' and "PlantID" in (\'P1\') and "LotSize" = 200 and "ItemID" like \'HSG%\''
     assert [m.group(2) for m in ledger.COND.finditer(sql)] == ["LotState", "PlantID", "ItemID"]
+
+
+def test_code_map_source_to_standard():
+    # 질문의 현장 코드(보류 H, 알람 A101) ↔ 원장의 표준 코드(S2 코드 매핑) — 명사 카드 code_values의 '←' 부분
+    cm = ontology.code_map(_ctx(["P1"]))
+    assert cm["LotState"]["HOLD"] == ["MES H"]
+    assert "MES A101" in cm["EquipmentErrorCode"]["EQ-003"] and "MES E03" in cm["EquipmentErrorCode"]["EQ-003"]

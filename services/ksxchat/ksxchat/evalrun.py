@@ -100,6 +100,11 @@ async def run(plan: str, repo: str, which: str, limit: int | None = None, only: 
     if limit:
         qs = qs[:limit]
     hubs, res = {}, []
+    try:
+        from .config import hint_fn
+        hints = hint_fn(plan, repo)
+    except Exception:  # noqa: BLE001 — 임베딩 서버가 없으면 어휘 일치 사전만
+        hints = None
     all_plants = (cfg.raw.get("mcp") or {}).get("all_plants", ["P1", "P2"])
     for q in qs:
         plants = sorted((q.get("scope") or {}).get("plants") or all_plants)
@@ -107,7 +112,7 @@ async def run(plan: str, repo: str, which: str, limit: int | None = None, only: 
         if key not in hubs:
             hubs[key] = LocalHub(plan, repo, {"enterpriseId": cc.ent, "siteId": cc.site, "plants": plants, "roles": []})
         p = Pipeline(cc.llm, hubs[key], {"enterprise": cc.ent, "site": cc.site, "plants": plants}, cc.as_of, cc.settings, repo,
-                     None, cc.ent)
+                     hints, cc.ent)                                   # 화면과 같은 해석 보조(벡터 명사 후보)로 잰다
         used, final = [], {}
         t0 = time.time()
         async for ev in p.run(q["question"]):

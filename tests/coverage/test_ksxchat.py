@@ -261,3 +261,43 @@ def test_pipeline_sql_not_capped():
         return [ev async for ev in p.run("q")]
     asyncio.run(go())
     assert len(hub.calls) == 5
+
+
+def test_dictionary_link_and_render():
+    # 근본 원인(2차 실측): 원장 구조·코드를 모른 채 SQL을 짐작 — 질문 해석 단계에서 사전을 붙인다
+    from ksxchat.dictionary import Dictionary
+    d = Dictionary(ROOT)
+    assert d.link("MES에서는 보류(H)인데 ERP에서 입고·출하된 LOT은?")[0] == "Lot"
+    assert d.link("금형온도 상한 초과 알람(A101)의 발생 횟수와 시간대 분포는?")[0] == "Alarm"     # 원천 알람 코드 A101
+    assert "ProductionOrder" in d.link("계획 시작일보다 첫 착공이 늦은 제조오더는?")             # 현장 용어(S1): 제조오더 = 생산지시
+    assert d.link("규격 이탈 측정값을 검증결과코드로 분류하면 몇 건씩인가?") == ["TraceParameter"]
+    txt = d.render("Lot", {"sql_tables": {'ksx."Lot"': ["LotSequenceNo", "EnterpriseID", "LotID", "LotState", "ProducedQuantity"]},
+                           "code_values": {"LotState": ["HOLD ← MES H", "RELEASE ← MES W"]}})
+    assert 'ksx."Lot": LotID(로트식별자), LotState(' in txt and "{HOLD ← MES H | RELEASE ← MES W}" in txt
+    assert "LotSequenceNo" not in txt and "ProductionOrderID, ProductionOrderSequence → ProductionOrder" in txt
+
+
+def test_pipeline_puts_dictionary_in_system():
+    class H(_Hub):
+        schemas = {**_Hub.schemas, "ksx-ontology": {"get_noun_card": {"name": "get_noun_card", "description": "n", "inputSchema": {"type": "object"}}}}
+
+        async def call(self, srv, tool, args):
+            self.calls.append((srv, tool, args))
+            if tool == "get_noun_card":
+                return {"rows": [{"noun": args["noun"]}], "provenance": {"sql_tables": {'ksx."Lot"': ["LotID", "LotState"]},
+                                                                         "code_values": {"LotState": ["HOLD ← MES H"]}}}
+            return await super().call(srv, tool, args)
+    import asyncio
+
+    from ksxchat.pipeline import Pipeline, Settings
+    llm, hub = _LLM(["보류 LOT은 없습니다. 확인된 데이터가 없습니다."]), H()
+    p = Pipeline(llm, hub, {"enterprise": "IMPIX", "site": "HQ", "plants": ["P1"]}, "2026-10-20 17:00",
+                 Settings(hints=False, log_dir="/tmp/ksxchat-test"), ROOT)
+
+    async def go():
+        return [ev async for ev in p.run("MES 보류(H) LOT은?")]
+    evs = asyncio.run(go())
+    sysmsg = llm.seen[0][0][0]["content"]
+    assert "[데이터 사전" in sysmsg and "LotState(로트상태){HOLD ← MES H}" in sysmsg
+    assert next(e for e in evs if e["type"] == "hints")["dictionary"][0] == "Lot"
+    assert all(c[1] == "get_noun_card" for c in hub.calls)                     # 사전 조회는 근거([R])로 세지 않는다

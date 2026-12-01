@@ -21,6 +21,7 @@ import yaml
 
 from . import check as chk
 from .hub import openai_tools, split_fn
+from .dictionary import get_dictionary
 from .llm import LLM, LLMError
 
 SYSTEM = """당신은 {ent} 제조 데이터 도우미입니다. KS X 9101 표준 온톨로지로 정리된 원장·지식 그래프·KPI·문서를 도구로 조회해 답합니다.
@@ -38,10 +39,10 @@ SYSTEM = """당신은 {ent} 제조 데이터 도우미입니다. KS X 9101 표�
    여러 파라미터·설비에 걸친 집계(검증결과코드별 건수 등)는 7번 sql_query로 ksx."TraceParameter"를 집계한다.
 5. 작업표준·조치 방법·규정 → ksx_docs__search_docs(한 번, 많아야 두 번) → ksx_docs__get_clause (현행 판만 인용)
 6. 원천 데이터 오류·보정 이력(데이터 품질) → ksx_ledger__get_cleansing_history
-7. 위로 안 되는 조회 → ksx_ledger__sql_query(PostgreSQL SELECT, 원장 스키마 ksx·ext). 먼저 ksx_ontology__get_noun_card로 sql_tables(실제 테이블·열)를 확인하고 그 이름만 쓴다.
+7. 위로 안 되는 조회 → ksx_ledger__sql_query(PostgreSQL SELECT, 원장 스키마 ksx·ext). 아래 [데이터 사전]의 테이블·열·코드 값·연결 키만 쓴다. 사전에 없는 명사는 ksx_ontology__get_noun_card로 sql_tables·code_values를 먼저 본다.
    테이블·열은 PascalCase에 큰따옴표: SELECT "LotID", "LotState" FROM ksx."Lot" WHERE "PlantID" = 'P1'. 확장 열은 ext."<명사>Ext". SPARQL(ksx_ontology__sparql_query)은 그래프 관계가 꼭 필요할 때만.
    합계·건수·평균·비율·차이는 SQL(SUM·COUNT·AVG·GROUP BY)로 계산해 결과로 받는다 — 암산하지 않는다.
-   상태·코드 값(LotState 등)은 짐작하지 말고 SELECT DISTINCT로 먼저 보거나, 0행 결과의 provenance.filter_values에서 고른다.
+   상태·코드 값은 사전의 code_values(표준 값 ← 원천 코드)에서 고른다 — 원장에는 S2에서 표준화한 값이 있다. 사전에 없으면 SELECT DISTINCT로 먼저 본다.
 도구 오류에 suggest·columns가 있으면 그 이름으로 고쳐 다시 부른다 — 오류 한 번으로 "데이터 없음"이라 하지 않는다. 같은 호출을 되풀이하지 않는다.
 반드시 도구로 확인한 뒤 답한다 — 도구 없이 표·수치·테이블 이름을 만들지 않는다.
 
@@ -78,6 +79,9 @@ class Settings:
     uncapped: tuple = ("sql_query",)  # 여러 단계 집계·조인이 흔한 도구는 단계 상한(max_steps)만
     max_context_chars: int = 24000    # 도구 결과 합계 — 넘으면 오래된 결과부터 줄인다(모델 문맥 16k~32k 토큰)
     kpi_catalog: str = "mapping/impix/s1/kpi_catalog.yaml"
+    dictionary: bool = True           # 질문 해석: 관련 명사의 원장 테이블·열(한글)·코드 값(원천 대응)·연결 키를 지시에(스키마 연결)
+    dict_nouns: int = 3
+    dict_chars: int = 7000
 
     @classmethod
     def from_plan(cls, raw: dict) -> "Settings":
@@ -119,11 +123,33 @@ class Pipeline:
         except Exception:  # noqa: BLE001 — 목록이 없어도 도구 오류의 available로 고른다
             return ""
 
-    def system(self, hints: list[str]) -> str:
+    async def dictionary(self, question: str, hints: list[str]) -> tuple[list[str], str]:
+        """질문 → 관련 명사(어휘 일치 + 벡터 후보) → get_noun_card(원장 sql_tables·code_values) → 사전 글."""
+        if not self.s.dictionary or "get_noun_card" not in self.hub.schemas.get("ksx-ontology", {}):
+            return [], ""
+        d = get_dictionary(self.repo)
+        nouns = d.link(question, self.s.dict_nouns, [h.split("(")[0] for h in hints][:2])
+        parts, total = [], 0
+        for n in nouns:
+            out = await self.hub.call("ksx-ontology", "get_noun_card", {"noun": n})
+            if "error" in out or not out.get("rows"):
+                continue
+            txt = d.render(n, {**out["rows"][0], **(out.get("provenance") or {})})
+            if total + len(txt) > self.s.dict_chars:
+                break
+            parts.append(txt)
+            total += len(txt)
+        return nouns, "\n".join(parts)
+
+    def system(self, hints: list[str], dictionary: str = "") -> str:
         today, month, prev = _months(self.as_of)
         h = ("[질문과 관련된 명사 후보] " + ", ".join(hints)) if hints else ""
+        if dictionary:
+            h += ("\n[데이터 사전 — 이 질문과 관련된 원장 테이블. 열(한글 이름){코드 값 ← 원천 코드}, 연결 키]\n"
+                  "SQL은 여기 있는 테이블·열 이름만 쓰고, 코드는 표준 값(← 앞)으로 찾는다. 질문의 현장 코드(예: 보류 H)는 ← 뒤에서 찾아 앞의 값으로 바꾼다.\n"
+                  + dictionary)
         return SYSTEM.format(ent=self.ent, site=self.scope.get("site", ""), plants=",".join(self.scope.get("plants") or []),
-                             as_of=self.as_of, today=today, month=month, prev_month=prev, hints=h, kpis=self.kpi_lines())
+                             as_of=self.as_of, today=today, month=month, prev_month=prev, hints=h.strip(), kpis=self.kpi_lines())
 
     @staticmethod
     def _why_retry(sources: list[dict], text: str) -> str:
@@ -167,8 +193,14 @@ class Pipeline:
                 hints = await asyncio.to_thread(self.hint_fn, question)
             except Exception as e:  # noqa: BLE001 — 해석 보조는 실패해도 계속
                 turn.trace.append({"hint_error": str(e)[:200]})
-        yield {"type": "hints", "nouns": hints}
-        msgs = [{"role": "system", "content": self.system(hints)}] + (history or []) + [{"role": "user", "content": question}]
+        try:
+            linked, dic = await self.dictionary(question, hints)
+        except Exception as e:  # noqa: BLE001 — 사전은 보조: 실패해도 도구로 진행
+            linked, dic = [], ""
+            turn.trace.append({"dictionary_error": str(e)[:200]})
+        m["dictionary"] = linked
+        yield {"type": "hints", "nouns": hints, "dictionary": linked}
+        msgs = [{"role": "system", "content": self.system(hints, dic)}] + (history or []) + [{"role": "user", "content": question}]
         text, final_meta, seen, ok = "", {}, {}, {}
         for step in range(self.s.max_steps + 3):           # +2: 도구 없이 답함·빈 답 되돌림 각 한 번
             tools = self.tools if step < self.s.max_steps and m.get("emptied") != 1 else None   # 마지막 단계는 도구 없이

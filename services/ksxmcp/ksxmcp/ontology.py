@@ -72,7 +72,62 @@ def sql_tables(ctx: Context, c: dict) -> dict:
     if not tabs:
         return {}
     first = next(iter(tabs))
-    return {"sql_tables": tabs, "sql_example": f'SELECT "{tabs[first][0]}" FROM {first} LIMIT 20 — 식별자는 큰따옴표 PascalCase'}
+    out = {"sql_tables": tabs, "sql_example": f'SELECT "{tabs[first][0]}" FROM {first} LIMIT 20 — 식별자는 큰따옴표 PascalCase'}
+    try:
+        vals = code_values(ctx, c, tabs)
+    except Exception:  # noqa: BLE001 — 코드 값은 보조 정보
+        vals = {}
+    if vals:
+        out["code_values"] = vals
+    return out
+
+
+CODE_COL = re.compile(r"(Type|Class|State|Status|Mode|Code|Grade|Kind)$")
+
+
+def code_map(ctx: Context) -> dict:
+    """S2 코드 매핑(원천 코드 → KS X 9101 표준 코드) → {표준 코드 그룹: {표준 값: ["MES H", …]}}.
+    질문은 현장 코드(보류 H, 알람 A101)로 오는데 원장에는 S2에서 바꾼 표준 코드(HOLD, EQ-003)가 들어 있다."""
+    if "code_map" in ctx.cache:
+        return ctx.cache["code_map"]
+    out: dict = {}
+    path = ctx.path((ctx.mcp or {}).get("code_map", "mapping/impix/s2_plan.yaml"))
+    try:
+        import yaml
+        for m in (yaml.safe_load(open(path, encoding="utf-8")) or {}).get("codes") or []:
+            g = out.setdefault(m["ksx_group"], {})
+            for src, std in (m.get("map") or {}).items():
+                g.setdefault(str(std), []).append(f'{m["system"]} {src}')
+    except OSError:
+        pass
+    ctx.cache["code_map"] = out
+    return out
+
+
+def code_values(ctx: Context, c: dict, tabs: dict, per: int = 30) -> dict:
+    """명사의 코드 열 → 원장에 실제로 있는 값(범위 안, RLS) + 원천 코드 대응. 예: LotState: ["HOLD ← MES H", …]."""
+    key = "code_values:" + c["noun"]
+    if key in ctx.cache:
+        return ctx.cache[key]
+    groups = {x["attr"]: x["group"] for x in c.get("codes") or []}
+    cmap = code_map(ctx)
+    out = {}
+    for t, cols in tabs.items():
+        want = [k for k in cols if k in groups or (CODE_COL.search(k) and not k.endswith("ID"))]
+        if not want:
+            continue
+        sel = ", ".join(f'(select json_agg(v) from (select distinct "{k}" as v from {t} where "{k}" is not null order by 1 limit {per + 1}) z) as "{k}"'
+                        for k in want)
+        row = (ledger_rows(ctx, f"select {sel}", timeout_ms=10000) or [{}])[0]
+        for k in want:
+            vals = row.get(k) or []
+            if not vals or not all(isinstance(v, str) for v in vals):
+                continue
+            src = cmap.get(groups.get(k, k), {})
+            shown = [f"{v} ← {', '.join(src[v])}" if v in src else v for v in vals[:per]]
+            out[k] = shown + (["…"] if len(vals) > per else [])
+    ctx.cache[key] = out
+    return out
 
 
 # ------------------------------------------------------------------ SPARQL
