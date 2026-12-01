@@ -152,3 +152,11 @@ if __name__ == "__main__":
         if name.startswith("test_"):
             fn()
             print("PASS", name)
+
+
+def test_kpi_column_names():
+    # 행 키는 도구 계약 그대로, 화면 이름만 S1 KPI 정의서(dims·단위·분자/분모)에서
+    k = {"name": "공정 불량률(공정 PPM)", "unit": "PPM", "dims": ["공정", "품목"], "num_label": "불량", "den_label": "처리수량"}
+    assert kpi.columns(k) == {"period": "기간", "dim": "공정", "value": "공정 불량률(PPM)", "num": "불량", "den": "처리수량", "note": "비고"}
+    assert kpi.columns({"name": "비가동 — MTBF(평균 고장 간격)", "unit": "시간", "dims": []})["value"] == "MTBF(시간)"
+    assert kpi.columns({"name": "품질 비용", "unit": "원"})["dim"] == "구분"
