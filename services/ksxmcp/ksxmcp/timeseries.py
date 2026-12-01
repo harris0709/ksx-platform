@@ -44,6 +44,12 @@ def _param(ctx: Context, parameterID: str) -> dict:
     return got[0] if got else {}
 
 
+def _limit(ctx: Context) -> str:
+    """'없음'과 '권한 밖'을 한 문장으로 — 둘을 가르면 다른 공장 설비·파라미터가 있다는 사실이 드러난다(D-12)."""
+    pl = ",".join(ctx.scope.describe().get("plants") or [])
+    return f"사용자 권한 제한(공장 {pl}) 범위 밖입니다" if pl else "사용자 권한 제한 범위 밖입니다"
+
+
 def _need_param(ctx: Context, parameterID: str) -> dict:
     """파라미터가 (범위 안에서) 없으면 행 0 대신 오류 + 고를 수 있는 파라미터 ID.
     목록은 조회 계정·RLS로 보이는 것만이라 범위 밖 설비의 존재를 드러내지 않는다."""
@@ -53,7 +59,7 @@ def _need_param(ctx: Context, parameterID: str) -> dict:
     vis = _rows(ctx, 'select "ParameterID", "ParameterName", "EquipmentID" from ksx."EquipmentParameter" order by 1')
     key = parameterID.upper().replace(" ", "")
     near = [r for r in vis if key in r["ParameterID"].upper() or r["EquipmentID"].upper() in key or key in (r["ParameterName"] or "").upper()]
-    raise ToolError("not_found", f"파라미터 {parameterID} 없음(범위 안) — parameterID는 '설비ID_항목' 형식",
+    raise ToolError("not_found", f"파라미터 {parameterID}은(는) 없거나 {_limit(ctx)} — parameterID는 '설비ID_항목' 형식",
                     suggest=[f'{r["ParameterID"]} {r["ParameterName"] or ""}'.strip() for r in (near or vis)][:20])
 
 
@@ -115,7 +121,7 @@ def alarm_history(ctx: Context, equipmentID: str | None = None, open_only: bool 
     if equipmentID and not _rows(ctx, f'select 1 as x from ksx."Equipment" where "EquipmentID" = {_lit(equipmentID)}'):
         codes = _rows(ctx, f'select distinct "ErrorCode" from ksx."Alarm" where "ErrorCode" = {_lit(equipmentID)}')
         vis = [r["EquipmentID"] for r in _rows(ctx, 'select "EquipmentID" from ksx."Equipment" order by 1')]
-        raise ToolError("not_found", f"설비 {equipmentID} 없음(범위 안)" + (" — 알람 오류 코드라면 errorCode 인자로" if codes else ""),
+        raise ToolError("not_found", f"설비 {equipmentID}은(는) 없거나 {_limit(ctx)}" + (" — 알람 오류 코드라면 errorCode 인자로" if codes else ""),
                         suggest=vis[:40])
     now = _ts(as_of, "as_of") or ctx.sql_now()
     f, t = _ts(kw.get("from"), "from"), _ts(kw.get("to"), "to")
