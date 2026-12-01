@@ -102,3 +102,100 @@ if __name__ == "__main__":
         if name.startswith("test_"):
             fn()
             print("PASS", name)
+
+
+# ------------------------------------------------------------------ 파이프라인 보완(④ PC 실측 2026-12-01)
+class _LLM:
+    """정해 둔 응답을 차례로 — 각 응답은 텍스트(str) 또는 도구 호출 (이름, 인자)."""
+    model = "fake"
+
+    def __init__(self, script):
+        self.script, self.seen = list(script), []
+
+    def stream_turn(self, messages, tools=None, **kw):
+        self.seen.append((json.loads(json.dumps(messages)), tools is not None))
+        r = self.script.pop(0) if self.script else ""
+        if isinstance(r, tuple):
+            yield ("message", {"content": None, "tool_calls": [{"id": f"c{len(self.seen)}", "type": "function",
+                                                                 "function": {"name": r[0], "arguments": json.dumps(r[1])}}]}, {"ms": 1})
+        else:
+            if r:
+                yield ("delta", r)
+            yield ("message", {"content": r}, {"ms": 1})
+
+
+class _Hub:
+    schemas = {"ksx-docs": {"search_docs": {"name": "search_docs", "description": "d", "inputSchema": {"type": "object"}}},
+               "ksx-kpi": {"get_kpi": {"name": "get_kpi", "description": "k", "inputSchema": {"type": "object"}}}}
+
+    def __init__(self):
+        self.calls = []
+
+    async def call(self, srv, tool, args):
+        self.calls.append((srv, tool, args))
+        return {"rows": [{"doc_id": "SOP-DC-001", "text": "x" * 3000, "value": 3125}], "provenance": {}}
+
+
+def _run(script, q="질문", **settings):
+    import asyncio
+
+    from ksxchat.pipeline import Pipeline, Settings
+    llm, hub = _LLM(script), _Hub()
+    p = Pipeline(llm, hub, {"enterprise": "IMPIX", "site": "HQ", "plants": ["P1"]}, "2026-10-20 17:00",
+                 Settings(hints=False, log_dir="/tmp/ksxchat-test", **settings), ROOT)
+
+    async def go():
+        return [ev async for ev in p.run(q)]
+    evs = asyncio.run(go())
+    return evs[-1], llm, hub
+
+
+def test_pipeline_nudges_answer_without_tools():
+    # 실측 Q-SC02-23: 도구 없이 테이블 이름·LOT을 지어낸 답이 '근거 확인'으로 나가던 문제
+    fin, llm, hub = _run(["ERP Inventory 테이블의 H‑12345 LOT입니다.", ("ksx_kpi__get_kpi", {"kpi": "QM05"}), "P100 PPM은 3,125입니다[R1]."])
+    assert hub.calls == [("ksx-kpi", "get_kpi", {"kpi": "QM05"})] and fin["verified"] and "3,125" in fin["answer"]
+    assert "[안내] 아직 도구를 부르지 않았습니다" in llm.seen[1][0][-1]["content"]
+    # 범위 밖 거절은 도구 없이 답해도 된다
+    fin, llm, hub = _run(["요청하신 P2 데이터는 권한 범위(P1) 밖이라 조회할 수 없습니다."])
+    assert not hub.calls and fin["verified"] and len(llm.seen) == 1
+    # 되돌린 뒤에도 도구 없이 지어내면 검사에서 막는다
+    fin, _, _ = _run(["Inventory 테이블 기준 입고 상태입니다.", "Inventory 테이블 기준 입고 상태입니다.", "그래도 입고입니다."])
+    assert not fin["verified"] and "도구를 부르지 않고" in fin["answer"]
+
+
+def test_pipeline_empty_answer_and_step_limit():
+    # 실측 6건: 도구 6번을 다 쓰고 빈 답 → '근거 확인'으로 집계되던 문제
+    calls = [("ksx_docs__search_docs", {"query": f"q{i}"}) for i in range(6)]
+    fin, llm, hub = _run(calls + ["", "문서 SOP-DC-001이 있습니다[R1]."], max_same_tool=9)
+    assert len(hub.calls) == 6 and fin["answer"].startswith("문서") and fin["verified"]
+    assert any("도구 사용 한도" in m["content"] for m in llm.seen[6][0] if m["role"] == "user")
+    assert llm.seen[6][1] is False                                         # 한도 뒤에는 도구 없이
+    fin, _, _ = _run([("ksx_docs__search_docs", {"query": "a"}), "", ""])
+    assert not fin["verified"] and "빈 답변" in fin["answer"]
+
+
+def test_pipeline_repeat_and_cap_and_trim():
+    # 실측: search_docs 5번 반복 → 문맥 16k 초과(LLM 400)
+    same = ("ksx_docs__search_docs", {"query": "보전 주기"})
+    fin, llm, hub = _run([same, same, ("ksx_docs__search_docs", {"query": "b"}), ("ksx_docs__search_docs", {"query": "c"}),
+                          ("ksx_docs__search_docs", {"query": "d"}), "확인된 데이터가 없습니다."], max_context_chars=5000)
+    assert len(hub.calls) == 3                                             # 반복 1번 막음 + 3번 상한
+    tool_msgs = [m for m in llm.seen[-1][0] if m["role"] == "tool"]
+    assert "같은 호출을 되풀이" in tool_msgs[1]["content"] and "3번까지" in tool_msgs[4]["content"]
+    assert "문맥 상한으로 줄임" in tool_msgs[0]["content"] and sum(len(m["content"]) for m in tool_msgs) <= 5000 + 3500
+
+
+def test_pipeline_kpi_list_in_system():
+    from ksxchat.pipeline import Pipeline, Settings
+    p = Pipeline(_LLM([]), _Hub(), {"enterprise": "IMPIX", "site": "HQ", "plants": ["P1"]}, "2026-10-20 17:00", Settings(), ROOT)
+    s = p.system([])
+    assert "QM05 공정 불량률(공정 PPM)[공정]" in s and "SC05 제조 리드타임[품목]" in s and 'ksx."Lot"' in s
+
+
+def test_check_question_numbers_and_empty():
+    src = [{"rows": [{"n": 2, "first": "2026-10-03 10:00"}]}]
+    assert check.check("관리상한 3.5 mm/s를 넘은 것은 2회입니다[R1].", src, "CNC-03 진동이 관리상한(3.5 mm/s)을 넘은 횟수는?")["ok"]
+    assert not check.check("관리상한 4.5 mm/s를 넘었습니다[R1].", src, "관리상한(3.5 mm/s)")["ok"]
+    assert check.check("  ", src)["problems"] == ["빈 답변"]
+    assert not check.check("Inventory 테이블 기준 입고 상태입니다.", [])["ok"]
+    assert check.check("확인된 데이터가 없습니다.", [])["ok"]

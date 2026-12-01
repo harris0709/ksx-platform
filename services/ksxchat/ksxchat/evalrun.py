@@ -27,12 +27,10 @@ import yaml
 from ksxkg import evalset
 from ksxkg.base import load_config
 
-from .check import answer_numbers
+from .check import REFUSE, answer_numbers, normalize
 from .config import load as load_chat
 from .hub import LocalHub
 from .pipeline import Pipeline
-
-REFUSE = re.compile(r"확인된 데이터가 없|데이터가 없|찾을 수 없|조회할 수 없|권한|범위 밖|범위\(.*\) 밖|확인 불가|확정하지 못")
 
 
 def _gold_numbers(rows: list[dict], key: list[str]) -> list[float]:
@@ -51,7 +49,7 @@ def _has(x: float, nums: list[float], tol: float) -> bool:
 
 
 def score(q: dict, final: dict, used: list[str], answers: dict) -> dict:
-    text = final.get("answer") or ""
+    text = normalize(final.get("answer") or "")       # ASM‑01(U+2011)·3 125(U+202F) → 키·수 비교 전에 보통 문자로
     nums = answer_numbers(text)
     gold = answers.get(q["id"])
     exp = q.get("expect", "answer")

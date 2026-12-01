@@ -26,6 +26,8 @@ from .core import Context, ToolError, db_error, ledger_rows, result
 
 KSX = "https://ontology.impix.co.kr/ksx9101/1.0/"
 INF = "https://ontology.impix.co.kr/inference/"
+IMPIX = "https://ontology.impix.co.kr/ext/impix/1.0/"
+KNOWN_PREFIX = {"ksx": KSX, "": KSX, "inf": INF, "impix": IMPIX}
 PREFIXES = (f"PREFIX ksx: <{KSX}>\nPREFIX inf: <{INF}>\nPREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>\n"
             "PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\nPREFIX xsd: <http://www.w3.org/2001/XMLSchema#>\n"
             "PREFIX skos: <http://www.w3.org/2004/02/skos/core#>\n")
@@ -50,7 +52,27 @@ def get_noun_card(ctx: Context, noun: str) -> dict:
     if c is None:
         raise ToolError("invalid_args", f"명사 {noun} 없음", available=sorted(cards(ctx)))
     return result([c], {"store": "명사 카드(S4 ksxgen, ontologies/catalog/nouns)", "noun": c["noun"],
-                        "standard": f"KS X 9101 {c.get('clause', '')}".strip()}, ctx.scope.describe(), False)
+                        "standard": f"KS X 9101 {c.get('clause', '')}".strip(), **sql_tables(ctx, c)}, ctx.scope.describe(), False)
+
+
+def sql_tables(ctx: Context, c: dict) -> dict:
+    """명사 → 원장 테이블과 실제 열(ksx_ledger__sql_query에 그대로 쓸 표기). 원장을 못 읽으면 빈 사전."""
+    from .ledger import catalog                       # 순환 참조 피함
+    try:
+        cat = catalog(ctx)
+    except Exception:  # noqa: BLE001 — 원장을 못 읽어도 명사 카드는 준다
+        return {}
+    want = {t.lower() for t in (c.get("physical") or {})} | {c["noun"].split(":")[-1].lower(),
+                                                             c["noun"].split(":")[-1].lower() + "ext"}
+    tabs = {}
+    for full, cols in cat.items():
+        sch, t = full.split(".", 1)
+        if t.lower() in want:
+            tabs[f'{sch}."{t}"'] = cols
+    if not tabs:
+        return {}
+    first = next(iter(tabs))
+    return {"sql_tables": tabs, "sql_example": f'SELECT "{tabs[first][0]}" FROM {first} LIMIT 20 — 식별자는 큰따옴표 PascalCase'}
 
 
 # ------------------------------------------------------------------ SPARQL
@@ -160,9 +182,17 @@ def check_sparql(ctx: Context, query: str, limit: int) -> tuple[str, bool]:
     return q, has_select
 
 
+def fix_prefixes(q: str) -> str:
+    """알려진 접두어(ksx·impix·inf·기본 ':')는 이 온톨로지의 IRI로 — 선언이 없거나 다른 IRI(예: example.com)면 바로잡는다."""
+    body = re.sub(r"PREFIX\s+(\w*):\s*<[^>]+>\s*", lambda m: "" if m.group(1) in KNOWN_PREFIX else m.group(0), q, flags=re.I)
+    used = {m.group(1) for m in re.finditer(r"(?<![\w<\"?$])(\w*):[A-Za-z_]", re.sub(r'"(?:\\.|[^"\\])*"|<[^>]*>', " ", body))}
+    head = "".join(f"PREFIX {p}: <{iri}>\n" for p, iri in KNOWN_PREFIX.items() if p in used and p != "ksx")
+    return head + body
+
+
 def sparql_query(ctx: Context, query: str, limit: int = DEFAULT_LIMIT) -> dict:
     limit = max(1, min(int(limit), MAX_LIMIT))
-    q, sel = check_sparql(ctx, query, limit)
+    q, sel = check_sparql(ctx, fix_prefixes(query), limit)
     if not re.search(r"^\s*PREFIX\s+ksx:", q, re.I | re.M):
         q = PREFIXES + q
     rows = run_scoped(ctx, q)

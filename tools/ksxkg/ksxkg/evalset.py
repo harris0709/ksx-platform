@@ -223,13 +223,13 @@ def tools_for(q: dict) -> list[str]:
         return ["ksx-ledger.get_cleansing_history", "ksx-ledger.sql_query"]
     t = []
     if q.get("kpi"):
-        t.append("ksx-kpi.get_kpi")
+        t += ["ksx-kpi.get_kpi", "ksx-kpi.kpi_breakdown"]         # 같은 KPI의 차원별 분해도 같은 도구 계열
     if src == "inferred":
         t += ["ksx-ontology.get_lot_genealogy", "ksx-ontology.find_affected_orders", "ksx-ontology.graph_path", "ksx-ontology.sparql_query"]
     nouns = set(q.get("nouns") or [])
     if nouns & {"TraceParameter", "Alarm", "EquipmentParameter"}:
         t += ["ksx-timeseries.trace_parameter_summary", "ksx-timeseries.alarm_history", "ksx-timeseries.spec_out_windows"]
-    t.append("ksx-ledger.sql_query")
+    t += ["ksx-ledger.sql_query", "ksx-ledger.get_struct", "ksx-ledger.get_bom_tree"]   # 원장 전용 도구도 원장 조회
     return t
 
 

@@ -47,10 +47,44 @@ def catalog(ctx: Context) -> dict:
     return ctx.cache["ledger_catalog"]
 
 
+KEYWORDS = set("""select from where join inner left right full outer cross natural on using and or not null is in like ilike
+between group by order having limit offset as case when then else end distinct union all intersect except with asc desc nulls first
+last count sum avg min max coalesce nullif cast extract epoch interval date time timestamp true false exists any some filter over
+partition rows range lateral values round abs greatest least now current_date current_timestamp to_char date_trunc string_agg
+array_agg row_number rank lag lead hour minute second day month year""".split())
+TOKEN = re.compile(r"--[^\n]*|/\*.*?\*/|'(?:''|[^'])*'|\"(?:\"\"|[^\"])*\"|::\s*[A-Za-z_]\w*|[A-Za-z_]\w*|\s+|.", re.S)
+
+
+def fix_idents(sql: str, cat: dict) -> str:
+    """원장 식별자 대소문자 보정 — 테이블·열은 PascalCase라 따옴표가 필요한데(ksx."Lot"."LotID")
+    모델은 흔히 따옴표 없이 쓴다(ksx.Lot → ksx.lot 으로 접혀 '없는 테이블'). 카탈로그에 있는 이름이면 실제 표기로 감싼다.
+    문자열·따옴표 식별자·주석·형 변환(::date)·함수 이름·SQL 예약어는 건드리지 않는다."""
+    names = {}
+    for full, cols in cat.items():
+        t = full.split(".", 1)[-1]
+        names.setdefault(t.lower(), t)
+        for c in cols:
+            names.setdefault(c.lower(), c)
+    toks = TOKEN.findall(sql)
+    out = []
+    for i, tk in enumerate(toks):
+        if re.fullmatch(r"[A-Za-z_]\w*", tk) and tk.lower() not in KEYWORDS:
+            nxt = next((x for x in toks[i + 1:] if not x.isspace()), "")
+            real = names.get(tk.lower())
+            if real and real != real.lower() and nxt != "(":
+                tk = f'"{real}"'
+        out.append(tk)
+    return "".join(out)
+
+
 def check_sql(ctx: Context, sql: str) -> str:
     """검증 4종(12.4) — 구문(PostgreSQL 파서, EXPLAIN)·어휘(카탈로그, 유사 이름 제안)·안전(SELECT 하나)·권한(ksx·ext만).
     통과하면 정리된 SQL. 권한(행 범위)은 실행 때 RLS가 강제한다."""
     s = sql.strip().rstrip(";").strip()
+    try:
+        s = fix_idents(s, catalog(ctx))
+    except Exception:  # noqa: BLE001 — 카탈로그를 못 읽으면 보정 없이(아래 검사·EXPLAIN이 판단)
+        pass
     bare = _strip(s)
     if ";" in bare:
         raise ToolError("invalid_args", "SQL은 한 문장만")
@@ -74,6 +108,10 @@ def check_sql(ctx: Context, sql: str) -> str:
         err = db_error(e)
         if err.code == "invalid_args":
             err.detail["suggest"] = suggest(ctx, str(e))
+            cols = table_columns(ctx, s)
+            if cols:
+                err.detail["columns"] = cols         # 쓴 테이블의 실제 열 — 열 이름을 지어내지 않게
+            err.detail["hint"] = '원장 식별자는 PascalCase + 큰따옴표: SELECT "LotID" FROM ksx."Lot"'
         raise err
     return s
 
@@ -87,6 +125,20 @@ def suggest(ctx: Context, msg: str) -> list[str]:
     cat = catalog(ctx)
     pool = list(cat) + sorted({c for cs in cat.values() for c in cs})
     return difflib.get_close_matches(name, pool, n=5, cutoff=0.5)
+
+
+def table_columns(ctx: Context, sql: str) -> dict:
+    """SQL의 FROM·JOIN 테이블 → 실제 열 목록(오류 안내용)."""
+    cat = catalog(ctx)
+    by = {k.split(".", 1)[-1].lower(): k for k in cat}
+    out = {}
+    for m in re.finditer(r'\b(?:from|join)\s+(?:"?(\w+)"?\s*\.\s*)?"?(\w+)"?', _strip(sql), re.I):
+        k = f"{m.group(1).lower()}.{m.group(2)}" if m.group(1) else None
+        full = next((x for x in cat if k and x.lower() == k.lower()), None) or by.get(m.group(2).lower())
+        if full:
+            sch, t = full.split(".", 1)
+            out[f'{sch}."{t}"'] = cat[full][:60]
+    return out
 
 
 def sql_query(ctx: Context, sql: str, limit: int = DEFAULT_LIMIT) -> dict:

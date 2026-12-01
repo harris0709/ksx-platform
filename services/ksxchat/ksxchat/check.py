@@ -75,10 +75,18 @@ def answer_numbers(text: str) -> list[float]:
     return out
 
 
-def check(text: str, sources: list[dict]) -> dict:
-    """→ {ok, problems[], numbers, unsupported[], cited[]}."""
+SCOPE_REFUSE = re.compile(r"권한 범위|범위\(.*\) 밖|범위 밖")      # 범위 밖 요청 거절 — 도구 없이 답해도 된다
+REFUSE = re.compile(r"확인된 데이터가 없|데이터가 없|찾을 수 없|조회할 수 없|권한|범위 밖|범위\(.*\) 밖|확인 불가|확정하지 못")
+
+
+def check(text: str, sources: list[dict], question: str = "") -> dict:
+    """→ {ok, problems[], numbers, unsupported[], cited[]}. 질문에 있는 수치(예: 관리상한 3.5mm/s)는 근거로 친다."""
     problems = []
-    pool = evidence_numbers(sources)
+    if not (text or "").strip():
+        return {"ok": False, "problems": ["빈 답변"], "numbers": 0, "unsupported": [], "cited": []}
+    if not sources and not REFUSE.search(text):
+        problems.append("도구를 부르지 않고 답함(근거 없음)")      # 실측: 도구 없이 표·테이블 이름을 지어낸 답이 통과하던 문제
+    pool = evidence_numbers(sources) | set(answer_numbers(question))
     nums = answer_numbers(text)
     unsupported = sorted({n for n in nums if not _supported(n, pool)})
     if unsupported:
