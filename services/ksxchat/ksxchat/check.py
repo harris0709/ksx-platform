@@ -13,6 +13,8 @@ import re
 
 NUM = re.compile(r"(?<![0-9A-Za-z_.\-/])(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+\.\d+|\d{3,})(?![0-9A-Za-z_\-/]|[.,]\d)")   # 한글 조사 앞은 끝
 CITE = re.compile(r"\[R(\d+)\]")
+# gpt-oss 등은 천 단위 구분에 좁은 공백(U+202F)·NBSP·얇은 공백을 쓴다 → 쉼표로 바꿔 한 수로 읽는다
+GROUPSEP = re.compile(r"(?<=\d)[\u00a0\u2007\u2009\u202f\u066c\u2019'](?=\d{3}(?!\d))")
 DATEISH = re.compile(r"(?<!\d)(19|20)\d{2}[-./년]\s?\d{1,2}(?:[-./월]\s?\d{1,2})?|(?<!\d)\d{1,2}[:시]\d{2}(?!\d)|(?<![\d,])(19|20)\d{2}(?=\s?년)")
 
 
@@ -56,8 +58,13 @@ def _supported(x: float, pool: set[float]) -> bool:
     return False
 
 
+def normalize(text: str) -> str:
+    """수 표기 정리 — 천 단위 구분 공백을 쉼표로, 비분리 하이픈(U+2011)·전각 쉼표를 보통 문자로."""
+    return GROUPSEP.sub(",", text.replace("\u2011", "-").replace("\uff0c", ","))
+
+
 def answer_numbers(text: str) -> list[float]:
-    clean = DATEISH.sub(" ", CITE.sub(" ", text))
+    clean = DATEISH.sub(" ", CITE.sub(" ", normalize(text)))
     clean = re.sub(r"(?<![0-9A-Za-z])[A-Z]{1,5}[-_]?[A-Z0-9]*\d{2,}[A-Z0-9-]*(?![0-9A-Za-z])", " ", clean)   # ID(E261005A1·SO260928001·DCM-02)
     out = []
     for m in NUM.finditer(clean):

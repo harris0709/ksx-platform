@@ -30,6 +30,17 @@ def test_check_numbers_and_citations():
     assert check.check("기준 2026-10-20, LOT E261005A1은 H261005A1을 투입했습니다[R1].", SRC)["ok"]
 
 
+def test_check_group_separators():
+    # 실측(gpt-oss-20b): "3\u202f125 PPM" — 좁은 공백 천 단위가 "125"로 잘려 확정 실패하던 문제
+    src = [{"rows": [{"dim": "P100", "value": 3125}, {"dim": "P200", "value": 4806.687565308255},
+                     {"dim": "P300", "value": 11549.769004619908}]}]
+    for sep in (",", "\u202f", "\u00a0", "\u2009"):
+        t = f"P100 3{sep}125 PPM, P200 4{sep}806.69 PPM, P300 11{sep}549.77 PPM입니다[R1]."
+        assert check.check(t, src)["ok"], sep
+    assert check.answer_numbers("공정 A\u2011200, 2\u202f000\u202f000원") == [2000000.0]
+    assert check.answer_numbers("3개 공정 125건") == [125.0]                      # 숫자 사이 공백이 아니면 그대로
+
+
 def test_compact_limits():
     big = {"rows": [{"i": i, "t": "x" * 50} for i in range(500)], "provenance": {"q": "s"}, "scope": {}}
     s = json.loads(check.compact(big, 40, 3000))
