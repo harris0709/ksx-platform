@@ -45,6 +45,45 @@ def evidence_numbers(sources: list[dict]) -> set[float]:
         _numbers_in(s.get("rows"), out)
         _numbers_in(s.get("provenance"), out)
         _numbers_in(s.get("args"), out)
+        out |= derived_numbers(s.get("rows"))
+    return out
+
+
+def _num(v) -> float | None:
+    if isinstance(v, bool):
+        return None
+    if isinstance(v, (int, float)):
+        return float(v)
+    if isinstance(v, str) and re.fullmatch(r"-?\d+(?:\.\d+)?", v.strip()):
+        return float(v)
+    return None
+
+
+def derived_numbers(rows, max_rows: int = 60) -> set[float]:
+    """도구 결과에서 바로 셀 수 있는 값 — 행 수, 열 합계·평균·구성비(%), 한 행 안의 두 수의 합·차.
+    실측: 알람 113건(행 수), LOT 양품 합계 726, 생산−불량 같은 계산이 '근거 없는 수치'로 막히던 문제.
+    여러 단계 계산(곱·나눗셈 연쇄)은 여기서 만들지 않는다 — 그런 값은 SQL로 계산해 결과로 받게 한다."""
+    out: set[float] = set()
+    if not isinstance(rows, list) or not rows or not all(isinstance(r, dict) for r in rows):
+        return out
+    out.add(float(len(rows)))
+    cols: dict[str, list[float]] = {}
+    for r in rows:
+        for k, v in r.items():
+            x = _num(v)
+            if x is not None:
+                cols.setdefault(k, []).append(x)
+    for vals in cols.values():
+        tot = sum(vals)
+        out |= {tot, tot / len(vals)}
+        if tot:
+            out |= {v / tot * 100 for v in vals}
+    if len(rows) <= max_rows:
+        for r in rows:
+            xs = [x for x in (_num(v) for v in r.values()) if x is not None][:8]
+            for i, a in enumerate(xs):
+                for b in xs[i + 1:]:
+                    out |= {a + b, abs(a - b)}
     return out
 
 

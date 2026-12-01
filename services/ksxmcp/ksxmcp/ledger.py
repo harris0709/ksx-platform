@@ -148,9 +148,36 @@ def sql_query(ctx: Context, sql: str, limit: int = DEFAULT_LIMIT) -> dict:
         rows = ledger_rows(ctx, f"select * from ({s}) __q limit {limit + 1}")
     except DbError as e:
         raise db_error(e)
-    return result(rows[:limit], {"store": "원장(PostgreSQL)", "account": ctx.cfg.reader.user, "sql": s,
-                                 "checks": ["구문", "어휘", "안전(SELECT·LIMIT·30초)", "권한(RLS)"]},
-                  ctx.scope.describe(), len(rows) > limit)
+    prov = {"store": "원장(PostgreSQL)", "account": ctx.cfg.reader.user, "sql": s,
+            "checks": ["구문", "어휘", "안전(SELECT·LIMIT·30초)", "권한(RLS)"]}
+    if not rows:
+        try:
+            vals = filter_values(ctx, s)
+        except Exception:  # noqa: BLE001 — 안내일 뿐, 실패해도 결과(0행)는 그대로
+            vals = {}
+        if vals:
+            prov["filter_values"] = vals     # 0행일 때 조건 열의 실제 값(범위 안) — 'H'·'WIP'처럼 코드를 짐작한 경우
+    return result(rows[:limit], prov, ctx.scope.describe(), len(rows) > limit)
+
+
+COND = re.compile(r'(?:"?(\w+)"?\s*\.\s*)?"(\w+)"\s*(?:=|<>|!=|\bin\s*\(|\blike\b|\bilike\b)\s*\'', re.I)
+
+
+def filter_values(ctx: Context, sql: str, per: int = 25) -> dict:
+    """0행 결과의 WHERE 조건 열(문자 값 비교) → 그 열의 실제 값 목록. 조회 계정·RLS로 읽어 범위 밖 값은 나오지 않는다."""
+    tabs = table_columns(ctx, sql)
+    out = {}
+    for m in COND.finditer(sql):
+        col = m.group(2)
+        for t, cols in tabs.items():
+            if col in cols and col not in out:
+                got = ledger_rows(ctx, f'select distinct "{col}" as v from {t} where "{col}" is not null order by 1 limit {per + 1}')
+                vals = [r["v"] for r in got]
+                if vals and all(isinstance(v, str) for v in vals):
+                    out[col] = vals[:per] + (["…"] if len(vals) > per else [])
+        if len(out) >= 4:
+            break
+    return out
 
 
 # ------------------------------------------------------------------ 헤더+라인 구조체

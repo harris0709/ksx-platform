@@ -60,7 +60,7 @@ def _need_param(ctx: Context, parameterID: str) -> dict:
     key = parameterID.upper().replace(" ", "")
     near = [r for r in vis if key in r["ParameterID"].upper() or r["EquipmentID"].upper() in key or key in (r["ParameterName"] or "").upper()]
     raise ToolError("not_found", f"파라미터 {parameterID}은(는) 없거나 {_limit(ctx)} — parameterID는 '설비ID_항목' 형식",
-                    suggest=[f'{r["ParameterID"]} {r["ParameterName"] or ""}'.strip() for r in (near or vis)][:20])
+                    suggest=[f'{r["ParameterID"]} {r["ParameterName"] or ""}'.strip() for r in (near or vis)][:60])
 
 
 def _prov(ctx: Context, p: dict, extra: dict) -> dict:
@@ -88,7 +88,8 @@ where {' and '.join(cond)} group by 1"""
     return result(rows, _prov(ctx, p, {"from": kw.get("from"), "to": kw.get("to")}), ctx.scope.describe(), False)
 
 
-def spec_out_windows(ctx: Context, parameterID: str, limit: str = "spec", merge_gap_minutes: int = 60, **kw) -> dict:
+def spec_out_windows(ctx: Context, parameterID: str, limit: str = "spec", merge_gap_minutes: int = 60, with_lots: bool = False,
+                     **kw) -> dict:
     if limit not in ("spec", "control"):
         raise ToolError("invalid_args", "limit은 spec(규격 USL·LSL) 또는 control(관리한계 UCL·LCL)")
     gap = max(1, min(int(merge_gap_minutes), 10080))
@@ -109,6 +110,17 @@ select min(t) as start, max(t) as "end", count(*) as n, round(max(v), 3) as max,
 from g group by grp order by 1"""
     p = _need_param(ctx, parameterID)
     rows = _rows(ctx, sql)
+    if with_lots:
+        # 이탈 측정이 그 설비에서 LOT 가공(착공~완공) 중에 있었던 LOT — S7 R-020(스펙아웃 LOT)과 같은 판단
+        lots = _rows(ctx, f"""
+select s."LotID", s."OperationID", min(t."EventDateTime") as first_out, count(*) as n_out, round(max(t."ParameterValue"), 3) as max
+from ksx."OperationStart" s join ksx."OperationEnd" e using ("LotID", "OperationID")
+join ksx."TraceParameter" t on t."EquipmentID" = s."EquipmentID" and t."EventDateTime" between s."OperationStartTime" and e."OperationEndTime"
+join ksx."EquipmentParameter" p on p."ParameterID" = t."ParameterID" left join ext."EquipmentParameterExt" x on x."ParameterID" = t."ParameterID"
+where {' and '.join(cond)} group by 1, 2 order by 1""")
+        return result(lots, _prov(ctx, p, {"limit": limit, "windows": rows[:20], "window_count": len(rows),
+                                           "lots": "이탈 측정이 그 설비의 LOT 착공~완공 사이에 있던 LOT(S7 R-020과 같은 판단)"}),
+                      ctx.scope.describe(), False)
     return result(rows, _prov(ctx, p, {"limit": limit, "merge_gap_minutes": gap,
                                        "inferred": "S7 R-020(스펙아웃 LOT)은 ksx-ontology에서 — 같은 구간의 LOT"}),
                   ctx.scope.describe(), False)
@@ -118,6 +130,9 @@ def alarm_history(ctx: Context, equipmentID: str | None = None, open_only: bool 
                   errorCode: str | None = None, **kw) -> dict:
     if not equipmentID and not errorCode:
         raise ToolError("invalid_args", "equipmentID(설비 ID) 또는 errorCode(알람 오류 코드) 중 하나는 필요")
+    ignored = None
+    if equipmentID and errorCode and not _rows(ctx, f'select 1 as x from ksx."Equipment" where "EquipmentID" = {_lit(equipmentID)}'):
+        ignored, equipmentID = equipmentID, None          # 코드로 찾는 질문에 공장 코드(P1) 등을 설비로 넣은 경우 — 코드만으로
     if equipmentID and not _rows(ctx, f'select 1 as x from ksx."Equipment" where "EquipmentID" = {_lit(equipmentID)}'):
         codes = _rows(ctx, f'select distinct "ErrorCode" from ksx."Alarm" where "ErrorCode" = {_lit(equipmentID)}')
         vis = [r["EquipmentID"] for r in _rows(ctx, 'select "EquipmentID" from ksx."Equipment" order by 1')]
@@ -136,8 +151,15 @@ from ksx."Alarm" a where {' and '.join(cond)} and a."AlarmID" like '%-ON'"""
     if open_only:
         sql = f"select * from ({sql}) z where cleared is null"
     rows = _rows(ctx, sql + " order by 4")
-    return result(rows, {"store": "원장 Alarm(발생 -ON · 해제 -OFF)", "equipment": equipmentID, "errorCode": errorCode, "as_of": as_of or ctx.as_of or "now",
-                         "open_only": bool(open_only)}, ctx.scope.describe(), False)
+    prov = {"store": "원장 Alarm(발생 -ON · 해제 -OFF)", "equipment": equipmentID, "errorCode": errorCode,
+            "as_of": as_of or ctx.as_of or "now", "open_only": bool(open_only)}
+    if ignored:
+        prov["ignored_equipmentID"] = f"{ignored}은(는) 설비 ID가 아님 — 오류 코드로만 조회"
+    if not rows and errorCode:
+        # 원천 알람 코드(A101 등)는 원장에서 표준 코드(EQ-xxx)로 바뀌었다 — 범위 안 코드·메시지를 보여 고르게 한다
+        prov["error_codes"] = [f'{r["ErrorCode"]} {r["msg"] or ""}'.strip() for r in _rows(ctx,
+            'select distinct "ErrorCode", "ErrorMessage" as msg from ksx."Alarm" where "AlarmID" like \'%-ON\' order by 1, 2 limit 40')]
+    return result(rows, prov, ctx.scope.describe(), False)
 
 
 TOOLS = {"trace_parameter_summary": trace_parameter_summary, "spec_out_windows": spec_out_windows,

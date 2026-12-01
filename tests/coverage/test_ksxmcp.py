@@ -188,3 +188,9 @@ def test_sparql_prefix_fix():
     assert "example.com" not in q and f"PREFIX impix: <{ontology.IMPIX}>" in q and "PREFIX a:" not in q
     q = ontology.fix_prefixes("PREFIX d: <https://data.impix.co.kr/>\nSELECT * WHERE { ?s ksx:lotID ?o ; d:x ?y }")
     assert q.startswith("PREFIX d: <https://data.impix.co.kr/>")      # 모르는 접두어는 그대로, ksx는 도구가 붙인다
+
+
+def test_filter_value_columns():
+    # 0행일 때 조건 열의 실제 값을 붙이는 대상 — 문자 값 비교만
+    sql = 'select * from ksx."Lot" l where l."LotState" = \'H\' and "PlantID" in (\'P1\') and "LotSize" = 200 and "ItemID" like \'HSG%\''
+    assert [m.group(2) for m in ledger.COND.finditer(sql)] == ["LotState", "PlantID", "ItemID"]

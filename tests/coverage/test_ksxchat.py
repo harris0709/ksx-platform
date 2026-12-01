@@ -199,3 +199,65 @@ def test_check_question_numbers_and_empty():
     assert check.check("  ", src)["problems"] == ["빈 답변"]
     assert not check.check("Inventory 테이블 기준 입고 상태입니다.", [])["ok"]
     assert check.check("확인된 데이터가 없습니다.", [])["ok"]
+
+
+def test_check_derived_numbers():
+    # 2차 실측: 알람 113건(행 수)·양품 합계 726·생산−불량이 '근거 없는 수치'로 막히던 문제
+    rows = [{"LotID": "L1", "ProducedQuantity": 200, "DefectQuantity": 6}, {"LotID": "L2", "ProducedQuantity": 190, "DefectQuantity": 8},
+            {"LotID": "L3", "ProducedQuantity": 200, "DefectQuantity": 0}]
+    src = [{"rows": rows}]
+    assert check.check("LOT은 3개이고 생산 합계는 590개, L1 양품은 194개입니다[R1].", src)["ok"]
+    mode = [{"rows": [{"m": "ONLINE", "n": 1146}, {"m": "LOCAL", "n": 99}]}]
+    assert check.check("온라인 비율은 92.05%입니다[R1].", mode)["ok"]                    # 구성비
+    assert not check.check("L1 양품률은 77.7%입니다[R1].", src)["ok"]                     # 여러 단계 계산은 만들지 않음
+
+
+def test_pipeline_retry_after_error_or_rows():
+    # 2차 실측: 열 이름 오류 한 번 뒤 바로 "데이터 없음"(SC02-22), KPI 9행을 받고도 "데이터 없음"(SC02-21)
+    class Err(_Hub):
+        async def call(self, srv, tool, args):
+            self.calls.append((srv, tool, args))
+            if args.get("kpi") == "bad":
+                return {"error": {"code": "invalid_args", "message": "열 없음"}}
+            return {"rows": [{"value": 3125}], "provenance": {}}
+    import asyncio
+
+    from ksxchat.pipeline import Pipeline, Settings
+    llm = _LLM([("ksx_kpi__get_kpi", {"kpi": "bad"}), "확인된 데이터가 없습니다.", ("ksx_kpi__get_kpi", {"kpi": "QM05"}),
+                "확인된 데이터가 없습니다.", "P100 PPM은 3,125입니다[R2]."])
+    p = Pipeline(llm, Err(), {"enterprise": "IMPIX", "site": "HQ", "plants": ["P1"]}, "2026-10-20 17:00",
+                 Settings(hints=False, log_dir="/tmp/ksxchat-test"), ROOT)
+
+    async def go():
+        return [ev async for ev in p.run("q")]
+    fin = asyncio.run(go())[-1]
+    users = [m["content"] for m in llm.seen[-1][0] if m["role"] == "user"]
+    assert any("오류였습니다" in u for u in users)                                     # 첫 번째 되돌림(오류)
+    assert fin["answer"].startswith("확인된 데이터가 없습니다")                         # 되돌림은 한 번만 — 두 번째 '없음'은 그대로
+    llm2 = _LLM([("ksx_kpi__get_kpi", {"kpi": "QM05"}), "확인된 데이터가 없습니다.", "P100 PPM은 3,125입니다[R1]."])
+    p2 = Pipeline(llm2, Err(), {"enterprise": "IMPIX", "site": "HQ", "plants": ["P1"]}, "2026-10-20 17:00",
+                  Settings(hints=False, log_dir="/tmp/ksxchat-test"), ROOT)
+
+    async def go2():
+        return [ev async for ev in p2.run("q")]
+    fin2 = asyncio.run(go2())[-1]
+    assert fin2["verified"] and "3,125" in fin2["answer"]
+    assert "행이 1개 있는데" in [m for m in llm2.seen[-1][0] if m["role"] == "user"][-1]["content"]
+
+
+def test_pipeline_sql_not_capped():
+    calls = [("ksx_ledger__sql_query", {"sql": f"select {i}"}) for i in range(5)]
+
+    class H(_Hub):
+        schemas = {**_Hub.schemas, "ksx-ledger": {"sql_query": {"name": "sql_query", "description": "s", "inputSchema": {"type": "object"}}}}
+    import asyncio
+
+    from ksxchat.pipeline import Pipeline, Settings
+    hub = H()
+    p = Pipeline(_LLM(calls + ["값은 3,125입니다[R5]."]), hub, {"enterprise": "IMPIX", "site": "HQ", "plants": ["P1"]}, "2026-10-20 17:00",
+                 Settings(hints=False, log_dir="/tmp/ksxchat-test"), ROOT)
+
+    async def go():
+        return [ev async for ev in p.run("q")]
+    asyncio.run(go())
+    assert len(hub.calls) == 5

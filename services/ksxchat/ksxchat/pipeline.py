@@ -34,18 +34,23 @@ SYSTEM = """당신은 {ent} 제조 데이터 도우미입니다. KS X 9101 표�
 {kpis}
 2. LOT 계보·영향 수주·추론 근거·경로 → ksx_ontology__get_lot_genealogy / find_affected_orders / explain_inference / graph_path
 3. 수주·발주·BOM·라우팅처럼 헤더+라인 → ksx_ledger__get_struct, BOM 전개 → ksx_ledger__get_bom_tree
-4. 설비 파라미터·규격 이탈·알람 → ksx_timeseries__* (parameterID는 '설비ID_항목' 형식 예: <설비ID>_MOLD_TEMP, 알람은 equipmentID=설비 ID 또는 errorCode=알람 오류 코드). not_found면 suggest의 ID로 다시 부른다.
+4. 설비 하나의 파라미터 추이·규격 이탈·알람 → ksx_timeseries__* (parameterID는 실제 ID — 모르면 설비 ID로 불러 not_found의 suggest에서 고른다. 알람은 equipmentID=설비 ID 또는 errorCode). 이탈 구간에 가공된 LOT은 spec_out_windows의 with_lots=true.
+   여러 파라미터·설비에 걸친 집계(검증결과코드별 건수 등)는 7번 sql_query로 ksx."TraceParameter"를 집계한다.
 5. 작업표준·조치 방법·규정 → ksx_docs__search_docs(한 번, 많아야 두 번) → ksx_docs__get_clause (현행 판만 인용)
 6. 원천 데이터 오류·보정 이력(데이터 품질) → ksx_ledger__get_cleansing_history
 7. 위로 안 되는 조회 → ksx_ledger__sql_query(PostgreSQL SELECT, 원장 스키마 ksx·ext). 먼저 ksx_ontology__get_noun_card로 sql_tables(실제 테이블·열)를 확인하고 그 이름만 쓴다.
    테이블·열은 PascalCase에 큰따옴표: SELECT "LotID", "LotState" FROM ksx."Lot" WHERE "PlantID" = 'P1'. 확장 열은 ext."<명사>Ext". SPARQL(ksx_ontology__sparql_query)은 그래프 관계가 꼭 필요할 때만.
-도구 오류에 suggest·columns가 있으면 그 이름으로 고쳐 다시 부른다. 같은 호출을 되풀이하지 않는다.
+   합계·건수·평균·비율·차이는 SQL(SUM·COUNT·AVG·GROUP BY)로 계산해 결과로 받는다 — 암산하지 않는다.
+   상태·코드 값(LotState 등)은 짐작하지 말고 SELECT DISTINCT로 먼저 보거나, 0행 결과의 provenance.filter_values에서 고른다.
+도구 오류에 suggest·columns가 있으면 그 이름으로 고쳐 다시 부른다 — 오류 한 번으로 "데이터 없음"이라 하지 않는다. 같은 호출을 되풀이하지 않는다.
 반드시 도구로 확인한 뒤 답한다 — 도구 없이 표·수치·테이블 이름을 만들지 않는다.
 
 [답변 규칙]
 - 수치는 도구 결과에 있는 값만 쓰고, 그 문장 끝에 근거 번호를 붙인다. 예: "A200 공정 불량금액은 6,837,719원입니다[R1]."
 - 천 단위 구분은 쉼표(,)만 쓴다(공백·좁은 공백 금지). 소수는 둘째 자리까지 반올림해도 된다.
 - 도구 결과가 비었거나 오류면 "확인된 데이터가 없습니다"라고 하고 추측하지 않는다. 오류가 '없거나 사용자 권한 제한 범위 밖'이면 그대로 "없거나 사용자 권한 제한(공장 {plants}) 범위 밖입니다"라고 답한다 — 둘 중 어느 쪽인지 짐작하지 않는다.
+- 원인·대안·조치는 도구 결과(문서 조항·이력)에 있는 것만 말한다. 없으면 "원인은 조회한 데이터로 확인되지 않습니다"라고 하고 추측하지 않는다.
+- 답할 내용이 있으면 끝에 "확인된 데이터가 없습니다"를 붙이지 않는다. 질문이 비율이면 비율(%)로 답한다.
 - 결론을 먼저 2~4문장, 그다음 근거(표·목록 가능), 필요하면 조치 제안(SOP 현행 판 조항 인용 — 실행·발신은 하지 않음).
 - 한국어로, 표준 용어와 현장 용어를 함께(예: 완공 실적(OperationEnd)).
 {hints}"""
@@ -54,6 +59,8 @@ NUDGE = ("[안내] 아직 도구를 부르지 않았습니다. 답하기 전에 
          "도구로 확인할 수 없는 질문이면 그 이유를 한 문장으로 답하세요.")
 LAST = "[안내] 도구 사용 한도에 닿았습니다. 더 부르지 말고 지금까지의 도구 결과만으로 답하세요(없으면 '확인된 데이터가 없습니다')."
 EMPTY = "[안내] 답변이 비었습니다. 지금까지의 도구 결과로 답하세요(없으면 '확인된 데이터가 없습니다')."
+FIX = ("[안내] '데이터 없음'으로 답하기 전에: {why} 도구 결과의 columns·suggest·filter_values·error_codes를 보고 "
+       "인자를 고쳐 한 번 더 조회하세요. 그래도 없으면 '확인된 데이터가 없습니다'라고 답하세요.")
 RETRY = ("[검사 결과] 답변을 확정할 수 없습니다: {problems}. 도구 결과에 있는 수치만 쓰고, 수치가 있는 문장마다 [R번호]를 붙여 "
          "다시 답하세요. 근거가 없으면 '확인된 데이터가 없습니다'라고 답하세요.")
 FALLBACK = "확인된 근거로 답변을 확정하지 못했습니다({problems}). 아래 도구 결과를 직접 확인해 주세요."
@@ -67,7 +74,8 @@ class Settings:
     retries: int = 1
     hints: bool = True
     log_dir: str = "out/chat"
-    max_same_tool: int = 3            # 같은 도구를 한 질문에 이 횟수까지(검색 반복으로 문맥이 넘치는 것 방지)
+    max_same_tool: int = 3            # 같은 도구를 한 질문에 이 횟수까지(검색 반복으로 문맥이 넘치는 것 방지) — 결과를 낸 호출만
+    uncapped: tuple = ("sql_query",)  # 여러 단계 집계·조인이 흔한 도구는 단계 상한(max_steps)만
     max_context_chars: int = 24000    # 도구 결과 합계 — 넘으면 오래된 결과부터 줄인다(모델 문맥 16k~32k 토큰)
     kpi_catalog: str = "mapping/impix/s1/kpi_catalog.yaml"
 
@@ -117,6 +125,24 @@ class Pipeline:
         return SYSTEM.format(ent=self.ent, site=self.scope.get("site", ""), plants=",".join(self.scope.get("plants") or []),
                              as_of=self.as_of, today=today, month=month, prev_month=prev, hints=h, kpis=self.kpi_lines())
 
+    @staticmethod
+    def _why_retry(sources: list[dict], text: str) -> str:
+        """'데이터 없음'류 답인데 다시 볼 거리가 있으면 그 이유(한 번만 되돌림)."""
+        if not sources or not chk.REFUSE.search(text or "") or chk.SCOPE_REFUSE.search(text or ""):
+            return ""
+        last = sources[-1]
+        if last.get("error"):
+            return f"마지막 도구 호출({last['tool']})이 오류였습니다."
+        if not last.get("rows"):
+            prov = last.get("provenance") or {}
+            if prov.get("filter_values") or prov.get("error_codes"):
+                return f"마지막 도구 호출({last['tool']})이 0행이었고 조건 값 후보가 있습니다."
+        data = [s for s in sources if s.get("rows") and s["tool"] not in ("get_noun_card",)]   # 명사 카드는 데이터가 아님
+        if data and not chk.CITE.search(text):
+            n = sum(len(s["rows"]) for s in data)
+            return f"도구 결과에 행이 {n}개 있는데 근거 번호 없이 '없음'이라 했습니다."
+        return ""
+
     def _trim(self, msgs: list[dict]):
         """도구 결과 합계가 상한을 넘으면 오래된 결과부터 앞부분만 남긴다(근거 번호·도구 이름은 유지)."""
         tools = [m for m in msgs if m.get("role") == "tool"]
@@ -143,9 +169,9 @@ class Pipeline:
                 turn.trace.append({"hint_error": str(e)[:200]})
         yield {"type": "hints", "nouns": hints}
         msgs = [{"role": "system", "content": self.system(hints)}] + (history or []) + [{"role": "user", "content": question}]
-        text, final_meta, seen = "", {}, {}
+        text, final_meta, seen, ok = "", {}, {}, {}
         for step in range(self.s.max_steps + 3):           # +2: 도구 없이 답함·빈 답 되돌림 각 한 번
-            tools = self.tools if step < self.s.max_steps and not m.get("emptied") else None   # 마지막 단계는 도구 없이
+            tools = self.tools if step < self.s.max_steps and m.get("emptied") != 1 else None   # 마지막 단계는 도구 없이
             if tools is None and step >= self.s.max_steps and turn.sources and not m.get("last"):
                 m["last"] = 1
                 msgs.append({"role": "user", "content": LAST})
@@ -196,8 +222,16 @@ class Pipeline:
                         m["ttft_ms"] = None
                     msgs += [{"role": "assistant", "content": text or "(빈 답)"}, {"role": "user", "content": NUDGE}]
                     continue
+                why = self._why_retry(turn.sources, text)
+                if why and tools is not None and not m.get("fixed") and step < self.s.max_steps - 1:
+                    m["fixed"] = 1                                     # 실측: 열 이름 오류 한 번·0행(코드 짐작) 뒤 바로 "데이터 없음"
+                    if streamed:
+                        yield {"type": "discard"}
+                        m["ttft_ms"] = None
+                    msgs += [{"role": "assistant", "content": text}, {"role": "user", "content": FIX.format(why=why)}]
+                    continue
                 if not text.strip() and not m.get("emptied"):
-                    m["emptied"] = 1                                   # 빈 답(실측 6건) → 도구 없이 한 번 더
+                    m["emptied"] = 1 if turn.sources else 2            # 빈 답(실측 6건) → 결과가 있으면 도구 없이 한 번 더
                     msgs += [{"role": "user", "content": EMPTY}]
                     continue
                 break
@@ -216,13 +250,13 @@ class Pipeline:
                     args, out = {}, {"error": {"code": "invalid_args", "message": f"인자 JSON 오류: {e}"}}
                 else:
                     key = json.dumps([srv, tool, args], sort_keys=True, ensure_ascii=False)
-                    same = sum(1 for k in seen if k.startswith(json.dumps([srv, tool], ensure_ascii=False)[:-1]))   # 실제 실행한 호출만
+                    same = ok.get((srv, tool), 0)                     # 결과를 낸 호출만 센다(오류로 고쳐 부르는 것은 막지 않음)
                     if srv not in self.hub.schemas or tool not in self.hub.schemas.get(srv, {}):
                         out = {"error": {"code": "invalid_args", "message": f"도구 {c['function']['name']} 없음"}}
                     elif key in seen:
                         out = {"error": {"code": "invalid_args", "message": f"같은 호출을 되풀이함 — [R{seen[key]}] 결과와 같다. "
                                          "인자를 고치거나 다른 도구를 쓰거나, 지금까지의 결과로 답하라"}}
-                    elif same >= self.s.max_same_tool:
+                    elif same >= self.s.max_same_tool and tool not in self.s.uncapped:
                         out = {"error": {"code": "invalid_args", "message": f"{tool}은 한 질문에 {self.s.max_same_tool}번까지 — "
                                          "지금까지의 결과로 답하거나 다른 도구를 쓰라"}}
                     else:
@@ -231,6 +265,8 @@ class Pipeline:
                         out = await self.hub.call(srv, tool, args)
                         m["tools_ms"] += int((time.time() - t1) * 1000)
                         seen[key] = len(turn.sources) + 1
+                        if "error" not in out:
+                            ok[(srv, tool)] = ok.get((srv, tool), 0) + 1
                     if (out.get("error") or {}).get("code") == "invalid_args":
                         m["arg_errors"] += 1
                 m["tool_calls"] += 1
