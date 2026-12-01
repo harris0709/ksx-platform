@@ -436,6 +436,42 @@ services:
         condition: service_healthy
 
   # ---------------------------------------------------------------
+  # [S9 ④] 대화 서버(services/ksxchat) + 최소 대화 화면 — profile: chat
+  #   docker compose --profile chat up -d --build chat        → http://localhost:8090 (Keycloak 로그인: dev-p1·dev-p2·dev-onto)
+  #   LLM: GPU 서버 vLLM(SSH 터널 8000) — bash infra/gpu/runpod/gpu.sh llm <IP> <PORT> gpt-oss-20b
+  #   모델 바꾸기: KSX_LLM_MODEL=qwen3.5-9b docker compose --profile chat up -d chat
+  #   평가: docker compose --profile chat run --rm chat eval --set dev --limit 30
+  # ---------------------------------------------------------------
+  chat:
+    profiles: ["chat"]
+    build: ../../services/ksxchat
+    image: ksx/chat:0.1
+    working_dir: /repo
+    environment:
+      S5_PLAN: mapping/impix/s9_plan.yaml
+      KSX_DB_HOST: postgres
+      KSX_DB_PORT: "5432"
+      KSX_DB_NAME: ksx
+      KSX_READER_PASSWORD: ${KSX_READER_PASSWORD}
+      FUSEKI_URL: http://fuseki:3030/ksx
+      QDRANT_URL: http://qdrant:6333
+      QDRANT_API_KEY: ${QDRANT_API_KEY}
+      EMBED_URL: ${EMBED_URL:-http://embed:80}
+      RERANK_URL: ${RERANK_URL:-http://rerank:80}
+      KSX_LLM_URL: ${KSX_LLM_URL:-http://host.docker.internal:8000/v1}
+      KSX_LLM_MODEL: ${KSX_LLM_MODEL:-gpt-oss-20b}
+      KSX_KC_INTERNAL: http://keycloak:8080
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    ports:
+      - "127.0.0.1:8090:8090"
+    volumes:
+      - ../..:/repo
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  # ---------------------------------------------------------------
   # [S4] 온톨로지 일관성 검사(ROBOT + HermiT) — profile: tools
   #   docker compose --profile tools run --rm robot reason --reasoner hermit \
   #       --input ontologies/tbox/impix_ext.ttl --output /tmp/reasoned.ttl

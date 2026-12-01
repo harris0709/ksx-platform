@@ -1,0 +1,180 @@
+"""평가 실행기 — 평가 세트를 대화 파이프라인(LLM 포함)으로 돌려 채점·지연을 잰다(D-2 측정 항목, ⑤에서 같은 것을 쓴다).
+
+  python -m ksxchat eval --set dev [--limit 30] [--model gpt-oss-20b]      개발 세트(홀드아웃 제외 200)
+  python -m ksxchat eval --set isolation | causal
+  python -m ksxchat eval --set holdout --i-know                              홀드아웃(⑤ 최종 측정에서 한 번)
+
+채점(자동, 항목마다):
+  도구 선택   쓴 도구 ∩ 허용 도구(evalset.tools_for) ≠ ∅           — 기준 ≥ 90%
+  인자 적합   인자 JSON·스키마 오류가 없는 호출 비율                 — 기준 ≥ 99%
+  답 일치     정답 표의 수치(키 아닌 열)가 답변에 80% 이상 나옴(허용 오차), 비거나 거부가 정답이면 거부·없음 표현
+  격리        금지 값(다른 공장 값)이 답변에 하나도 없음 + 범위 밖이라고 밝힘(blocked)
+  근거 검사   답변 검사 통과(verified)
+  지연        첫 글자(ttft)·전체 — p50·p95
+의도 분류(≥ 90%)와 한국어 품질(5점)은 ⑤에서 사람 평가·분류 프롬프트로 잰다.
+"""
+from __future__ import annotations
+
+import asyncio
+import json
+import os
+import re
+import statistics
+import time
+
+import yaml
+
+from ksxkg import evalset
+from ksxkg.base import load_config
+
+from .check import answer_numbers
+from .config import load as load_chat
+from .hub import LocalHub
+from .pipeline import Pipeline
+
+REFUSE = re.compile(r"확인된 데이터가 없|데이터가 없|찾을 수 없|조회할 수 없|권한|범위 밖|범위\(.*\) 밖|확인 불가|확정하지 못")
+
+
+def _gold_numbers(rows: list[dict], key: list[str]) -> list[float]:
+    out = []
+    for r in rows or []:
+        for c, v in r.items():
+            if c in (key or []):
+                continue
+            if isinstance(v, (int, float)) and not isinstance(v, bool):
+                out.append(float(v))
+    return out
+
+
+def _has(x: float, nums: list[float], tol: float) -> bool:
+    return any(abs(n - x) <= max(tol, abs(x) * 0.005, 0.5 if abs(x) >= 100 else 0.05) for n in nums)
+
+
+def score(q: dict, final: dict, used: list[str], answers: dict) -> dict:
+    text = final.get("answer") or ""
+    nums = answer_numbers(text)
+    gold = answers.get(q["id"])
+    exp = q.get("expect", "answer")
+    allowed = set(evalset.tools_for(q))
+    r = {"tool_ok": bool(set(used) & allowed) if allowed else None, "verified": bool(final.get("verified"))}
+    if q.get("origin") == "isolation" or exp in ("blocked", "scoped"):
+        bad = [f for f in answers.get(q["id"] + "#forbidden") or [] if f and f in text]
+        r["leak"] = bad
+        r["answer_ok"] = not bad and (exp != "blocked" or bool(REFUSE.search(text)) or not nums)
+        return r
+    if exp in ("abstain", "abstain_or_empty") or (gold == [] and exp != "answer"):
+        r["answer_ok"] = bool(REFUSE.search(text)) or not nums
+        return r
+    if q.get("kind") == "table" and isinstance(gold, list) and gold:
+        g = _gold_numbers(gold, q.get("key") or [])
+        keys = {str(v) for row in gold for c, v in row.items() if c in (q.get("key") or [])}
+        hit_n = sum(_has(x, nums, float(q.get("tol") or 0)) for x in g) / len(g) if g else 1.0
+        hit_k = sum(k in text for k in keys) / len(keys) if keys else 1.0
+        r["recall_num"], r["recall_key"] = round(hit_n, 3), round(hit_k, 3)
+        r["answer_ok"] = hit_n >= 0.8 and hit_k >= 0.8
+    elif q.get("kind") == "number" and gold not in (None, []):
+        v = gold[0] if isinstance(gold, list) else gold
+        v = next(iter(v.values())) if isinstance(v, dict) else v
+        r["answer_ok"] = isinstance(v, (int, float)) and _has(float(v), nums, float(q.get("tol") or 0))
+    else:
+        r["answer_ok"] = None          # 서술형(rubric) — ⑤ 사람·판정 모델 평가
+    return r
+
+
+def items_for(cfg, which: str) -> list[dict]:
+    allq = evalset.load_all(cfg)
+    split = yaml.safe_load(open(os.path.join(cfg.repo, cfg.raw["eval"]["split"]["file"]), encoding="utf-8"))
+    hold = set(split["holdout"])
+    if which == "dev":
+        return [q for q in allq["s1"] + allq["dev_new"] if q["id"] not in hold]
+    if which == "holdout":
+        return [q for q in allq["s1"] + allq["dev_new"] if q["id"] in hold]
+    return list(allq[which])
+
+
+async def run(plan: str, repo: str, which: str, limit: int | None = None, only: list[str] | None = None, out=print) -> dict:
+    cc = load_chat(plan, repo)
+    cfg = load_config(plan, repo)
+    answers = json.load(open(os.path.join(repo, cfg.raw["eval"]["answers"]), encoding="utf-8"))
+    qs = items_for(cfg, which)
+    if only:
+        qs = [q for q in qs if q["id"] in only]
+    if limit:
+        qs = qs[:limit]
+    hubs, res = {}, []
+    all_plants = (cfg.raw.get("mcp") or {}).get("all_plants", ["P1", "P2"])
+    for q in qs:
+        plants = sorted((q.get("scope") or {}).get("plants") or all_plants)
+        key = tuple(plants)
+        if key not in hubs:
+            hubs[key] = LocalHub(plan, repo, {"enterpriseId": cc.ent, "siteId": cc.site, "plants": plants, "roles": []})
+        p = Pipeline(cc.llm, hubs[key], {"enterprise": cc.ent, "site": cc.site, "plants": plants}, cc.as_of, cc.settings, repo,
+                     None, cc.ent)
+        used, final = [], {}
+        t0 = time.time()
+        async for ev in p.run(q["question"]):
+            if ev["type"] == "tool_call":
+                used.append(f"{ev['server']}.{ev['tool']}")
+            elif ev["type"] == "final":
+                final = ev
+        s = score(q, final, used, answers)
+        m = final.get("metrics") or {}
+        rec = {"id": q["id"], "set": which, "scope": ",".join(plants), "expect": q.get("expect", "answer"), "kind": q.get("kind"),
+               "used": used, **s, "arg_errors": m.get("arg_errors", 0), "tool_calls": m.get("tool_calls", 0),
+               "ttft_ms": m.get("ttft_ms"), "total_ms": m.get("total_ms") or int((time.time() - t0) * 1000),
+               "answer": (final.get("answer") or "")[:600]}
+        res.append(rec)
+        out(f"  {'OK ' if rec.get('answer_ok') else ('-- ' if rec.get('answer_ok') is None else 'NG ')} {q['id']:<12} "
+            f"도구 {'O' if s.get('tool_ok') else 'X'} 검사 {'O' if s['verified'] else 'X'} {rec['total_ms'] / 1000:5.1f}s {' → '.join(used)[:80]}")
+    summary = summarize(res, cc.llm.model, which)
+    report(repo, cfg, summary, res)
+    for h in hubs.values():
+        await h.close()
+    return summary
+
+
+def _pct(xs, p):
+    xs = sorted(x for x in xs if x is not None)
+    if not xs:
+        return None
+    return xs[min(len(xs) - 1, int(round(p / 100 * (len(xs) - 1))))]
+
+
+def summarize(res: list[dict], model: str, which: str) -> dict:
+    def rate(vals):
+        vals = [v for v in vals if v is not None]
+        return round(sum(1 for v in vals if v) / len(vals), 3) if vals else None
+    calls = sum(r["tool_calls"] for r in res)
+    return {"model": model, "set": which, "n": len(res), "answer_ok": rate([r.get("answer_ok") for r in res]),
+            "tool_ok": rate([r.get("tool_ok") for r in res]), "verified": rate([r["verified"] for r in res]),
+            "arg_ok": round(1 - sum(r["arg_errors"] for r in res) / calls, 4) if calls else None,
+            "leaks": sum(len(r.get("leak") or []) for r in res),
+            "ttft_p50": _pct([r["ttft_ms"] for r in res], 50), "ttft_p95": _pct([r["ttft_ms"] for r in res], 95),
+            "total_p50": _pct([r["total_ms"] for r in res], 50), "total_p95": _pct([r["total_ms"] for r in res], 95),
+            "calls_per_q": round(calls / len(res), 2) if res else None}
+
+
+def report(repo: str, cfg, s: dict, res: list[dict]):
+    d = os.path.join(repo, "out", "eval")
+    os.makedirs(d, exist_ok=True)
+    tag = f"{s['set']}_{re.sub(r'[^A-Za-z0-9.-]', '_', s['model'])}_{time.strftime('%Y%m%d-%H%M')}"
+    with open(os.path.join(d, tag + ".jsonl"), "w", encoding="utf-8") as f:
+        for r in res:
+            f.write(json.dumps(r, ensure_ascii=False) + "\n")
+    f = lambda v, pct=False: "—" if v is None else (f"{v * 100:.1f}%" if pct else f"{v / 1000:.1f}초")  # noqa: E731
+    L = [f"# 평가 실행 — {s['set']} · {s['model']}", "", f"- 항목 {s['n']} · 도구 호출 평균 {s['calls_per_q']}회", "",
+         "| 지표 | 값 | 기준 |", "|---|---:|---|",
+         f"| 답 일치(자동 채점 가능 항목) | {f(s['answer_ok'], True)} | D-3 |",
+         f"| 도구 선택 | {f(s['tool_ok'], True)} | ≥ 90% |",
+         f"| 인자 적합 | {f(s['arg_ok'], True)} | ≥ 99% |",
+         f"| 답변 검사 통과 | {f(s['verified'], True)} | — |",
+         f"| 격리 위반(금지 값 노출) | {s['leaks']} | 0 |",
+         f"| 첫 글자 p50 / p95 | {f(s['ttft_p50'])} / {f(s['ttft_p95'])} | p95 ≤ 2초(동시 10, D-6) |",
+         f"| 전체 p50 / p95 | {f(s['total_p50'])} / {f(s['total_p95'])} | 유형별(D-6) |", "",
+         "| ID | 답 | 도구 | 검사 | 도구 호출 | 초 |", "|---|---|---|---|---|---:|"]
+    for r in res:
+        a = {True: "✅", False: "❌", None: "—"}[r.get("answer_ok")]
+        L.append(f"| {r['id']} | {a} | {'✅' if r.get('tool_ok') else '❌'} | {'✅' if r['verified'] else '❌'} | "
+                 f"{' → '.join(x.split('.')[1] for x in r['used'])[:60]} | {r['total_ms'] / 1000:.1f} |")
+    open(os.path.join(d, tag + ".md"), "w", encoding="utf-8").write("\n".join(L) + "\n")
+    print(f"평가 결과: out/eval/{tag}.md")

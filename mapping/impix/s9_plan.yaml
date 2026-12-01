@@ -52,3 +52,36 @@ mcp:                                 # ③ MCP 도구(services/ksxmcp) — 서�
   age_graph: ksx_graph
   all_plants: [P1, P2]
   contract_report: mapping/impix/S9_도구계약결과.md
+
+chat:                                # ④ 대화 서버(services/ksxchat, D-10 A안 직접 구현) · 최소 대화 화면(D-11 A안)
+  hub: stdio                         # stdio: 세션마다 MCP 서버 5개(운영) · local: 같은 프로세스(시험·평가)
+  keycloak:
+    public: http://localhost:8180    # 브라우저가 쓰는 주소 = 토큰 iss
+    internal: http://keycloak:8080   # 컨테이너 안에서 JWKS·토큰 교환(KSX_KC_INTERNAL로 바꿈)
+    realm: ksx
+    portal_client: ksx-portal
+    clients: [ksx-portal, ksx-cli]
+  llm:
+    url: http://host.docker.internal:8000/v1     # GPU 서버 vLLM(SSH 터널) — KSX_LLM_URL로 바꿈
+    model: gpt-oss-20b                           # KSX_LLM_MODEL / --model 로 바꿈(D-2 측정)
+    temperature: 0
+    max_tokens: 1500
+    timeout: 120
+    models:                          # D-2 후보 — 키는 infra/gpu/runpod/models.tsv와 같다. request: 요청마다 붙는 모델별 인자
+      gpt-oss-20b:     { stage: 개발, gpu: 24GB, hf: openai/gpt-oss-20b, license: Apache-2.0, request: { reasoning_effort: low } }
+      qwen3.5-9b:      { stage: 개발, gpu: 24GB, hf: Qwen/Qwen3.5-9B, license: Apache-2.0, request: { chat_template_kwargs: { enable_thinking: false } } }
+      gemma4-12b:      { stage: 개발, gpu: 24GB, hf: google/gemma-4-12B-it, license: Apache-2.0, request: { chat_template_kwargs: { enable_thinking: false } } }
+      qwen3.8-27b:     { stage: 검증, gpu: 48GB, hf: Qwen/Qwen3.8-27B, license: Apache-2.0, request: { chat_template_kwargs: { enable_thinking: false } } }
+      qwen3.6-35b-a3b: { stage: 검증, gpu: 48GB, hf: Qwen/Qwen3.6-35B-A3B, license: Apache-2.0, request: { chat_template_kwargs: { enable_thinking: false } } }
+      gemma4-26b-a4b:  { stage: 검증, gpu: 48GB, hf: google/gemma-4-26B-A4B-it, license: Apache-2.0, request: { chat_template_kwargs: { enable_thinking: false } } }
+      gemma4-31b:      { stage: 검증, gpu: 48GB, hf: google/gemma-4-31B-it, license: Apache-2.0, request: { chat_template_kwargs: { enable_thinking: false } } }
+      hcx-seed-14b:    { stage: 검증, gpu: 48GB, hf: naver-hyperclovax/HyperCLOVAX-SEED-Think-14B, license: "HyperCLOVA X SEED(조건부 — 운영은 법무 확인)" }
+      mock:            { stage: 시험, gpu: "-", hf: "tests/chat/mock_llm.py(규칙 기반 — CI 배관 시험)", license: "-" }
+  pipeline:
+    max_steps: 6                     # 도구 호출 턴 상한(마지막 턴은 도구 없이 답)
+    max_rows: 40                     # LLM에 넣는 도구 결과 행 상한(전체는 화면·기록)
+    max_chars: 6000
+    retries: 1                       # 답변 검사 실패 시 다시 생성 횟수
+    hints: true                      # 명사 후보(벡터 색인 noun_cards)
+    log_dir: out/chat
+

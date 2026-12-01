@@ -1,0 +1,110 @@
+"""대화 서버(HTTP) — 최소 대화 화면(S9 D-11 A안) + /chat 스트리밍(SSE).
+
+  GET  /          대화 화면(로그인: Keycloak ksx-portal, PKCE)
+  GET  /config    화면 설정(Keycloak 주소·realm·클라이언트, 모델, 기준 시각)
+  POST /chat      {question, history?} + Authorization: Bearer <토큰> → SSE 사건 흐름
+  GET  /health
+
+세션: 사용자(토큰 sub)마다 MCP 서버 5개(StdioHub)를 그 클레임으로 띄워 30분 동안 유지 — 범위가 바뀌면 새로 띄운다.
+"""
+from __future__ import annotations
+
+import asyncio
+import json
+import urllib.error
+import os
+import time
+
+from starlette.applications import Starlette
+from starlette.requests import Request
+from starlette.responses import FileResponse, JSONResponse, StreamingResponse
+from starlette.routing import Route
+
+from .auth import AuthError, Verifier
+from .config import ChatConfig, hint_fn
+from .hub import LocalHub, StdioHub
+from .pipeline import Pipeline
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+TTL = 1800
+
+
+def build(cc: ChatConfig, verifier: Verifier | None = None) -> Starlette:
+    ver = verifier or Verifier(cc.issuer, cc.jwks, cc.clients)
+    hubs: dict[str, tuple] = {}
+    lock = asyncio.Lock()
+    hints = None
+    try:
+        hints = hint_fn(cc.plan, cc.repo)
+    except Exception:  # noqa: BLE001 — 임베딩·색인이 없어도 대화는 된다
+        hints = None
+
+    async def hub_for(user: str, claims: dict):
+        key = json.dumps({"u": user, "e": claims["enterpriseId"], "s": claims["siteId"], "p": claims["plants"]}, sort_keys=True)
+        async with lock:
+            now = time.time()
+            for k, (h, at) in list(hubs.items()):
+                if now - at > TTL:
+                    hubs.pop(k)
+                    await h.close()
+            if key in hubs:
+                h, _ = hubs[key]
+            else:
+                mcp_claims = {k: claims[k] for k in ("enterpriseId", "siteId", "plants", "roles")}
+                h = await StdioHub(cc.plan, cc.repo, mcp_claims).start() if cc.hub == "stdio" else LocalHub(cc.plan, cc.repo, mcp_claims)
+            hubs[key] = (h, now)
+            return h
+
+    async def index(_req: Request):
+        return FileResponse(os.path.join(HERE, "static", "index.html"))
+
+    async def config(_req: Request):
+        return JSONResponse({"keycloak": cc.public_kc, "realm": cc.realm, "client": cc.portal_client, "model": cc.llm.model,
+                             "as_of": cc.as_of, "enterprise": cc.ent})
+
+    async def token(req: Request):
+        """로그인 코드 → 토큰(Keycloak 내부 주소로 교환 — 브라우저 CORS를 피한다). 공개 클라이언트 + PKCE."""
+        import urllib.parse
+        import urllib.request
+        b = await req.json()
+        data = urllib.parse.urlencode({"grant_type": "authorization_code", "client_id": cc.portal_client, "code": b.get("code", ""),
+                                       "code_verifier": b.get("verifier", ""), "redirect_uri": b.get("redirect_uri", "")}).encode()
+        url = cc.jwks.replace("/protocol/openid-connect/certs", "/protocol/openid-connect/token")
+
+        def ex():
+            try:
+                with urllib.request.urlopen(urllib.request.Request(url, data=data, method="POST"), timeout=15) as r:
+                    return 200, json.load(r)
+            except urllib.error.HTTPError as e:
+                return e.code, {"error": e.read().decode(errors="replace")[:300]}
+        code, js = await asyncio.to_thread(ex)
+        return JSONResponse({k: js.get(k) for k in ("access_token", "expires_in", "error")}, status_code=code)
+
+    async def health(_req: Request):
+        return JSONResponse({"ok": True, "model": cc.llm.model, "llm": cc.llm.url, "hub": cc.hub})
+
+    async def chat(req: Request):
+        auth = req.headers.get("authorization", "")
+        if not auth.lower().startswith("bearer "):
+            return JSONResponse({"error": "로그인이 필요합니다"}, status_code=401)
+        try:
+            claims = await asyncio.to_thread(ver.verify, auth.split(None, 1)[1])
+        except AuthError as e:
+            return JSONResponse({"error": str(e)}, status_code=401)
+        body = await req.json()
+        q = str(body.get("question") or "").strip()
+        if not q or len(q) > 2000:
+            return JSONResponse({"error": "질문은 1~2,000자"}, status_code=400)
+        history = [m for m in (body.get("history") or [])[-6:] if m.get("role") in ("user", "assistant") and isinstance(m.get("content"), str)]
+        hub = await hub_for(claims["user"] or "", claims)
+        p = Pipeline(cc.llm, hub, {"enterprise": claims["enterpriseId"], "site": claims["siteId"], "plants": claims["plants"],
+                                   "user": claims["user"]}, cc.as_of, cc.settings, cc.repo, hints, cc.ent)
+
+        async def gen():
+            async for ev in p.run(q, history):
+                yield f"data: {json.dumps(ev, ensure_ascii=False, default=str)}\n\n"
+        return StreamingResponse(gen(), media_type="text/event-stream", headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+
+    return Starlette(routes=[Route("/", index), Route("/config", config), Route("/health", health),
+                             Route("/chat", chat, methods=["POST"]),
+                             Route("/auth/token", token, methods=["POST"])])
