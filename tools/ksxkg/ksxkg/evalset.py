@@ -219,8 +219,8 @@ def tools_for(q: dict) -> list[str]:
     src = q.get("source")
     if src == "meta":
         return ["ksx-ontology.get_noun_card", "ksx-docs.search_docs"]
-    if src in ("stg", "dq"):
-        return ["ksx-ledger.sql_query"]
+    if src in ("stg", "dq"):           # 데이터 품질·원천 값 — S3 정제 기록 도구(D-9)가 우선
+        return ["ksx-ledger.get_cleansing_history", "ksx-ledger.sql_query"]
     t = []
     if q.get("kpi"):
         t.append("ksx-kpi.get_kpi")

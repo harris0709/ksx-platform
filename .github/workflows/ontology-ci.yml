@@ -45,6 +45,8 @@ jobs:
         run: python tests/coverage/test_ksxkg.py
       - name: ksxmcp 회귀 시험(S9 ③ 범위·생성 질의 검사·KPI 규칙·도구 스키마)
         run: python tests/coverage/test_ksxmcp.py
+      - name: ksxchat 회귀 시험(S9 ④ 답변 검사·토큰 검증·도구 이름·시스템 지시)
+        run: pip install "PyJWT[crypto]>=2.8" && python tests/coverage/test_ksxchat.py
       - name: S2 표준 매핑 완료 기준·최신 여부 (automap check)
         run: PYTHONPATH=tools/automap python -m automap check --plan mapping/impix/s2_plan.yaml
       - name: automap 회귀 시험
@@ -258,6 +260,20 @@ jobs:
       - name: S9 ③ MCP 서버 기동(stdio — 도구 목록·호출 한 번, 클레임 없으면 기동 거부)
         env: { FUSEKI_URL: "http://localhost:3030/ksx", PYTHONPATH: "services/ksxmcp:tools/ksxkg" }
         run: python tests/mcp/smoke_stdio.py
+      - name: S9 ④ 대화 서버 의존성(starlette·uvicorn·PyJWT)
+        run: pip install "starlette>=0.40" "uvicorn>=0.30" "PyJWT[crypto]>=2.8"
+      - name: S9 ④ 대화 서버 배관 시험(모의 LLM + 실제 도구·HTTP 토큰·SSE·MCP stdio)
+        timeout-minutes: 15
+        env: { FUSEKI_URL: "http://localhost:3030/ksx", QDRANT_URL: "http://localhost:6333", EMBED_URL: "http://localhost:8082",
+               RERANK_URL: "http://localhost:8083", PYTHONPATH: "services/ksxchat:services/ksxmcp:tools/ksxkg" }
+        run: python tests/chat/test_chat.py --full
+      - name: S9 ④ 평가 실행기 동작 확인(모의 LLM, 개발 세트 10건 — 점수가 아니라 실행기만)
+        env: { FUSEKI_URL: "http://localhost:3030/ksx", QDRANT_URL: "http://localhost:6333", EMBED_URL: "http://localhost:8082",
+               PYTHONPATH: "services/ksxchat:services/ksxmcp:tools/ksxkg", KSX_LLM_URL: "http://127.0.0.1:8799/v1" }
+        run: |
+          (cd tests/chat && python mock_llm.py &) ; sleep 3
+          python -m ksxchat eval --set dev --limit 10 --model mock
+          python -m ksxchat eval --set isolation --limit 6 --model mock
       - name: S5~S8 실패 시 Fuseki·Ontop·Qdrant·임베딩 로그
         if: failure()
         run: |

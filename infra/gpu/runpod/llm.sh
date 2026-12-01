@@ -1,0 +1,33 @@
+#!/usr/bin/env bash
+# GPU 서버(RunPod Pod)에서 실행 — gpu.sh llm이 PC에서 복사해 부른다. vLLM(OpenAI 호환, 127.0.0.1:8000)으로 LLM 하나를 띄운다.
+#   bash llm.sh <키>     키는 models.tsv(같은 폴더). 다른 모델이 떠 있으면 내리고 바꾼다.
+#   가상환경 /workspace/venv-vllm(처음 1회 설치 수 분), 모델 /workspace/hf(볼륨 — 다음엔 내려받지 않음)
+set -euo pipefail
+W=/workspace/ksx-gpu; export HF_HOME=/workspace/hf
+key="${1:?모델 키(models.tsv)}"
+line=$(awk -F'\t' -v k="$key" '$1==k' "$W/models.tsv")
+[ -n "$line" ] || { echo "[llm] models.tsv에 $key 없음:"; grep -v '^#' "$W/models.tsv" | cut -f1; exit 2; }
+hf=$(echo "$line" | cut -f2); args=$(echo "$line" | cut -f3)
+if [ ! -x /workspace/venv-vllm/bin/vllm ]; then
+  echo "[llm] vLLM 가상환경 만들기(처음 1회, 5~10분)"
+  python3 -m venv /workspace/venv-vllm
+  /workspace/venv-vllm/bin/pip install -q -U pip
+  /workspace/venv-vllm/bin/pip install -q "vllm>=0.27.1"
+fi
+/workspace/venv-vllm/bin/python -c "import vllm, torch; print('[llm] vllm', vllm.__version__, 'torch', torch.__version__, torch.cuda.get_device_name(0))"
+pkill -f "vllm serve" 2>/dev/null || true; sleep 3
+MEM=${GPU_MEM:-0.80}      # 같은 GPU의 임베딩·재정렬(tei_compat, 약 3GB)을 위해 20% 남긴다
+echo "[llm] $key = $hf  ($args)"
+nohup env HF_HOME="$HF_HOME" /workspace/venv-vllm/bin/vllm serve "$hf" --served-model-name "$key" --host 127.0.0.1 --port 8000 \
+  --max-model-len "${MAX_LEN:-16384}" --gpu-memory-utilization "$MEM" --enable-auto-tool-choice --enable-prefix-caching \
+  --max-num-seqs "${MAX_SEQS:-16}" $args > "$W/llm.log" 2>&1 &
+# 유휴 자동 정지와 함께: LLM 요청이 있으면 last_request를 갱신한다(임베딩 요청만 보던 것을 보완)
+pkill -f llm_activity.sh 2>/dev/null || true
+nohup bash "$W/llm_activity.sh" >/dev/null 2>&1 &
+echo "[llm] 올리는 중(처음은 모델 받기 — 크기에 따라 5~20분) — 진행: tail -f $W/llm.log"
+for i in $(seq 1 240); do
+  if curl -fsS http://127.0.0.1:8000/v1/models >/dev/null 2>&1; then echo "[llm] 준비됨: $(curl -fsS http://127.0.0.1:8000/v1/models | head -c 200)"; nvidia-smi --query-gpu=name,memory.used,memory.total --format=csv,noheader; exit 0; fi
+  if ! pgrep -f "vllm serve" >/dev/null; then echo "[llm] vLLM이 멈춤:"; tail -30 "$W/llm.log"; exit 1; fi
+  sleep 10
+done
+echo "[llm] 40분 안에 준비되지 않음:"; tail -30 "$W/llm.log"; exit 1

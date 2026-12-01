@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>KSX 제조 데이터 도우미</title>
+<style>
+  :root { --bg:#f7f7f5; --card:#fff; --line:#e3e2dc; --text:#22221f; --muted:#6b6a64; --accent:#1d6e8a; --ok:#2f7a3b; --warn:#a15c07; --bad:#a32d2d; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:system-ui,-apple-system,"Malgun Gothic","Apple SD Gothic Neo",sans-serif; background:var(--bg); color:var(--text); font-size:15px; }
+  header { display:flex; align-items:center; gap:12px; padding:10px 18px; border-bottom:1px solid var(--line); background:var(--card); }
+  header h1 { font-size:16px; font-weight:600; margin:0; }
+  .pill { font-size:12px; padding:3px 9px; border-radius:99px; background:#eef4f6; color:var(--accent); }
+  .grow { flex:1; }
+  button { font:inherit; border:1px solid var(--line); background:var(--card); border-radius:8px; padding:6px 12px; cursor:pointer; }
+  button.primary { background:var(--accent); color:#fff; border-color:var(--accent); }
+  main { display:grid; grid-template-columns:minmax(0,1fr) 380px; height:calc(100vh - 53px); }
+  #chat { display:flex; flex-direction:column; min-height:0; }
+  #log { flex:1; overflow:auto; padding:18px; display:flex; flex-direction:column; gap:14px; }
+  .msg { max-width:860px; padding:12px 14px; border-radius:10px; line-height:1.65; white-space:pre-wrap; }
+  .user { align-self:flex-end; background:#e8f0f3; }
+  .bot { background:var(--card); border:1px solid var(--line); }
+  .meta { font-size:12px; color:var(--muted); margin-top:8px; white-space:normal; }
+  .badge { font-size:12px; padding:2px 8px; border-radius:6px; margin-right:6px; }
+  .b-ok { background:#e6f2e8; color:var(--ok); } .b-warn { background:#fbf0dd; color:var(--warn); } .b-bad { background:#fbe9e9; color:var(--bad); }
+  .cite { color:var(--accent); font-weight:600; cursor:pointer; }
+  form { display:flex; gap:8px; padding:12px 18px; border-top:1px solid var(--line); background:var(--card); }
+  textarea { flex:1; font:inherit; padding:10px; border:1px solid var(--line); border-radius:8px; resize:none; height:62px; }
+  aside { border-left:1px solid var(--line); background:var(--card); overflow:auto; padding:14px; font-size:13px; }
+  aside h2 { font-size:13px; margin:0 0 8px; color:var(--muted); font-weight:600; }
+  .src { border:1px solid var(--line); border-radius:8px; padding:8px 10px; margin-bottom:8px; }
+  .src.hl { border-color:var(--accent); box-shadow:0 0 0 2px #d6e8ee; }
+  .src code { font-size:12px; }
+  table { border-collapse:collapse; width:100%; margin-top:6px; font-size:12px; }
+  td, th { border-bottom:1px solid var(--line); padding:3px 4px; text-align:left; vertical-align:top; }
+  .err { color:var(--bad); }
+  .samples button { display:block; width:100%; text-align:left; margin-bottom:6px; font-size:13px; }
+  #login { max-width:420px; margin:12vh auto; text-align:center; background:var(--card); border:1px solid var(--line); border-radius:12px; padding:28px; }
+</style>
+</head>
+<body>
+<header><h1>KSX 제조 데이터 도우미</h1><span class="pill" id="scope">로그인 전</span><span class="pill" id="model"></span><span class="grow"></span><button id="logout" hidden>로그아웃</button></header>
+<div id="login" hidden>
+  <p>IMPIX 계정으로 로그인하면 <b>허용된 공장 범위</b> 안에서 원장·지식 그래프·KPI·작업표준을 조회해 답합니다.</p>
+  <button class="primary" id="loginBtn">Keycloak으로 로그인</button>
+  <p class="meta">시험 계정: dev-p1(P1) · dev-p2(P2) · dev-onto(P1·P2)</p>
+</div>
+<main id="app" hidden>
+  <section id="chat">
+    <div id="log"></div>
+    <form id="ask"><textarea id="q" placeholder="예) 10월 공정별 PPM은? / E261005A1 LOT은 어떤 하우징으로 만들었어? / DCM-02 금형온도 이상 시 조치는?"></textarea><button class="primary">보내기</button></form>
+  </section>
+  <aside>
+    <h2>근거</h2><div id="sources"><p class="meta">답변의 [R번호]가 여기 도구 결과입니다.</p></div>
+    <h2 style="margin-top:16px">예시 질문</h2>
+    <div class="samples">
+      <button>10월 공정별 PPM은?</button>
+      <button>10월 누설 불량금액이 9월보다 왜 늘었어?</button>
+      <button>E261005A1 LOT의 투입 하우징과 영향 수주는?</button>
+      <button>DCM-02 금형온도 상한 초과 시 조치 기준은?</button>
+      <button>E261009A2 LOT에 원천 데이터 보정 이력이 있어?</button>
+    </div>
+  </aside>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+let CFG = null, TOKEN = null, convo = [];
+const b64url = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+const redirect = location.origin + "/";
+
+async function login() {
+  const v = b64url(crypto.getRandomValues(new Uint8Array(32)));
+  const ch = b64url(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(v)));
+  sessionStorage.setItem("pkce", v);
+  const u = new URL(`${CFG.keycloak}/realms/${CFG.realm}/protocol/openid-connect/auth`);
+  u.search = new URLSearchParams({ client_id: CFG.client, response_type: "code", scope: "openid", redirect_uri: redirect,
+                                   code_challenge: ch, code_challenge_method: "S256" });
+  location.href = u;
+}
+
+function claimsOf(t) { try { return JSON.parse(decodeURIComponent(escape(atob(t.split(".")[1].replace(/-/g, "+").replace(/_/g, "/"))))); } catch { return {}; } }
+
+async function init() {
+  CFG = await (await fetch("/config")).json();
+  $("model").textContent = `모델 ${CFG.model} · 기준 ${CFG.as_of}`;
+  const code = new URLSearchParams(location.search).get("code");
+  if (code) {
+    const r = await fetch("/auth/token", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ code, verifier: sessionStorage.getItem("pkce"), redirect_uri: redirect }) });
+    const js = await r.json();
+    window.history.replaceState({}, "", "/");
+    if (js.access_token) { TOKEN = js.access_token; }
+  }
+  if (!TOKEN) { $("login").hidden = false; return; }
+  const c = claimsOf(TOKEN);
+  const plants = [].concat(c.plants || c.plantId || []);
+  $("scope").textContent = `${c.preferred_username} · ${c.enterpriseId}/${c.siteId} · 공장 ${plants.join(",")}`;
+  $("app").hidden = false; $("logout").hidden = false;
+}
+
+function esc(s) { return String(s).replace(/[&<>]/g, (x) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[x])); }
+function cites(s) { return esc(s).replace(/\[R(\d+)\]/g, '<span class="cite" data-r="$1">[R$1]</span>'); }
+
+function srcCard(ev) {
+  const d = document.createElement("div");
+  d.className = "src"; d.id = "src" + ev.n;
+  const rows = ev.rows || [];
+  const cols = rows.length ? Object.keys(rows[0]).filter((k) => typeof rows[0][k] !== "object").slice(0, 6) : [];
+  d.innerHTML = `<b>[R${ev.n}]</b> <code>${esc(ev.server)}.${esc(ev.tool)}</code> · ${ev.row_count}행${ev.truncated ? "(잘림)" : ""} · ${ev.ms ?? "-"}ms`
+    + (ev.error ? `<div class="err">${esc(ev.error.code)}: ${esc(ev.error.message)}</div>` : "")
+    + (cols.length ? `<table><tr>${cols.map((c) => `<th>${esc(c)}</th>`).join("")}</tr>${rows.slice(0, 8).map((r) => `<tr>${cols.map((c) => `<td>${esc(r[c] ?? "")}</td>`).join("")}</tr>`).join("")}</table>` : "");
+  return d;
+}
+
+async function ask(q) {
+  const log = $("log");
+  log.insertAdjacentHTML("beforeend", `<div class="msg user">${esc(q)}</div>`);
+  const bot = document.createElement("div"); bot.className = "msg bot"; bot.textContent = "…"; log.appendChild(bot);
+  const meta = document.createElement("div"); meta.className = "meta"; bot.after(meta);
+  $("sources").innerHTML = "";
+  let text = "", calls = [];
+  const r = await fetch("/chat", { method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer " + TOKEN },
+                                   body: JSON.stringify({ question: q, history: convo }) });
+  if (!r.ok) { bot.innerHTML = `<span class="err">${esc((await r.json()).error || r.status)}</span>`; return; }
+  const rd = r.body.getReader(), dec = new TextDecoder(); let buf = "";
+  for (;;) {
+    const { value, done } = await rd.read(); if (done) break;
+    buf += dec.decode(value, { stream: true });
+    let i;
+    while ((i = buf.indexOf("\n\n")) >= 0) {
+      const line = buf.slice(0, i); buf = buf.slice(i + 2);
+      if (!line.startsWith("data:")) continue;
+      const ev = JSON.parse(line.slice(5));
+      if (ev.type === "tool_call") { calls.push(`${ev.tool}`); meta.textContent = "도구: " + calls.join(" → "); }
+      else if (ev.type === "tool_result") $("sources").appendChild(srcCard(ev));
+      else if (ev.type === "delta") { text += ev.text; bot.innerHTML = cites(text); }
+      else if (ev.type === "discard") { text = ""; bot.textContent = "…"; }
+      else if (ev.type === "error") bot.innerHTML = `<span class="err">${esc(ev.message)}</span>`;
+      else if (ev.type === "final") {
+        const m = ev.metrics || {};
+        const badge = ev.verified ? '<span class="badge b-ok">근거 확인</span>' : '<span class="badge b-bad">확정 못 함</span>';
+        meta.innerHTML = `${badge}도구 ${m.tool_calls}회(${calls.join(" → ") || "없음"}) · 첫 글자 ${((m.ttft_ms || 0) / 1000).toFixed(1)}초 · 전체 ${((m.total_ms || 0) / 1000).toFixed(1)}초`
+          + (m.retries ? ` · 다시 생성 ${m.retries}` : "") + (ev.check && ev.check.problems && ev.check.problems.length ? ` · ${esc(ev.check.problems.join("; "))}` : "");
+        convo.push({ role: "user", content: q }, { role: "assistant", content: ev.answer });
+      }
+    }
+    log.scrollTop = log.scrollHeight;
+  }
+}
+
+document.addEventListener("click", (e) => {
+  const r = e.target.closest(".cite");
+  if (r) { document.querySelectorAll(".src").forEach((x) => x.classList.remove("hl")); const s = $("src" + r.dataset.r); if (s) { s.classList.add("hl"); s.scrollIntoView({ block: "nearest" }); } }
+  const s = e.target.closest(".samples button"); if (s) { $("q").value = s.textContent; }
+});
+$("ask").addEventListener("submit", (e) => { e.preventDefault(); const q = $("q").value.trim(); if (q) { $("q").value = ""; ask(q); } });
+$("q").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); $("ask").requestSubmit(); } });
+$("loginBtn").onclick = login;
+$("logout").onclick = () => { TOKEN = null; location.href = `${CFG.keycloak}/realms/${CFG.realm}/protocol/openid-connect/logout?client_id=${CFG.client}&post_logout_redirect_uri=${encodeURIComponent(redirect)}`; };
+init();
+</script>
+</body>
+</html>

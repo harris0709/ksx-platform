@@ -1,0 +1,105 @@
+"""답변 검사(구현안내서 12.3·12.4 — 생성 후 검사) — LLM 답변을 사용자에게 확정하기 전에.
+
+  수치 근거   답변의 수치(3자리 이상 또는 소수)가 도구 결과에 있어야 한다(반올림·천 단위 쉼표·퍼센트·단위 환산 허용)
+  인용        수치가 있는 문장에는 근거 번호 [R1]… 가 있어야 하고, 번호는 실제 근거 안이어야 한다
+  근거 없음   도구 결과가 모두 비었거나 오류면 수치를 단정하지 않아야 한다(확인 불가로 답)
+
+실패하면 이유를 붙여 한 번 다시 생성하고, 그래도 실패하면 확정하지 않는다(파이프라인이 처리).
+"""
+from __future__ import annotations
+
+import json
+import re
+
+NUM = re.compile(r"(?<![0-9A-Za-z_.\-/])(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+\.\d+|\d{3,})(?![0-9A-Za-z_\-/]|[.,]\d)")   # 한글 조사 앞은 끝
+CITE = re.compile(r"\[R(\d+)\]")
+DATEISH = re.compile(r"(?<!\d)(19|20)\d{2}[-./년]\s?\d{1,2}(?:[-./월]\s?\d{1,2})?|(?<!\d)\d{1,2}[:시]\d{2}(?!\d)|(?<![\d,])(19|20)\d{2}(?=\s?년)")
+
+
+def _numbers_in(obj, out: set):
+    if isinstance(obj, bool) or obj is None:
+        return
+    if isinstance(obj, (int, float)):
+        out.add(float(obj))
+    elif isinstance(obj, str):
+        for m in NUM.finditer(obj):
+            try:
+                out.add(float(m.group(1).replace(",", "")))
+            except ValueError:
+                pass
+        if re.fullmatch(r"-?\d+(\.\d+)?", obj.strip()):
+            out.add(float(obj))
+    elif isinstance(obj, dict):
+        for v in obj.values():
+            _numbers_in(v, out)
+    elif isinstance(obj, list):
+        for v in obj:
+            _numbers_in(v, out)
+
+
+def evidence_numbers(sources: list[dict]) -> set[float]:
+    out: set[float] = set()
+    for s in sources:
+        _numbers_in(s.get("rows"), out)
+        _numbers_in(s.get("provenance"), out)
+        _numbers_in(s.get("args"), out)
+    return out
+
+
+def _supported(x: float, pool: set[float]) -> bool:
+    for v in pool:
+        for cand in (v, v * 100, v / 100, v / 1000, v / 10000, v / 1e6, v * 1e6 / 1e6):
+            if cand == 0:
+                continue
+            if abs(cand - x) <= max(0.5, abs(cand) * 0.005):       # 반올림·소수 자리 정리 허용(0.5%)
+                return True
+    return False
+
+
+def answer_numbers(text: str) -> list[float]:
+    clean = DATEISH.sub(" ", CITE.sub(" ", text))
+    clean = re.sub(r"(?<![0-9A-Za-z])[A-Z]{1,5}[-_]?[A-Z0-9]*\d{2,}[A-Z0-9-]*(?![0-9A-Za-z])", " ", clean)   # ID(E261005A1·SO260928001·DCM-02)
+    out = []
+    for m in NUM.finditer(clean):
+        try:
+            out.append(float(m.group(1).replace(",", "")))
+        except ValueError:
+            pass
+    return out
+
+
+def check(text: str, sources: list[dict]) -> dict:
+    """→ {ok, problems[], numbers, unsupported[], cited[]}."""
+    problems = []
+    pool = evidence_numbers(sources)
+    nums = answer_numbers(text)
+    unsupported = sorted({n for n in nums if not _supported(n, pool)})
+    if unsupported:
+        problems.append("도구 결과에 없는 수치: " + ", ".join(f"{n:g}" for n in unsupported[:8]))
+    cited = sorted({int(c) for c in CITE.findall(text)})
+    bad = [c for c in cited if c < 1 or c > len(sources)]
+    if bad:
+        problems.append(f"없는 근거 번호: {bad}")
+    has_rows = any((s.get("rows") or []) for s in sources if not s.get("error"))
+    sentences = [s for s in re.split(r"(?<=[.!?。])\s+|\n", text) if s.strip()]
+    uncited = [s for s in sentences if answer_numbers(s) and not CITE.search(s)]
+    if uncited and sources:
+        problems.append(f"수치 문장 {len(uncited)}개에 근거 번호 없음")
+    if not has_rows and nums:
+        problems.append("도구 결과가 비었는데 수치를 단정함")
+    return {"ok": not problems, "problems": problems, "numbers": len(nums), "unsupported": unsupported, "cited": cited}
+
+
+def compact(result: dict, max_rows: int, max_chars: int) -> str:
+    """LLM에 넣을 도구 결과 — 행 수·글자 수 상한(전체는 화면·기록에 남는다)."""
+    if "error" in result:
+        return json.dumps({"error": result["error"]}, ensure_ascii=False)
+    rows = result.get("rows") or []
+    view = {"rows": rows[:max_rows], "row_count": len(rows), "truncated": bool(result.get("truncated")) or len(rows) > max_rows,
+            "scope": result.get("scope"), "provenance": result.get("provenance")}
+    s = json.dumps(view, ensure_ascii=False, default=str)
+    while len(s) > max_chars and view["rows"]:
+        view["rows"] = view["rows"][: max(1, len(view["rows"]) // 2)]
+        view["truncated"] = True
+        s = json.dumps(view, ensure_ascii=False, default=str)
+    return s[:max_chars]
