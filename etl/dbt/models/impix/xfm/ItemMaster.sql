@@ -14,6 +14,8 @@ select
     m."PlantID" as "PlantID",
     m."ItemType" as "ItemType",
     m."ItemLargeClass" as "ItemLargeClass",
+    m."ItemMediumClass" as "ItemMediumClass",
+    m."ItemSmallClass" as "ItemSmallClass",
     m."ItemUOMCode" as "ItemUOMCode",
     m."WeightUOMCode" as "WeightUOMCode",
     m."SafetyStock" as "SafetyStock",
@@ -34,5 +36,7 @@ select
     m."CreationDateTime" as "CreationDateTime",
     m."ModificationDateTime" as "ModificationDateTime",
     m."_src__ItemType" as "_src__ItemType",
-    m."_src__ItemLargeClass" as "_src__ItemLargeClass"
+    m."_src__ItemLargeClass" as "_src__ItemLargeClass",
+    m."_src__ItemMediumClass" as "_src__ItemMediumClass",
+    m."_src__ItemSmallClass" as "_src__ItemSmallClass"
 from dedup m

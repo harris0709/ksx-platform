@@ -6,6 +6,8 @@ select
     cast(xfm.xref('plant', (s.fac_id)::text) as text) as "PlantID",
     cast(xfm.code('PROC_TP', (s.proc_tp)::text) as text) as "OperationType",
     cast(s.proc_tp as text) as "_src__OperationType",
+    cast(xfm.code('PROC_TP:CLASS', (s.proc_tp)::text) as text) as "OperationLargeClass",
+    cast(s.proc_tp as text) as "_src__OperationLargeClass",
     cast(s.proc_cd as text) as "OperationID",
     cast(s.proc_nm as text) as "OperationName",
     cast(xfm.yn(s.use_flag) as boolean) as "UseIndicator"

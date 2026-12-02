@@ -87,7 +87,7 @@ CODE_COL = re.compile(r"(Type|Class|State|Status|Mode|Code|Grade|Kind)$")
 
 def code_map(ctx: Context) -> dict:
     """S2 코드 매핑(원천 코드 → KS X 9101 표준 코드) → {표준 코드 그룹: {표준 값: ["MES H", …]}}.
-    질문은 현장 코드(보류 H, 알람 A101)로 오는데 원장에는 S2에서 바꾼 표준 코드(HOLD, EQ-003)가 들어 있다."""
+    질문은 현장 코드(보류 H, 알람 A101)로 오는데 원장에는 S2에서 바꾼 표준 코드(HOLD, EQ-003-01)가 들어 있다."""
     if "code_map" in ctx.cache:
         return ctx.cache["code_map"]
     out: dict = {}

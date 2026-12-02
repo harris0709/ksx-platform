@@ -2,7 +2,7 @@
 
 실측(④ 2026-12-01)에서 SQL 오류·0행의 근본 원인은 모델이 원장 구조를 모른 채 SQL을 먼저 쓴 것이었다:
   - 열 이름을 일반 영어로 짐작(Status·IntroductionDate·GoodQty·ParentItemID) — 원장은 KS X 9101 이름(취득일=AcquisitionDate)
-  - 코드 값을 질문의 현장 코드로 찾음(보류 'H', 알람 'A101') — 원장에는 S2에서 바꾼 표준 코드(HOLD, EQ-003)
+  - 코드 값을 질문의 현장 코드로 찾음(보류 'H', 알람 'A101') — 원장에는 S2에서 바꾼 표준 코드(HOLD, EQ-003-01)
   - 연결 키를 짐작(OperationStart.ProductionOrderID) — 실제는 LotID로 Lot을 거쳐야 함
 명사 카드(S4)·코드 매핑(S2)·원장 카탈로그에 이미 있는 정보를 '질문 해석' 단계에서 붙여 주는 것(스키마 연결)이 근본 해결이다.
 """

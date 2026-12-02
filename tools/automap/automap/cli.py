@@ -30,7 +30,14 @@ def main(argv=None) -> int:
         out = os.path.join(a.repo, eng.plan.get("out", os.path.dirname(a.plan)))
         for p in write_all(eng, out):
             pass
-        print(f"  산출물 → {os.path.relpath(out, a.repo)} (명세 {m['specs']}개, codes/units/xref.csv, S2_매핑정의서, S2_매핑요약)")
+        print(f"  산출물 → {os.path.relpath(out, a.repo)} (명세 {m['specs']}개, codes/units/xref.csv, S2_매핑정의서, S2_매핑요약, "
+              f"S2_공통코드확정본·company_codes.csv)")
+    from .codes import build as build_codes
+    cc = build_codes(eng, os.path.join(a.repo, eng.plan.get("std", "standards")),
+                     os.path.join(a.repo, eng.plan["ext"]) if eng.plan.get("ext") else None)
+    rv = sum(r["status"] == "검토 필요" for r in cc)
+    print(f"  공통코드 확정본: {len(cc)}행 · 회사 적용 {sum(r['apply'] == 'Y' for r in cc)} · 검토 필요 {rv}"
+          + (" — 업무 승인 전 0이어야 함(계획 company_codes 절에 판단)" if rv else ""))
     for lv, w, msg in eng.issues[:40]:
         print(f"  {lv} · {w}: {msg}")
     for r in eng.results:

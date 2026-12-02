@@ -103,6 +103,8 @@ specs:
     map:
       ItemType: { from: item_tp, code: ITEM_TP }
       ItemLargeClass: { from: item_grp, code: ITEM_GRP }
+      ItemMediumClass: { from: item_grp, code: "ITEM_GRP:MID", note: "표준 분류체계 유지 — IMPIX 품목그룹은 중·소분류로(2026-12-02 컨설턴트)" }
+      ItemSmallClass: { from: item_grp, code: "ITEM_GRP:SMALL" }
       ItemUOMCode: { from: unit, uom: unit, note: "ea·개 → EA 정규화(Q004)" }
       WeightUOMCode: { from: wgt_unit, uom: wgt_unit }
       SafetyStock: safety_qty
@@ -155,6 +157,7 @@ specs:
     base: { PlantID: "xref(plant, fac_id)" }
     map:
       OperationType: { from: proc_tp, code: PROC_TP }
+      OperationLargeClass: { from: proc_tp, code: "PROC_TP:CLASS", note: "공정 분류는 공정대분류 하나로 — 주조·가공·세척·조립(2026-12-02 컨설턴트)" }
     exclude: { seq_no: "화면 표시 순서 — 공정 순서는 RoutingLine.OperationSequence" }
   - noun: Line
     source: erp.tb_pp_line
@@ -184,6 +187,7 @@ specs:
     map:
       EquipmentType: { from: eqp_kind, code: EQP_KIND }
       EquipmentLargeClass: { from: eqp_grp, code: EQP_GRP }
+      EquipmentMediumClass: { from: eqp_grp, code: "EQP_GRP:MID", note: "시험·검사기·주조기 아래 IMPIX 설비그룹(2026-12-02 컨설턴트)" }
       Manufacturer: maker
       ModelNumber: model_no
       SerialNumber: serial_no
@@ -742,10 +746,14 @@ codes:
   - { system: ERP, group: ITEM_TP, ksx_group: ItemType, map: { "10": FG, "20": SFG, "30": RM, "40": SM, "50": PKG, "60": CON } }
   - { system: ERP, group: ITEM_GRP, ksx_group: ItemLargeClass, map: { EWP: PRD, HSG: MEC, PRT: MEC, MTR: ELC, ELC: ELC, PKG: PKG, RAW: MTL, CSM: CSM },
       rule: { HSG: merge, PRT: merge, MTR: merge, ELC: merge, CSM: ext }, note: "CSM 소모품 — 확장 하위 코드" }
+  - { system: ERP, group: "ITEM_GRP:MID", ksx_group: ItemMediumClass, map: { EWP: PRD-ASY, HSG: MEC-HSG, PRT: MEC-PRT, MTR: ELC-MTR, ELC: ELC-EEP, RAW: "-", PKG: "-", CSM: "-" },
+      rule: { HSG: ext, PRT: ext, MTR: ext, ELC: ext }, note: "IMPIX 품목그룹 — 표준 대분류 아래 중분류(2026-12-02 컨설턴트). 원소재·포장·소모품은 중분류 구분 없음" }
+  - { system: ERP, group: "ITEM_GRP:SMALL", ksx_group: ItemSmallClass, map: { EWP: PRD-ASY-EWP, HSG: "-", PRT: "-", MTR: "-", ELC: "-", RAW: "-", PKG: "-", CSM: "-" },
+      rule: { EWP: ext }, note: "전동워터펌프 — 완제품 > 조립완제품 아래 소분류" }
   - { system: ERP, group: LINE_TP, ksx_group: LineType, map: { A: ASSEMBLY, M: MACHINING } }
   - { system: ERP, group: BOM_TP, ksx_group: BOMType, map: { M: MBOM, E: EBOM } }
-  - { system: ERP, group: WH_TP, ksx_group: WarehouseType, map: { RM: RM, FG: FG, QH: DEF }, rule: { QH: approx }, note: "QH 품질보류창고 → 불량창고(DEF)" }
-  - { system: ERP, group: SO_TP, ksx_group: SalesOrderType, map: { N: DOMESTIC, S: DOMESTIC }, rule: merge, note: "S 보수용 — 고객군(CustomerGroupCode AM)으로 보존" }
+  - { system: ERP, group: WH_TP, ksx_group: WarehouseType, map: { RM: RM, FG: FG, QH: DEF-HOLD }, rule: { QH: ext }, note: "QH 불량·보류 — 불량창고(DEF) 하위 확장 DEF-HOLD(2026-12-02 컨설턴트)" }
+  - { system: ERP, group: SO_TP, ksx_group: SalesOrderType, map: { N: DOMESTIC, S: DOMESTIC-AM }, rule: { S: ext }, note: "S 보수용 — 내수 하위 확장 코드 DOMESTIC-AM(2026-12-02 컨설턴트). 고객군(CustomerGroupCode AM)도 그대로" }
   - { system: ERP, group: SO_STAT, ksx_group: SalesStatus, map: { "10": REGISTERED, "20": CONFIRMED, "40": SHIPPED, "90": CANCELLED } }
   - { system: ERP, group: PO_STAT, ksx_group: PurchaseOrderLineStatusCode, map: { "20": OPEN, "40": RECEIVED } }
   - { system: ERP, group: MO_STAT, ksx_group: ProductionOrderStatusCode, map: { "10": PLANNED, "20": RELEASED, "30": IN_PROGRESS, "40": COMPLETED, "90": CANCELLED }, rule: ext }
@@ -757,36 +765,40 @@ codes:
   - { system: ERP, group: CUST_GRP, ksx_group: CustomerGroupCode, map: { OE: OE, AM: AM }, rule: ext }
   - { system: MES, group: PROC_TP, ksx_group: OperationType, map: { DC: PROD, MC: PROD, WS: PROD, AS: PROD, IN: INSP, PK: PACK }, rule: { DC: merge, MC: merge, WS: merge, AS: merge },
       note: "주조·가공·세척·조립 → 생산(PROD), 세부는 설비대분류" }
+  - { system: MES, group: "PROC_TP:CLASS", ksx_group: OperationLargeClass, map: { DC: CAST, MC: MFG, WS: WASH, AS: ASSY, IN: INSP, PK: PACK },
+      rule: { DC: ext, WS: ext }, note: "공정대분류 — 주조·세척은 확장(2026-12-02 컨설턴트)" }
   - { system: MES, group: LOT_STAT, ksx_group: LotState, map: { W: RELEASE, R: START, H: HOLD, C: CLOSING, S: SCRAP } }
   - { system: MES, group: LOT_TP, ksx_group: LotType, map: { N: PRODUCTION } }
   - { system: MES, group: EQP_STAT, ksx_group: EquipmentState, map: { "1": RUN, "2": IDLE, "3": DOWN, "4": PM, "5": SETUP, "6": NONSCHED } }
   - { system: MES, group: ERR_CD, ksx_group: EquipmentErrorCode, map: { E01: EQ-001, E02: EQ-002, E03: EQ-003, E04: EQ-004, E05: EQ-005, E06: EQ-006, E07: EQ-007 } }
-  - { system: MES, group: ALM_CD, ksx_group: EquipmentErrorCode, map: { A001: EQ-001, A101: EQ-003, A102: EQ-004, A201: EQ-002, A202: EQ-008, A301: EQ-004, A900: EQ-005 },
-      rule: { A102: merge, A301: merge, A202: ext }, note: "A202 진동 과다 — 확장 하위 코드 EQ-008" }
+  - { system: MES, group: ALM_CD, ksx_group: EquipmentErrorCode, map: { A001: EQ-001-01, A101: EQ-003-01, A102: EQ-004-01, A201: EQ-002-01, A202: EQ-008, A301: EQ-004-02, A900: EQ-005-01 },
+      rule: ext, note: "알람(A)은 고장 원인(E, ERR_CD)과 발생하는 곳·용도가 달라 표준 코드의 하위 확장 코드로 나눔(2026-12-02 컨설턴트) · A202 진동 과다 — 확장 코드 EQ-008" }
   - { system: MES, group: ALM_LVL, ksx_group: AlarmSeverityCode, map: { H: HIGH, M: MEDIUM, L: LOW }, rule: ext }
   - { system: MES, group: CTRL_MODE, ksx_group: EquipmentControlMode, map: { R: ONLINE, L: LOCAL } }
   - { system: MES, group: OPER_MODE, ksx_group: EquipmentOperationMode, map: { A: FULL_AUTO, M: MANUAL } }
   - { system: MES, group: EQP_KIND, ksx_group: EquipmentType, map: { P: PROD, I: INSP, L: LOGI } }
   - { system: MES, group: EQP_GRP, ksx_group: EquipmentLargeClass, map: { CNC: MCH, LKT: TST, VIS: TST, DCM: CST, WSH: CLN, ASM: ASM, PKG: PKM },
-      rule: { LKT: merge, VIS: merge, DCM: ext, WSH: ext, ASM: ext, PKG: ext }, note: "주조기·세척기·조립기·포장기 — 확장 하위 코드" }
-  - { system: MES, group: PARAM_KIND, ksx_group: ParameterType, map: { C: CYCLE, K: FLOW, L: POWER, P: PRESS, Q: TORQUE, T: TEMP, V: VIB },
-      rule: { L: approx }, note: "L 스핀들 부하(%) → 동력(POWER) 근사" }
+      rule: { LKT: merge, VIS: merge, DCM: ext, WSH: ext, ASM: ext, PKG: ext }, note: "주조기·세척기·조립기·포장기 — 확장 대분류. 누설시험기·비전검사기는 표준 시험·검사기(TST) 아래 중분류" }
+  - { system: MES, group: "EQP_GRP:MID", ksx_group: EquipmentMediumClass, map: { LKT: TST-LKT, VIS: TST-VIS, DCM: CST-DCM, CNC: "-", WSH: "-", ASM: "-", PKG: "-" },
+      rule: { LKT: ext, DCM: ext }, note: "IMPIX 설비그룹 — 표준 대분류 아래 중분류(2026-12-02 컨설턴트)" }
+  - { system: MES, group: PARAM_KIND, ksx_group: ParameterType, map: { C: CYCLE, K: FLOW-LEAK, L: LOAD, P: PRESS, Q: TORQUE, T: TEMP, V: VIB },
+      rule: { L: ext, K: ext }, note: "K 누설량 — 유량(FLOW) 하위 확장 FLOW-LEAK · L 부하(%) — 전력(POWER)과 다른 물리량이라 확장 코드 LOAD(2026-12-02 컨설턴트)" }
   - { system: MES, group: PARAM_GRADE, ksx_group: ParameterGrade, map: { A: CRITICAL, B: MAJOR, C: MINOR } }
   - { system: MES, group: QC_JUDGE, ksx_group: InspectionResult, map: { OK: PASS, NG: FAIL } }
   - { system: MES, group: DEFECT_CD, ksx_group: DefectTypeDetailCode,
-      map: { D-BURR: APP-BUR, D-SCR: APP-SCR, D-DIM: DIM-OVR, D-FUNC: FUNC-NOP, D-LEAK: FUNC-LEK, D-NOISE: FUNC-NOI, D-PORO: MAT-POR, D-SHORT: MAT-SHT, D-ASSY: ASSY-MIS },
-      rule: { D-DIM: approx, D-PORO: ext, D-SHORT: ext }, note: "D-DIM 치수 → 치수 초과(DIM-OVR) 근사 — 원천에 초과·미달 구분 없음" }
+      map: { D-BURR: APP-BUR, D-SCR: APP-SCR, D-DIM: DIM-OVR, D-FUNC: FUNC-NOP, D-LEAK: FUNC-LEK, D-NOISE: FUNC-NOI, D-PORO: CST-POR, D-SHORT: CST-SHT, D-ASSY: ASSY-MIS },
+      rule: { D-DIM: approx, D-PORO: ext, D-SHORT: ext }, note: "D-DIM 치수불량 → 치수 초과(DIM-OVR) — 원장 기록이 초과(2026-12-02 컨설턴트). 원천에 미달이 없어도 상세는 초과·미달로 나눔" }
   - { system: MES, group: "DEFECT_CD:TYPE", ksx_group: DefectTypeCode,
-      map: { D-BURR: APP, D-SCR: APP, D-DIM: DIM, D-FUNC: FUNC, D-LEAK: FUNC, D-NOISE: FUNC, D-PORO: MAT, D-SHORT: MAT, D-ASSY: ASSY }, rule: merge }
+      map: { D-BURR: APP, D-SCR: APP, D-DIM: DIM, D-FUNC: FUNC, D-LEAK: FUNC, D-NOISE: FUNC, D-PORO: CST, D-SHORT: CST, D-ASSY: ASSY }, rule: merge }
   - { system: QMS, group: CLAIM_TP, ksx_group: CustomerComplaintType, map: { NC: NC, LS: LS, FR: FR }, rule: ext }
   - { system: QMS, group: CLAIM_STAT, ksx_group: CustomerComplaintStatusCode, map: { OPEN: OPEN, RESP: RESPONDED, CLOSE: CLOSED }, rule: ext }
-  - { system: QMS, group: CLAIM_DEFECT, ksx_group: DefectTypeDetailCode, map: { C-LEAK: FUNC-LEK, C-NOISE: FUNC-NOI, C-CONN: FUNC-NOP, C-LABEL: PKG-LBL },
-      rule: { C-CONN: approx }, note: "C-CONN 커넥터 접촉불량 → 기능 불량(FUNC-NOP) 근사" }
-  - { system: QMS, group: "CLAIM_DEFECT:TYPE", ksx_group: DefectTypeCode, map: { C-LEAK: FUNC, C-NOISE: FUNC, C-CONN: FUNC, C-LABEL: PKG }, rule: merge }
+  - { system: QMS, group: CLAIM_DEFECT, ksx_group: DefectTypeDetailCode, map: { C-LEAK: CLM-WLK, C-NOISE: CLM-SND, C-CONN: CLM-CON, C-LABEL: CLM-LBL },
+      rule: ext, note: "고객클레임 불량은 공정 불량과 유형을 나눔(2026-12-02 컨설턴트) — CLM 유형 하위 확장 코드" }
+  - { system: QMS, group: "CLAIM_DEFECT:TYPE", ksx_group: DefectTypeCode, map: { C-LEAK: CLM, C-NOISE: CLM, C-CONN: CLM, C-LABEL: CLM }, rule: ext }
   - { system: QMS, group: IQC_JUDGE, ksx_group: InspectionResult, map: { A: PASS, R: FAIL, S: CONDITIONAL } }
-  - { system: QMS, group: IQC_DEFECT, ksx_group: DefectTypeDetailCode, map: { I-SOLDER: ASSY-SLD, I-APP: "-", I-DIM: "-" },
-      note: "I-APP 외관·I-DIM 치수 — 상세 구분 없음(대분류만 매핑, 상세는 비움)" }
-  - { system: QMS, group: "IQC_DEFECT:TYPE", ksx_group: DefectTypeCode, map: { I-APP: APP, I-DIM: DIM, I-SOLDER: ASSY } }
+  - { system: QMS, group: IQC_DEFECT, ksx_group: DefectTypeDetailCode, map: { I-SOLDER: IQC-SLD, I-APP: IQC-APP, I-DIM: IQC-DIM },
+      rule: ext, note: "수입검사 불량은 공정 불량과 유형을 나눔(2026-12-02 컨설턴트) — IQC 유형 하위 확장 코드" }
+  - { system: QMS, group: "IQC_DEFECT:TYPE", ksx_group: DefectTypeCode, map: { I-APP: IQC, I-DIM: IQC, I-SOLDER: IQC }, rule: ext }
   - { system: QMS, group: FOUND_AT, ksx_group: DetectionLocationType, map: { IQC: IQC, LINE: LINE, CUST: CUST }, rule: ext }
   - { system: QMS, group: COST_CLS, ksx_group: QualityCostClass, map: { P: P, A: A, IF: IF, EF: EF }, rule: ext }
   - { system: QMS, group: COST_ITM, ksx_group: QualityCostItem,
@@ -828,3 +840,63 @@ xref:
     - { system: ERP, src: W200, ksx: P2 }
     - { system: ERP, src: W300, ksx: P2 }
     - { system: ERP, src: W900, ksx: P2 }
+
+# ---------------------------------------------------------------------------------------------
+# 공통코드 확정 판단(4-1단계, 결정 D-13) — S2_공통코드확정본_IMPIX.xlsx '검토 필요' 행의 제조 컨설턴트 판단.
+# decision: 확정 | 수정(company_code·company_name) | 제외. 판단한 행은 확정(검토)·수정(검토)·제외(검토)가 된다.
+# 원칙(2026-12-02, 장홍관): 현업 코드가 표준 코드 규칙(상위 유형 접두어 등)에 맞지 않아도 현업이 지금 그렇게
+#   쓰고 있으면 인정한다 — 원장에는 표준 규칙의 코드(APP-BUR), 현업 코드(D-BURR)는 원천 대응으로 남겨 의미를 잇는다.
+company_codes:
+  - { group: DefectTypeDetailCode, code: FUNC-LEK, decision: 수정, note: "공정 누설(MES D-LEAK)과 고객 누수(QMS C-LEAK)는 나눈 이유가 있음 — 고객 누수는 고객클레임 유형 CLM-WLK로 분리, FUNC-LEK는 공정 누설만" }
+  - { group: DefectTypeDetailCode, code: FUNC-NOI, decision: 수정, note: "공정 이음(MES D-NOISE)과 고객 소음(QMS C-NOISE) 분리 — 고객 소음은 고객클레임 유형 CLM-SND, FUNC-NOI는 공정 이음만" }
+  - { group: DefectTypeCode, code: IQC, decision: 확정, note: "2026-12-02 컨설턴트 — 수입검사 불량은 공정 불량과 유형을 나눔" }
+  - { group: DefectTypeCode, code: CLM, decision: 확정, note: "2026-12-02 컨설턴트 — 고객클레임 불량은 공정 불량과 용어가 비슷해도 현상·종류가 달라 유형을 나눔" }
+  - { group: DefectTypeDetailCode, code: IQC-APP, decision: 확정, note: "2026-12-02 컨설턴트 — QMS I-APP" }
+  - { group: DefectTypeDetailCode, code: IQC-DIM, decision: 확정, note: "2026-12-02 컨설턴트 — QMS I-DIM" }
+  - { group: DefectTypeDetailCode, code: IQC-SLD, decision: 확정, note: "2026-12-02 컨설턴트 — QMS I-SOLDER(조립불량 ASSY-SLD에서 이동)" }
+  - { group: DefectTypeDetailCode, code: CLM-WLK, decision: 확정, note: "2026-12-02 컨설턴트 — QMS C-LEAK" }
+  - { group: DefectTypeDetailCode, code: CLM-SND, decision: 확정, note: "2026-12-02 컨설턴트 — QMS C-NOISE" }
+  - { group: DefectTypeDetailCode, code: CLM-CON, decision: 확정, note: "2026-12-02 컨설턴트 — QMS C-CONN(FUNC-NOP 근사 대응에서 분리)" }
+  - { group: DefectTypeDetailCode, code: CLM-LBL, decision: 확정, note: "2026-12-02 컨설턴트 — QMS C-LABEL(PKG-LBL에서 분리)" }
+  - { group: DefectTypeCode, code: CST, decision: 확정, note: "2026-12-02 컨설턴트 — 주조 공정 불량을 구분해야 공정 개선 가능 — 재질불량(MAT)에서 분리" }
+  - { group: DefectTypeDetailCode, code: CST-POR, decision: 확정, note: "2026-12-02 컨설턴트 — MES D-PORO 기공(MAT-POR에서 이동)" }
+  - { group: DefectTypeDetailCode, code: CST-SHT, decision: 확정, note: "2026-12-02 컨설턴트 — MES D-SHORT 미성형(MAT-SHT에서 이동)" }
+  - { group: ItemType, code: RM, decision: 확정, note: "2026-12-02 컨설턴트 — 현장 이름 원재료 유지, 표준 원자재와 의미 연결" }
+  - { group: SalesStatus, code: REGISTERED, decision: 확정, note: "2026-12-02 컨설턴트 — 현장 이름 접수 유지, 표준 수주등록과 의미 연결" }
+  - { group: InspectionResult, code: CONDITIONAL, decision: 확정, note: "2026-12-02 컨설턴트 — 현장 이름 특채 유지, 표준 조건부 합격과 의미 연결" }
+  - { group: LotState, code: RELEASE, decision: 확정, note: "2026-12-02 컨설턴트 — 현장 이름 대기 유지, 표준 발행과 의미 연결" }
+  - { group: LotState, code: START, decision: 확정, note: "2026-12-02 컨설턴트 — 현장 이름 진행 유지, 표준 시작과 의미 연결" }
+  - { group: LotState, code: CLOSING, decision: 확정, note: "2026-12-02 컨설턴트 — 현장 이름 완료 유지, 표준 마감과 의미 연결" }
+  - { group: DefectTypeDetailCode, code: DIM-OVR, decision: 수정, company_name: "치수 초과", note: "2026-12-02 컨설턴트 — 유형은 치수불량(DIM), 상세는 초과·미달로 구분. 원장의 MES D-DIM 기록은 초과로 분류" }
+  - { group: DefectTypeDetailCode, code: DIM-UND, decision: 확정, note: "2026-12-02 컨설턴트 — 원장에 미달이 없다고 초과와 합치지 않음 — 상세 코드로 유지" }
+  - { group: EquipmentErrorCode, code: EQ-003, decision: 확정, note: "2026-12-02 컨설턴트 — 온도 이상은 MES 고장 원인 E03만 대응. 금형온도 상한 초과 경보(A101)는 하위 코드 EQ-003-01로 분리" }
+  - { group: EquipmentErrorCode, code: EQ-003-01, decision: 확정, note: "2026-12-02 컨설턴트 — MES 알람 A101 금형온도 상한 초과(다이캐스팅). 냉각수·유압유 등 다른 온도 이상과 구분" }
+  - { group: EquipmentErrorCode, code: EQ-004, decision: 확정, note: "2026-12-02 컨설턴트 — 압력 이상은 MES 고장 원인 E04만 대응. E코드와 A코드는 나눈 이유가 있음 — 알람은 하위 코드로 분리" }
+  - { group: EquipmentErrorCode, code: EQ-004-01, decision: 확정, note: "2026-12-02 컨설턴트 — MES 알람 A102 사출압력 이상(다이캐스팅)" }
+  - { group: EquipmentErrorCode, code: EQ-004-02, decision: 확정, note: "2026-12-02 컨설턴트 — MES 알람 A301 시험압력 저하(누설시험기)" }
+  - { group: EquipmentErrorCode, code: EQ-005, decision: 확정, note: "2026-12-02 컨설턴트 — 통신 이상은 MES 고장 원인 E05만 대응. 알람은 하위 코드로 분리" }
+  - { group: EquipmentErrorCode, code: EQ-005-01, decision: 확정, note: "2026-12-02 컨설턴트 — MES 알람 A900 통신 끊김" }
+  - { group: EquipmentErrorCode, code: EQ-001-01, decision: 확정, note: "2026-12-02 컨설턴트 원칙(E·A 분리) 적용 — MES 알람 A001 비상정지 발생" }
+  - { group: EquipmentErrorCode, code: EQ-002-01, decision: 확정, note: "2026-12-02 컨설턴트 원칙(E·A 분리) 적용 — MES 알람 A201 스핀들 과부하" }
+  - { group: ItemLargeClass, code: MTL, decision: 수정, company_name: "금속소재", note: "2026-12-02 컨설턴트 — IMPIX 원소재(RAW)는 지금 금속(알루미늄 잉곳 ALDC12)뿐이라 금속소재와 같은 뜻이나, 앞으로 수지 등 다른 소재를 위해 표준 체계(금속소재 MTL·수지소재 RES)를 따름. 회사 코드명도 표준 이름, RAW는 원천 대응으로 남김" }
+  - { group: ParameterType, code: LOAD, decision: 확정, note: "2026-12-02 컨설턴트 — MES 파라미터 종류 L 부하는 가장 가까운 전력(POWER)이 아니라 부하 코드를 추가해 대응" }
+  - { group: SalesOrderType, code: DOMESTIC, decision: 확정, note: "2026-12-02 컨설턴트 — 내수는 ERP 수주유형 N(일반)만 대응. 보수용(S)은 하위 확장 코드 DOMESTIC-AM" }
+  - { group: SalesOrderType, code: DOMESTIC-AM, decision: 확정, note: "2026-12-02 컨설턴트 — IMPIX가 관리하는 보수용을 수주유형 확장 코드로 따로 둠" }
+  - { group: EquipmentLargeClass, code: TST, decision: 확정, note: "2026-12-02 컨설턴트 원칙 — 표준 분류체계 유지, 표준에 없는 IMPIX 코드는 하위 코드로 추가. 누설시험기·비전검사기를 표준 대분류 시험·검사기 아래 중분류(TST-LKT·TST-VIS)로 구분 — 어느 시험기·검사기에서 불량이 났는지 파악" }
+  - { group: EquipmentMediumClass, code: TST-LKT, decision: 확정, note: "2026-12-02 컨설턴트 원칙 — 표준 분류체계 유지, 표준에 없는 IMPIX 코드는 하위 코드로 추가 — MES LKT 누설시험기" }
+  - { group: EquipmentMediumClass, code: TST-VIS, decision: 확정, note: "2026-12-02 컨설턴트 원칙 — 표준 분류체계 유지, 표준에 없는 IMPIX 코드는 하위 코드로 추가 — MES VIS 비전검사기(표준 중분류)" }
+  - { group: EquipmentMediumClass, code: CST-DCM, decision: 확정, note: "2026-12-02 컨설턴트 원칙 — 표준 분류체계 유지, 표준에 없는 IMPIX 코드는 하위 코드로 추가 — MES DCM 다이캐스팅기" }
+  - { group: EquipmentLargeClass, code: MCH, decision: 수정, company_name: "공작기계", note: "2026-12-02 컨설턴트 원칙 — 표준 분류체계 유지, 표준에 없는 IMPIX 코드는 하위 코드로 추가. MES CNC는 공작기계(표준 이름) — 현재 모두 수직형 머시닝센터라 설비별 중·소분류(MCH-MCT-V)는 설비명으로 정할 수 있음" }
+  - { group: ItemLargeClass, code: PRD, decision: 수정, company_name: "완제품", note: "2026-12-02 컨설턴트 원칙 — 표준 분류체계 유지, 표준에 없는 IMPIX 코드는 하위 코드로 추가. 전동워터펌프(EWP)는 완제품 > 조립완제품 > 전동워터펌프(PRD-ASY-EWP)" }
+  - { group: ItemMediumClass, code: PRD-ASY, decision: 수정, company_name: "조립완제품", note: "2026-12-02 컨설턴트 원칙 — 표준 분류체계 유지, 표준에 없는 IMPIX 코드는 하위 코드로 추가 — 전동워터펌프는 조립완제품" }
+  - { group: ItemLargeClass, code: ELC, decision: 확정, note: "2026-12-02 컨설턴트 원칙 — 표준 분류체계 유지, 표준에 없는 IMPIX 코드는 하위 코드로 추가. 모터(ELC-MTR)·전장부품(ELC-EEP)을 중분류로 구분" }
+  - { group: ItemLargeClass, code: MEC, decision: 확정, note: "2026-12-02 컨설턴트 원칙 — 표준 분류체계 유지, 표준에 없는 IMPIX 코드는 하위 코드로 추가. 하우징(MEC-HSG)·기구부품(MEC-PRT)을 중분류로 구분" }
+  - { group: OperationType, code: PROD, decision: 확정, note: "2026-12-02 컨설턴트 — 공정유형은 생산공정 그대로, 주조·가공·세척·조립은 공정대분류(OperationLargeClass)로 구분" }
+  - { group: ParameterType, code: FLOW, decision: 확정, note: "2026-12-02 컨설턴트 원칙 — 표준 분류체계 유지, 표준에 없는 IMPIX 코드는 하위 코드로 추가. 누설량은 유량 아래 FLOW-LEAK" }
+  - { group: WarehouseType, code: DEF, decision: 확정, note: "2026-12-02 컨설턴트 원칙 — 표준 분류체계 유지, 표준에 없는 IMPIX 코드는 하위 코드로 추가. 불량·보류창고는 불량창고 아래 DEF-HOLD" }
+  - { group: EquipmentErrorCode, code: EQ-006, decision: 확정, note: "2026-12-02 컨설턴트 원칙 — 같은 뜻이면 현장 이름 유지, 표준 코드와 의미 연결 — MES E06 자재부족" }
+  - { group: InventoryTransactionTypeCode, code: I200, decision: 확정, note: "2026-12-02 컨설턴트 원칙 — 같은 뜻이면 현장 이름 유지, 표준 코드와 의미 연결 — ERP 생산투입(PRD)" }
+  - { group: InventoryTransactionTypeCode, code: A101, decision: 확정, note: "2026-12-02 컨설턴트 원칙 — 같은 뜻이면 현장 이름 유지, 표준 코드와 의미 연결 — ERP 재고조정(ADJ, 출고 = 감소)" }
+  - { group: ItemType, code: SM, decision: 확정, note: "2026-12-02 컨설턴트 원칙 — 같은 뜻이면 현장 이름 유지, 표준 코드와 의미 연결 — ERP 부재료(40)" }
+  - { group: InventoryTransactionTypeCode, code: R200, decision: 확정, note: "2026-12-02 컨설턴트 — 원천에 코드는 없지만 생산 완료 입고를 S2 규칙이 생산입고로 기록, 표준 코드 사용" }
+  - { group: DefectTypeCode, code: APP, decision: 확정, note: "외관불량 분류 맞음 — MES D-BURR(버)·D-SCR(스크래치)는 표준 규칙(APP-*)과 다르나 현업 코드로 인정, 원장은 APP·APP-BUR·APP-SCR (QMS I-APP는 수입검사 유형 IQC로 분리)" }

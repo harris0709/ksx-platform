@@ -67,7 +67,7 @@ def test_extension_impix():
 
 
 def test_extension_prohibitions():
-    """금지 규칙: Core 테이블명·속성 타입 재정의, 고정형 표준 그룹 코드 추가, 복합 UK 부분 참조는 오류."""
+    """금지 규칙: Core 테이블명·속성 타입 재정의, 국제표준 그룹 코드 추가, 복합 UK 부분 참조는 오류."""
     import openpyxl
     import shutil
     with tempfile.TemporaryDirectory() as tmp:
@@ -79,7 +79,7 @@ def test_extension_prohibitions():
                                  None, None, None, "확장 명사", None, None, "x", None, "초안"])
         wb["테이블정의서"].append(["CustomerComplaint", "x", None, None, "x", "LotCreatedQuantity", None, "확장", "string",
                                   None, None, None, None, None, None, None, None, "x", "x", None, "초안"])
-        wb["코드그룹목록"].append([None, "x", "EquipmentState", "x", "고정형", None, "x", "x", "x", "표준 그룹 하위 확장", "초안"])
+        wb["코드그룹목록"].append([None, "x", "CurrencyCode", "x", "표준권고(ISO 4217)", None, "x", "x", "x", "표준 그룹 하위 확장", "초안"])
         wb["테이블정의서"].append(["CustomerComplaint", "x", None, None, "x", "ProductionOrderID", None, "확장", "IDREF",
                                   None, None, None, None, None, "ProductionOrder.ProductionOrderID", None, None, "x", "x", None, "초안"])
         wb.save(p)
@@ -87,7 +87,7 @@ def test_extension_prohibitions():
         e = X.read(p, m, X.ext_config(d))
         X.complete(e, m)
         msgs = " | ".join(i.msg for i in X.validate(e, m) if i.level == "오류")
-    assert "표준 테이블명" in msgs and "재정의 금지" in msgs and "고정형 표준 그룹" in msgs, msgs
+    assert "표준 테이블명" in msgs and "재정의 금지" in msgs and "국제표준 그룹" in msgs, msgs
     assert "부모 UK 일부만" in msgs, msgs                    # 복합 UK 부모를 한 컬럼으로만 참조
 
 

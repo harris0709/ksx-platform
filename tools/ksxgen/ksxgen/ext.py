@@ -334,8 +334,10 @@ def validate(ext: Ext, core: Model) -> list[Issue]:
         if meta["kind"] == "표준 그룹 하위 확장":
             if g not in core.code_groups:
                 E(f"코드그룹 {g}", "하위 확장 대상 표준 그룹이 없음")
-            elif "회사정의" not in (core.code_groups[g].scheme or ""):
-                E(f"코드그룹 {g}", f"고정형 표준 그룹({core.code_groups[g].scheme})에는 코드 추가 금지 — 코드 대응으로 처리")
+            elif "표준권고" in (core.code_groups[g].scheme or ""):
+                # 공통코드 워크시트 작성기준: 표준권고(국제표준)는 코드값 변경 없이 전체 적재, 고정형은 "표준 예시 + 보완 코드를
+                # 기준으로 회사가 선택·추가", 회사정의는 회사가 정함 — 국제표준 그룹만 추가 금지
+                E(f"코드그룹 {g}", f"국제표준 그룹({core.code_groups[g].scheme})에는 코드 추가 금지 — 코드 대응으로 처리")
     core_codes = {(c.group, c.code) for c in core.codes}
     ext_codes = {(c.group, c.code) for c in ext.codes}
     for c in ext.codes:

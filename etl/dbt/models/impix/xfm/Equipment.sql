@@ -8,6 +8,8 @@ select
     cast(s.eqp_kind as text) as "_src__EquipmentType",
     cast(xfm.code('EQP_GRP', (s.eqp_grp)::text) as text) as "EquipmentLargeClass",
     cast(s.eqp_grp as text) as "_src__EquipmentLargeClass",
+    cast(xfm.code('EQP_GRP:MID', (s.eqp_grp)::text) as text) as "EquipmentMediumClass",
+    cast(s.eqp_grp as text) as "_src__EquipmentMediumClass",
     cast(s.maker as text) as "Manufacturer",
     cast(s.model_no as text) as "ModelNumber",
     cast(s.serial_no as text) as "SerialNumber",

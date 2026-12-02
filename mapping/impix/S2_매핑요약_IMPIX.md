@@ -3,9 +3,9 @@
 | 항목 | 값 |
 |---|---|
 | 매핑 명세 / 대상 명사 | 60 / 55 |
-| 매핑 속성(컬럼 1개) / 파생(여러 컬럼) | 433 / 21 |
-| 결정론 해소율 | 72.5% (목표 70% 이상) |
-| 검토자 수정 비율 | 1.9% (목표 20% 미만) |
+| 매핑 속성(컬럼 1개) / 파생(여러 컬럼) | 437 / 21 |
+| 결정론 해소율 | 71.9% (목표 70% 이상) |
+| 검토자 수정 비율 | 3.1% (목표 20% 미만) |
 | 필수 속성 매핑 | 100.0% (285/285) |
 | 대상 컬럼 판정 | 100.0% (452/452) |
 | 판정 분포 | 매핑 320, 미판정 0, 식별 대응 9, 제외 46, 조인 원천 4, 조인 키 7, 코드 원천 16, 확장 50 |
@@ -21,16 +21,16 @@
 | Plant | erp.tb_cm_comp | 1:1(본사 — 생산하지 않는 조직 단위, S3 검토에서 추가) | 8 | — |
 | Department | erp.tb_cm_dept | 1:1 | 6 | — |
 | Personnel | erp.tb_hr_emp | 1:1 | 9 | — |
-| ItemMaster | erp.tb_mm_item | 1:1 | 24 | — |
+| ItemMaster | erp.tb_mm_item | 1:1 | 26 | — |
 | BOMHeader | erp.tb_pp_bom_h | 1:1 | 10 | — |
 | BOMLine | erp.tb_pp_bom_d | 1:1(헤더 참조) | 13 | — |
 | RoutingHeader | erp.tb_pp_rout_h | 1:1 | 7 | — |
 | RoutingLine | erp.tb_pp_rout_d | 1:1(헤더 참조) | 10 | — |
-| Operation | mes.tm_proc | N→1(MES 공정 + ERP 작업장) | 7 | — |
+| Operation | mes.tm_proc | N→1(MES 공정 + ERP 작업장) | 8 | — |
 | Line | erp.tb_pp_line | 1:1 | 10 | — |
 | WarehouseLocationHeader | erp.tb_mm_wh | 1→헤더·라인(헤더) | 7 | — |
 | WarehouseLocationLine | erp.tb_mm_wh | 1→헤더·라인(라인) | 6 | — |
-| Equipment | mes.tm_eqp | 1:1 | 15 | — |
+| Equipment | mes.tm_eqp | 1:1 | 16 | — |
 | OperationEquipment | mes.tm_eqp | 파생(설비→공정 배정) | 6 | — |
 | CustomerPartyMaster | erp.tb_sd_cust | 1:1 | 11 | — |
 | VendorPartyMaster | erp.tb_mm_vend | 1:1 | 9 | — |

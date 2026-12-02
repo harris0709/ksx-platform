@@ -1,9 +1,11 @@
+# 2026-12-02 재봉인: S2 공통코드 확정(컨설턴트 판단)으로 원장 코드값이 바뀌어 홀드아웃 정답 질의의 코드 리터럴만 갱신
+#   Q-SC03-05·Q-SC03-08·Q-SC05-16 — MAT-POR→CST-POR(주조불량 유형 분리). 질문 원문·채점 방식은 그대로
 seed: 20261127
 strata:
 - scenario
 - type
 holdout_size: 100
-sha256: bfac787b6a0567eb266631c23deccdc61472347cd0d376dece14aff42effd14e
+sha256: 9a3f0ab87580ae5d22ee093cf72edb405bffe6e2d1f4b5014a3ccdb5caa514b7
 note: S9 D-3 홀드아웃 — 측정 명령만 읽는다. 개발 중 프롬프트·도구 설명 조정에 쓰지 않는다
 holdout:
 - Q-SC01-01

@@ -41,7 +41,7 @@ Q-SC03-05:
   source: ledger
   kind: table
   key: [gap_start, gap_end]
-  rubric: ["원인: PLC 통신 끊김 알람(원천 A900, 표준 EQ-005) 02:00 발생 → 06:00 해제"]
+  rubric: ["원인: PLC 통신 끊김 알람(원천 A900, 표준 EQ-005-01 통신 끊김 — 통신 이상 EQ-005의 하위) 02:00 발생 → 06:00 해제"]
   sql: |
     with t as (
       select "EventDateTime", lag("EventDateTime") over (order by "EventDateTime") as prev
@@ -75,7 +75,7 @@ Q-SC03-08:
   rubric:
     - "금형온도가 높았던 LOT(DCM-02, 10-02~06 주조)에서 기공(D-PORO) 불량이 집중 — 양의 관계"
     - "LOT 수가 적어 인과 단정은 피하고 근거 LOT을 함께 제시"
-  note: "하우징 LOT별 주조 구간 평균 금형온도와 세척·외관(P300) 검사의 기공 불량률(원천 D-PORO → 표준 MAT-POR). 요약: 기공 발생 LOT과 그 외 LOT의 평균 금형온도, 상관계수"
+  note: "하우징 LOT별 주조 구간 평균 금형온도와 세척·외관(P300) 검사의 기공 불량률(원천 D-PORO → 표준 CST-POR). 요약: 기공 발생 LOT과 그 외 LOT의 평균 금형온도, 상관계수"
   sql: |
     with lot as (
       select s."LotID", s."EquipmentID", avg(t."ParameterValue") as mold_temp
@@ -83,7 +83,7 @@ Q-SC03-08:
       join ksx."TraceParameter" t on t."ParameterID" = s."EquipmentID" || '_MOLD_TEMP' and t."EventDateTime" between s."OperationStartTime" and e."OperationEndTime"
       where s."OperationID" = 'P100' group by 1, 2),
     poro as (
-      select q."LotID", sum(q."DefectTypeQuantity") as n from ksx."ProductionPerformanceQuality" q where q."DefectTypeDetailCode" = 'MAT-POR' group by 1),
+      select q."LotID", sum(q."DefectTypeQuantity") as n from ksx."ProductionPerformanceQuality" q where q."DefectTypeDetailCode" = 'CST-POR' group by 1),
     j as (select lot.*, coalesce(poro.n, 0) / 200.0 * 100 as poro_pct from lot left join poro using ("LotID"))
     select case when poro_pct > 0 then 'porosity' else 'none' end as grp, count(*) as lots,
            round(avg(mold_temp), 1) as avg_mold_temp, round(avg(poro_pct), 2) as avg_poro_pct,
