@@ -103,6 +103,25 @@ def test_matcher_stages():
     assert M.match("xyz", None, attrs, ab) is None
 
 
+
+def test_company_codes():
+    # D-13: 공통코드 워크시트의 회사 열 — 코드명(업무 의미)과 원천 대응을 회사 코드로(S9 ④: '고장'·'보류(H)'를 원장 값과 잇지 못함)
+    from automap.codes import build
+    eng = Engine(os.path.join(ROOT, "mapping/impix/s2_plan.yaml"), ROOT).run()
+    rows = {(r["group"], r["code"]): r for r in build(eng, os.path.join(ROOT, "standards"), os.path.join(ROOT, "extensions/impix"))}
+    down = rows[("EquipmentState", "DOWN")]
+    assert down["apply"] == "Y" and down["company_name"] == "고장" and down["source"] == "MES EQP_STAT 3(고장)" and down["status"] == "확정(자동)"
+    hold = rows[("LotState", "HOLD")]
+    assert hold["source"] == "MES LOT_STAT H(보류)" and hold["status"] == "검토 필요"           # 표준 '보완 제안' — 채택 확인
+    assert rows[("LotState", "RELEASE")]["company_name"] == "대기"                              # S1 열 주석 "W:대기 …"
+    assert rows[("EquipmentLargeClass", "CST")]["status"] == "확장(승인)" and "다이캐스팅기" in rows[("EquipmentLargeClass", "CST")]["source"]
+    assert rows[("EquipmentLargeClass", "PRS")]["apply"] == "N"                                 # 원천에 없는 표준 예시
+    assert rows[("ValidationResultCode", "OVER_USL")]["status"] == "확정(자동)"                  # 원천 코드 없이 변환이 만드는 값
+    assert rows[("ReturnType", "SAL-DEF")]["apply"] == "Y"
+    assert rows[("CountryID", "US")]["apply"] == "Y"                                            # 국제표준은 전체 적재
+    assert all(r["status"] != "검토 필요" or r["reason"] for r in rows.values())
+
+
 if __name__ == "__main__":
     fails = 0
     for name, fn in sorted(globals().items()):

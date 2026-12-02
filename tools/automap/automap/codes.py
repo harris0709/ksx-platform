@@ -1,0 +1,258 @@
+"""S2 공통코드 확정본 — KS X 9101-1 공통코드 워크시트의 회사 열(회사 적용·회사 코드값·회사 코드명)을 채운다.
+
+워크시트는 "그대로 적재하거나 회사 적용 열을 채워 회사 코드로 확정"하도록 만들어졌다(작성기준 시트).
+코드 대응표(codes.csv)는 원천 코드 → 표준 코드만 옮기고 코드명(업무 의미)은 남기지 않아,
+질문의 '고장'·'보류(H)'·'다이캐스팅기'를 원장의 DOWN·HOLD·CST와 이을 수 없었다(S9 ④ 실측, 결정 D-13).
+
+입력(모두 기존 산출물)
+  - 표준 공통코드 워크시트(standards/…공통코드_워크시트.xlsx): 코드그룹목록(코드체계)·공통코드(출처구분)
+  - 확장 정의서 공통코드(extensions/<기업>/확장정의서.xlsx): 회사 확장 코드(S2 승인)
+  - 매핑 계획 codes 절: 원천 코드 → 표준 코드와 규칙(equal·merge·approx·ext)
+  - S1 원천 추출의 코드 마스터(코드명)와 매핑 명세의 열 주석("W:대기 R:진행 …")
+  - 매핑 명세의 코드 속성: 어느 그룹을 원장에서 실제로 쓰는가
+
+판정(행마다 상태 하나)
+  - 확정(자동)  원천 코드가 대응되는 표준 코드(같은 의미), 표준 예시·근거·국제표준, 고정형 그룹
+  - 검토 필요   회사정의 그룹의 코드, 표준 '보완 제안' 코드, 병합·근사 대응 — 제조 컨설턴트가 판단 열을 채움
+  - 제외(자동)  IMPIX가 쓰지 않는 그룹, 또는 쓰는 그룹이지만 원천에 대응 코드가 없는 코드(필요하면 Y로)
+  - 확장(승인)  확장 정의서의 회사 코드(S2 승인분)
+산출물: S2_공통코드확정본_<기업>.xlsx(검토본), company_codes.csv(확정본 — S3 CommonCodeMaster 적재·AI 데이터 사전의 근거)
+"""
+from __future__ import annotations
+
+import csv
+import os
+import re
+from collections import OrderedDict, defaultdict
+
+from openpyxl import load_workbook
+
+STATUS_ORDER = {"검토 필요": 0, "확정(검토)": 1, "수정(검토)": 1, "제외(검토)": 1, "확정(자동)": 2, "확장(승인)": 3, "제외(자동)": 4}
+COLS = ["group", "group_name", "scheme", "code", "name", "name_en", "seq", "origin", "apply", "company_code",
+        "company_name", "source", "used_by", "status", "reason", "decision"]
+
+
+def _rows(path: str, sheet: str) -> list[dict]:
+    ws = load_workbook(path, read_only=True, data_only=True)[sheet]
+    it = ws.iter_rows(values_only=True)
+    head = [re.sub(r"\s+", "", str(h or "")) for h in next(it)]
+    out = []
+    for r in it:
+        if not any(r):
+            continue
+        out.append({head[i]: r[i] for i in range(min(len(head), len(r)))})
+    return out
+
+
+def _get(row: dict, *keys):
+    for k in keys:
+        for h, v in row.items():
+            if h.startswith(k):
+                return v
+    return None
+
+
+def _note_names(note: str) -> dict:
+    """열 주석의 코드 풀이 "W:대기 R:진행 H:보류" → {W: 대기, …}."""
+    return {m.group(1): m.group(2) for m in re.finditer(r"\b([A-Z0-9_-]{1,10})\s*[:=]\s*([^\s,;/()]+)", note or "")}
+
+
+def build(eng, std_dir: str, ext_dir: str | None) -> list[dict]:
+    std_ws = next(os.path.join(std_dir, f) for f in sorted(os.listdir(std_dir)) if "공통코드" in f and f.endswith(".xlsx"))
+    schemes = {}
+    for g in _rows(std_ws, "코드그룹목록"):
+        grp = _get(g, "공통코드그룹")
+        if grp:
+            schemes[grp] = (_get(g, "그룹명") or "", _get(g, "코드체계") or "")
+
+    # 원천 코드명: S1 코드 마스터 + 매핑 명세 열 주석
+    names: dict[tuple, str] = {}
+    import json
+    ext1 = json.load(open(os.path.join(eng.repo, eng.plan["s1_extract"]), encoding="utf-8"))
+    for r in (ext1.get("codes") or {}).get("masters") or []:
+        names[(r["system"], r["group"], str(r["code"]))] = r.get("name") or ""
+    used: dict[str, list[str]] = defaultdict(list)
+    derived: dict[str, set[str]] = defaultdict(set)     # 원천 코드 없이 변환·상수로 만드는 표준 코드(예: 검증결과 OVER_USL)
+    for res in eng.results:
+        noun = eng.std.nouns[res.noun]
+        for a, m in res.maps.items():
+            at = noun.attrs.get(a)
+            if at and at.code_group:
+                k = f"{res.noun}.{a}"
+                if k not in used[at.code_group]:
+                    used[at.code_group].append(k)
+            if m.code:
+                col = (m.src or "").split(".")[-1]
+                tab = res.table if "." not in (m.src or "") else res.aliases.get((m.src or "").split(".")[0], res.table)
+                comment = next((x.get("comment") for x in eng.cols(tab) if x["name"] == col), None)
+                for c, nm in {**_note_names(comment), **_note_names(m.note)}.items():   # S1 열 주석 "W:대기 …"·명세 주석
+                    names.setdefault((res.system, m.code, c), nm)
+            elif at and at.code_group and m.transform:
+                # 변환 DSL의 결과 값: case(조건, OVER_USL, …, NORMAL)·const(PRODUCTION) — 따옴표 값('ON')은 원천 값이라 뺀다
+                for v in re.findall(r"(?<=[,(])\s*([A-Z][A-Z0-9_-]*)\s*(?=[,)])", m.transform):
+                    derived[at.code_group].add(v)
+
+    # 원천 → 표준 대응
+    mapped: dict[tuple, list] = defaultdict(list)
+    for g in eng.plan.get("codes", []):
+        rule = g.get("rule", "equal")
+        for sc, kc in (g.get("map") or {}).items():
+            r = rule.get(str(sc), "equal") if isinstance(rule, dict) else rule
+            if str(kc) == "-":
+                continue                                 # 대응 없음(버림) — 표준 코드가 아님
+            mapped[(g["ksx_group"], str(kc))].append((g["system"], g["group"], str(sc), r, names.get((g["system"], g["group"], str(sc)), "")))
+    mapped_groups = {g for g, _ in mapped}
+
+    out: list[dict] = []
+    seen = set()
+
+    def src_text(lst):
+        return "; ".join(f"{s} {sg} {sc}" + (f"({nm})" if nm else "") + ("" if r == "equal" else f" [{r}]") for s, sg, sc, r, nm in lst)
+
+    for row in _rows(std_ws, "공통코드"):
+        g, c = _get(row, "공통코드그룹"), _get(row, "공통코드식별자")
+        if not g or c is None:
+            continue
+        c = str(c)
+        gname, scheme = schemes.get(g, (_get(row, "그룹명") or "", ""))
+        rec = OrderedDict(group=g, group_name=gname, scheme=scheme, code=c, name=_get(row, "공통코드명") or "",
+                          name_en=_get(row, "영문명") or "", seq=_get(row, "표시순번") or "", origin=_get(row, "출처구분") or "",
+                          apply="", company_code="", company_name="", source="", used_by=", ".join(used.get(g, [])[:6]),
+                          status="", reason="", decision="")
+        lst = mapped.get((g, c))
+        if lst:
+            srcnames = {nm for *_, nm in lst if nm}
+            rec.update(apply="Y", company_code=c, company_name=srcnames.pop() if len(srcnames) == 1 else rec["name"],
+                       source=src_text(lst))
+            why = []
+            if scheme.startswith("회사정의"):
+                why.append("회사정의 그룹 — 회사 분류로 확정")
+            if rec["origin"] == "보완 제안":
+                why.append("표준 '보완 제안' 코드 — 채택 확인")
+            if any(r in ("approx", "merge") for *_, r, _ in lst):
+                why.append("원천 코드 병합·근사 대응 — 의미 확인")
+            rec.update(status="검토 필요" if why else "확정(자동)", reason="; ".join(why))
+        elif c in derived.get(g, ()):
+            rec.update(apply="Y", company_code=c, company_name=rec["name"], source="(원장 변환: " + ", ".join(used.get(g, [])[:3]) + ")",
+                       status="검토 필요" if rec["origin"] == "보완 제안" or scheme.startswith("회사정의") else "확정(자동)",
+                       reason="표준 '보완 제안' 코드 — 채택 확인" if rec["origin"] == "보완 제안" else "")
+        elif scheme.startswith("표준권고") and (g in mapped_groups or g in used):
+            rec.update(apply="Y", company_code=c, company_name=rec["name"], status="확정(자동)",
+                       reason="국제표준 코드 — 전체 적재(작성기준: 코드값 변경 없이 전체)")
+        elif g in mapped_groups or g in derived:
+            rec.update(apply="N", status="제외(자동)", reason="IMPIX 원천에 대응 코드 없음 — 앞으로 쓰면 Y")
+        elif g in used:
+            rec.update(apply="Y", company_code=c, company_name=rec["name"], status="검토 필요",
+                       reason="원천 코드 대응 없이 원장 속성이 쓰는 그룹 — 표준 코드 그대로 쓸지 확인")
+        else:
+            rec.update(apply="N", status="제외(자동)", reason="IMPIX 원천·원장에 이 그룹을 쓰는 속성 없음")
+        out.append(rec)
+        seen.add((g, c))
+
+    if ext_dir:
+        ext_xl = os.path.join(ext_dir, "확장정의서.xlsx")
+        if os.path.exists(ext_xl):
+            egroups = {}
+            for g in _rows(ext_xl, "코드그룹목록"):
+                if _get(g, "공통코드그룹"):
+                    egroups[_get(g, "공통코드그룹")] = (_get(g, "그룹명") or "", _get(g, "코드체계") or "")
+            for row in _rows(ext_xl, "공통코드"):
+                g, c = _get(row, "공통코드그룹"), _get(row, "공통코드식별자")
+                if not g or c is None or (g, str(c)) in seen:
+                    continue
+                c = str(c)
+                gname, scheme = egroups.get(g) or schemes.get(g, (_get(row, "그룹명") or "", ""))
+                lst = mapped.get((g, c)) or []
+                out.append(OrderedDict(group=g, group_name=gname, scheme=scheme, code=c, name=_get(row, "공통코드명") or "",
+                                       name_en=_get(row, "영문명") or "", seq=_get(row, "표시순번") or "",
+                                       origin="확장(" + eng.plan["enterprise"] + ")", apply="Y", company_code=c,
+                                       company_name=_get(row, "공통코드명") or "", source=src_text(lst),
+                                       used_by=", ".join(used.get(g, [])[:6]), status="확장(승인)",
+                                       reason="확장 정의서 — S2 승인분", decision=""))
+                seen.add((g, c))
+    # 컨설턴트 판단(계획 company_codes 절) — 사람이 판단한 것은 계획에만 적고 다시 생성한다
+    dec = {(d["group"], str(d["code"])): d for d in eng.plan.get("company_codes") or []}
+    for r in out:
+        d = dec.pop((r["group"], r["code"]), None)
+        if not d:
+            continue
+        kind = d.get("decision", "확정")
+        if kind == "제외":
+            r.update(apply="N", company_code="", company_name="", status="제외(검토)")
+        elif kind == "수정":
+            r.update(apply="Y", company_code=str(d.get("company_code") or r["company_code"] or r["code"]),
+                     company_name=d.get("company_name") or r["company_name"], status="수정(검토)")
+        else:
+            r.update(apply="Y", company_code=r["company_code"] or r["code"], company_name=d.get("company_name") or r["company_name"] or r["name"],
+                     status="확정(검토)")
+        r["decision"] = f"{kind}" + (f" — {d['note']}" if d.get("note") else "")
+    for (g, c), d in dec.items():
+        eng.issues.append(("오류", f"공통코드 판단 {g}/{c}", "확정본에 없는 코드에 대한 판단"))
+    # 대응표가 가리키는데 표준·확장 어디에도 없는 코드 — automap check 오류와 같은 것, 여기서도 드러낸다
+    for (g, c), lst in mapped.items():
+        if (g, c) not in seen:
+            out.append(OrderedDict(group=g, group_name="", scheme="", code=c, name="", name_en="", seq="", origin="(없음)",
+                                   apply="Y", company_code=c, company_name="", source=src_text(lst), used_by="",
+                                   status="검토 필요", reason="대응표의 표준 코드가 워크시트·확장 정의서에 없음", decision=""))
+    return out
+
+
+def write(eng, out_dir: str, std_dir: str, ext_dir: str | None) -> list[str]:
+    from openpyxl import Workbook
+    from openpyxl.styles import PatternFill
+    import sys
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "s1profiler"))
+    from s1profiler.output import _sheet
+
+    ent = eng.plan["enterprise"]
+    rows = build(eng, std_dir, ext_dir)
+    csv_path = os.path.join(out_dir, "company_codes.csv")
+    with open(csv_path, "w", encoding="utf-8", newline="") as f:
+        w = csv.writer(f, lineterminator="\n")
+        w.writerow(COLS)
+        for r in rows:
+            w.writerow([r[k] for k in COLS])
+
+    wb = Workbook()
+    wb.remove(wb.active)
+    cnt = defaultdict(int)
+    for r in rows:
+        cnt[r["status"]] += 1
+    groups = OrderedDict()
+    for r in rows:
+        g = groups.setdefault(r["group"], {"name": r["group_name"], "scheme": r["scheme"], "Y": 0, "N": 0, "review": 0,
+                                           "used": r["used_by"]})
+        g["Y" if r["apply"] == "Y" else "N"] += 1
+        g["review"] += r["status"] == "검토 필요"
+    used_groups = [k for k, v in groups.items() if v["Y"]]
+    summ = [("대상 기업", ent),
+            ("목적", "KS X 9101-1 공통코드 워크시트의 회사 열(회사 적용·회사 코드값·회사 코드명)을 채워 회사 코드를 확정한다. "
+                   "확정본은 S3 공통코드정보(CommonCodeMaster) 적재와 AI 데이터 사전(코드 이름·원천 코드 대응)의 근거가 된다(결정 D-13)."),
+            ("입력", "표준 공통코드 워크시트 · 확장 정의서 공통코드 · 매핑 계획 codes 절 · S1 원천 코드 마스터(코드명) · 매핑 명세 코드 속성"),
+            ("코드 행", f"{len(rows)} (표준 워크시트 + 확장)"),
+            ("IMPIX가 쓰는 코드 그룹", f"{len(used_groups)} / {len(groups)}"),
+            ("상태", ", ".join(f"{k} {cnt[k]}" for k in sorted(cnt, key=lambda x: STATUS_ORDER.get(x, 9)))),
+            ("검토 방법", "'검토 필요' 시트의 행마다 판단 열에 '확정'·'수정: <회사 코드값/코드명>'·'제외'를 적는다. "
+                       "판단은 매핑 계획(codes 절·company_codes 절)에 옮겨 다시 생성한다 — 사람이 판단한 것은 계획에만"),
+            ("완료 기준", "검토 필요 0(모두 판단), 대응표의 표준 코드가 모두 워크시트·확장에 있음, 업무 승인")]
+    _sheet(wb, "요약", ["항목", "값"], summ, [26, 110], wrap_cols=(2,))
+    head = ["공통코드그룹", "그룹명", "코드체계", "공통코드식별자", "공통코드명", "영문명", "표시순번", "출처구분",
+            "회사 적용(Y/N)", "회사 코드값", "회사 코드명", "원천 코드 대응(코드명)", "원장 사용 속성", "상태", "사유", "판단(컨설턴트)"]
+    ordered = sorted(rows, key=lambda r: (r["group"], STATUS_ORDER.get(r["status"], 9) if False else 0, str(r["seq"]).zfill(4)))
+    ws = _sheet(wb, "공통코드", head, [[r[k] for k in COLS] for r in ordered],
+                [24, 14, 14, 16, 18, 18, 7, 11, 9, 14, 16, 36, 30, 11, 36, 20], wrap_cols=(12, 13, 15))
+    yellow = PatternFill("solid", fgColor="FFF2CC")
+    for row in ws.iter_rows(min_row=2):
+        for i in (8, 9, 10, 15):
+            row[i].fill = yellow
+    review = [r for r in ordered if r["status"] == "검토 필요"]
+    ws2 = _sheet(wb, "검토 필요", head, [[r[k] for k in COLS] for r in review],
+                 [24, 14, 14, 16, 18, 18, 7, 11, 9, 14, 16, 36, 30, 11, 36, 20], wrap_cols=(12, 13, 15))
+    for row in ws2.iter_rows(min_row=2):
+        row[15].fill = yellow
+    _sheet(wb, "코드그룹", ["공통코드그룹", "그룹명", "코드체계", "회사 적용 Y", "N", "검토 필요", "원장 사용 속성"],
+           [(k, v["name"], v["scheme"], v["Y"], v["N"], v["review"], v["used"]) for k, v in groups.items()],
+           [26, 16, 18, 10, 6, 9, 60], wrap_cols=(7,))
+    xl = os.path.join(out_dir, f"S2_공통코드확정본_{ent}.xlsx")
+    wb.save(xl)
+    return [csv_path, xl]

@@ -101,6 +101,10 @@ def write_all(eng, out: str) -> list[str]:
             for x in items:
                 w.writerow([name, x.get("system", ""), x["src"], x["ksx"], x.get("note", "")])
     paths += [os.path.join(out, f) for f in ("codes.csv", "units.csv", "xref.csv")]
+    # 공통코드 확정본(워크시트 회사 열) — 결정 D-13: 코드명·원천 대응을 회사 코드로 확정해 S3 적재·AI 사전의 근거로
+    from .codes import write as write_codes
+    paths += write_codes(eng, out, os.path.join(eng.repo, eng.plan.get("std", "standards")),
+                         os.path.join(eng.repo, eng.plan["ext"]) if eng.plan.get("ext") else None)
     # 검토본
     judg = eng.judgements()
     met = eng.metrics(judg)
