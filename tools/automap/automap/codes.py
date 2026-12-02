@@ -28,7 +28,7 @@ from collections import OrderedDict, defaultdict
 from openpyxl import load_workbook
 
 STATUS_ORDER = {"검토 필요": 0, "확정(검토)": 1, "수정(검토)": 1, "제외(검토)": 1, "확정(자동)": 2, "확장(승인)": 3, "제외(자동)": 4}
-COLS = ["group", "group_name", "scheme", "code", "name", "name_en", "seq", "origin", "apply", "company_code",
+COLS = ["group", "group_name", "scheme", "code", "name", "name_en", "seq", "parent_group", "parent_code", "origin", "apply", "company_code",
         "company_name", "source", "used_by", "status", "reason", "decision"]
 
 
@@ -116,7 +116,9 @@ def build(eng, std_dir: str, ext_dir: str | None) -> list[dict]:
         c = str(c)
         gname, scheme = schemes.get(g, (_get(row, "그룹명") or "", ""))
         rec = OrderedDict(group=g, group_name=gname, scheme=scheme, code=c, name=_get(row, "공통코드명") or "",
-                          name_en=_get(row, "영문명") or "", seq=_get(row, "표시순번") or "", origin=_get(row, "출처구분") or "",
+                          name_en=_get(row, "영문명") or "", seq=_get(row, "표시순번") or "",
+                          parent_group=_get(row, "상위공통코드그룹") or "", parent_code=_get(row, "상위공통코드식별자") or "",
+                          origin=_get(row, "출처구분") or "",
                           apply="", company_code="", company_name="", source="", used_by=", ".join(used.get(g, [])[:6]),
                           status="", reason="", decision="")
         lst = mapped.get((g, c))
@@ -165,6 +167,7 @@ def build(eng, std_dir: str, ext_dir: str | None) -> list[dict]:
                 lst = mapped.get((g, c)) or []
                 out.append(OrderedDict(group=g, group_name=gname, scheme=scheme, code=c, name=_get(row, "공통코드명") or "",
                                        name_en=_get(row, "영문명") or "", seq=_get(row, "표시순번") or "",
+                                       parent_group=_get(row, "상위공통코드그룹") or "", parent_code=_get(row, "상위공통코드식별자") or "",
                                        origin="확장(" + eng.plan["enterprise"] + ")", apply="Y", company_code=c,
                                        company_name=_get(row, "공통코드명") or "", source=src_text(lst),
                                        used_by=", ".join(used.get(g, [])[:6]), status="확장(승인)",
@@ -191,7 +194,8 @@ def build(eng, std_dir: str, ext_dir: str | None) -> list[dict]:
     # 대응표가 가리키는데 표준·확장 어디에도 없는 코드 — automap check 오류와 같은 것, 여기서도 드러낸다
     for (g, c), lst in mapped.items():
         if (g, c) not in seen:
-            out.append(OrderedDict(group=g, group_name="", scheme="", code=c, name="", name_en="", seq="", origin="(없음)",
+            out.append(OrderedDict(group=g, group_name="", scheme="", code=c, name="", name_en="", seq="", parent_group="",
+                                   parent_code="", origin="(없음)",
                                    apply="Y", company_code=c, company_name="", source=src_text(lst), used_by="",
                                    status="검토 필요", reason="대응표의 표준 코드가 워크시트·확장 정의서에 없음", decision=""))
     return out
@@ -236,20 +240,21 @@ def write(eng, out_dir: str, std_dir: str, ext_dir: str | None) -> list[str]:
                        "판단은 매핑 계획(codes 절·company_codes 절)에 옮겨 다시 생성한다 — 사람이 판단한 것은 계획에만"),
             ("완료 기준", "검토 필요 0(모두 판단), 대응표의 표준 코드가 모두 워크시트·확장에 있음, 업무 승인")]
     _sheet(wb, "요약", ["항목", "값"], summ, [26, 110], wrap_cols=(2,))
-    head = ["공통코드그룹", "그룹명", "코드체계", "공통코드식별자", "공통코드명", "영문명", "표시순번", "출처구분",
+    head = ["공통코드그룹", "그룹명", "코드체계", "공통코드식별자", "공통코드명", "영문명", "표시순번(화면 정렬)",
+            "상위공통코드그룹", "상위공통코드식별자", "출처구분",
             "회사 적용(Y/N)", "회사 코드값", "회사 코드명", "원천 코드 대응(코드명)", "원장 사용 속성", "상태", "사유", "판단(컨설턴트)"]
     ordered = sorted(rows, key=lambda r: (r["group"], STATUS_ORDER.get(r["status"], 9) if False else 0, str(r["seq"]).zfill(4)))
     ws = _sheet(wb, "공통코드", head, [[r[k] for k in COLS] for r in ordered],
-                [24, 14, 14, 16, 18, 18, 7, 11, 9, 14, 16, 36, 30, 11, 36, 20], wrap_cols=(12, 13, 15))
+                [24, 14, 14, 16, 18, 18, 8, 16, 12, 11, 9, 14, 16, 36, 30, 11, 36, 20], wrap_cols=(14, 15, 17))
     yellow = PatternFill("solid", fgColor="FFF2CC")
     for row in ws.iter_rows(min_row=2):
-        for i in (8, 9, 10, 15):
+        for i in (10, 11, 12, 17):
             row[i].fill = yellow
     review = [r for r in ordered if r["status"] == "검토 필요"]
     ws2 = _sheet(wb, "검토 필요", head, [[r[k] for k in COLS] for r in review],
-                 [24, 14, 14, 16, 18, 18, 7, 11, 9, 14, 16, 36, 30, 11, 36, 20], wrap_cols=(12, 13, 15))
+                 [24, 14, 14, 16, 18, 18, 8, 16, 12, 11, 9, 14, 16, 36, 30, 11, 36, 20], wrap_cols=(14, 15, 17))
     for row in ws2.iter_rows(min_row=2):
-        row[15].fill = yellow
+        row[17].fill = yellow
     _sheet(wb, "코드그룹", ["공통코드그룹", "그룹명", "코드체계", "회사 적용 Y", "N", "검토 필요", "원장 사용 속성"],
            [(k, v["name"], v["scheme"], v["Y"], v["N"], v["review"], v["used"]) for k, v in groups.items()],
            [26, 16, 18, 10, 6, 9, 60], wrap_cols=(7,))
