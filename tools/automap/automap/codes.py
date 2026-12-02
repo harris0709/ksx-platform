@@ -229,6 +229,21 @@ def build(eng, std_dir: str, ext_dir: str | None) -> list[dict]:
                                        used_by=", ".join(used.get(g, [])[:6]), status="확장(승인)",
                                        reason="확장 정의서 — S2 승인분", decision=""))
                 seen.add((g, c))
+    # 상세 코드를 상위 유형으로 묶은 행(:TYPE)은 상세 코드의 계층(상위공통코드)과 같으면 분류가 이미 정해진 것 —
+    # 예: MES D-DIM → 상세 DIM-OVR(상위 DIM) → 유형 DIM. 상세 행에서 따로 검토하므로 유형 행은 다시 묻지 않는다.
+    parent = {(r["group"], r["code"]): r["parent_code"] for r in out}
+    detail_of = {}
+    for (kg, kc), lst in mapped.items():
+        for sy, sg, sc, _r, _nm in lst:
+            if not sg.endswith(":TYPE"):
+                detail_of[(sy, sg, sc)] = parent.get((kg, kc))
+    for r in out:
+        if r["status"] != "검토 필요":
+            continue
+        lst = mapped.get((r["group"], r["code"])) or []
+        if lst and all(sg.endswith(":TYPE") for _s, sg, *_x in lst) and \
+                all(detail_of.get((sy, sg.split(":")[0], sc)) == r["code"] for sy, sg, sc, _r, _nm in lst):
+            r.update(status="확정(자동)", reason="상세 코드의 상위 유형과 같은 분류 — 상세 코드 행에서 확인")
     # 컨설턴트 판단(계획 company_codes 절) — 사람이 판단한 것은 계획에만 적고 다시 생성한다
     dec = {(d["group"], str(d["code"])): d for d in eng.plan.get("company_codes") or []}
     for r in out:
@@ -245,6 +260,7 @@ def build(eng, std_dir: str, ext_dir: str | None) -> list[dict]:
             r.update(apply="Y", company_code=r["company_code"] or r["code"], company_name=d.get("company_name") or r["company_name"] or r["name"],
                      status="확정(검토)")
         r["decision"] = f"{kind}" + (f" — {d['note']}" if d.get("note") else "")
+        r["reason"] = ""                       # 판단 근거는 판단 열에(자동 판정 사유는 판단 전 기준이라 지움)
     for (g, c), d in dec.items():
         eng.issues.append(("오류", f"공통코드 판단 {g}/{c}", "확정본에 없는 코드에 대한 판단"))
     # 대응표가 가리키는데 표준·확장 어디에도 없는 코드 — automap check 오류와 같은 것, 여기서도 드러낸다

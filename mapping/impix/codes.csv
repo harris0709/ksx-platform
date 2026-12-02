@@ -13,15 +13,31 @@ ERP,ITEM_GRP,ELC,ItemLargeClass,ELC,merge,CSM 소모품 — 확장 하위 코드
 ERP,ITEM_GRP,PKG,ItemLargeClass,PKG,equal,CSM 소모품 — 확장 하위 코드
 ERP,ITEM_GRP,RAW,ItemLargeClass,MTL,equal,CSM 소모품 — 확장 하위 코드
 ERP,ITEM_GRP,CSM,ItemLargeClass,CSM,ext,CSM 소모품 — 확장 하위 코드
+ERP,ITEM_GRP:MID,EWP,ItemMediumClass,PRD-ASY,equal,IMPIX 품목그룹 — 표준 대분류 아래 중분류(2026-12-02 컨설턴트). 원소재·포장·소모품은 중분류 구분 없음
+ERP,ITEM_GRP:MID,HSG,ItemMediumClass,MEC-HSG,ext,IMPIX 품목그룹 — 표준 대분류 아래 중분류(2026-12-02 컨설턴트). 원소재·포장·소모품은 중분류 구분 없음
+ERP,ITEM_GRP:MID,PRT,ItemMediumClass,MEC-PRT,ext,IMPIX 품목그룹 — 표준 대분류 아래 중분류(2026-12-02 컨설턴트). 원소재·포장·소모품은 중분류 구분 없음
+ERP,ITEM_GRP:MID,MTR,ItemMediumClass,ELC-MTR,ext,IMPIX 품목그룹 — 표준 대분류 아래 중분류(2026-12-02 컨설턴트). 원소재·포장·소모품은 중분류 구분 없음
+ERP,ITEM_GRP:MID,ELC,ItemMediumClass,ELC-EEP,ext,IMPIX 품목그룹 — 표준 대분류 아래 중분류(2026-12-02 컨설턴트). 원소재·포장·소모품은 중분류 구분 없음
+ERP,ITEM_GRP:MID,RAW,ItemMediumClass,-,equal,IMPIX 품목그룹 — 표준 대분류 아래 중분류(2026-12-02 컨설턴트). 원소재·포장·소모품은 중분류 구분 없음
+ERP,ITEM_GRP:MID,PKG,ItemMediumClass,-,equal,IMPIX 품목그룹 — 표준 대분류 아래 중분류(2026-12-02 컨설턴트). 원소재·포장·소모품은 중분류 구분 없음
+ERP,ITEM_GRP:MID,CSM,ItemMediumClass,-,equal,IMPIX 품목그룹 — 표준 대분류 아래 중분류(2026-12-02 컨설턴트). 원소재·포장·소모품은 중분류 구분 없음
+ERP,ITEM_GRP:SMALL,EWP,ItemSmallClass,PRD-ASY-EWP,ext,전동워터펌프 — 완제품 > 조립완제품 아래 소분류
+ERP,ITEM_GRP:SMALL,HSG,ItemSmallClass,-,equal,전동워터펌프 — 완제품 > 조립완제품 아래 소분류
+ERP,ITEM_GRP:SMALL,PRT,ItemSmallClass,-,equal,전동워터펌프 — 완제품 > 조립완제품 아래 소분류
+ERP,ITEM_GRP:SMALL,MTR,ItemSmallClass,-,equal,전동워터펌프 — 완제품 > 조립완제품 아래 소분류
+ERP,ITEM_GRP:SMALL,ELC,ItemSmallClass,-,equal,전동워터펌프 — 완제품 > 조립완제품 아래 소분류
+ERP,ITEM_GRP:SMALL,RAW,ItemSmallClass,-,equal,전동워터펌프 — 완제품 > 조립완제품 아래 소분류
+ERP,ITEM_GRP:SMALL,PKG,ItemSmallClass,-,equal,전동워터펌프 — 완제품 > 조립완제품 아래 소분류
+ERP,ITEM_GRP:SMALL,CSM,ItemSmallClass,-,equal,전동워터펌프 — 완제품 > 조립완제품 아래 소분류
 ERP,LINE_TP,A,LineType,ASSEMBLY,equal,
 ERP,LINE_TP,M,LineType,MACHINING,equal,
 ERP,BOM_TP,M,BOMType,MBOM,equal,
 ERP,BOM_TP,E,BOMType,EBOM,equal,
-ERP,WH_TP,RM,WarehouseType,RM,equal,QH 품질보류창고 → 불량창고(DEF)
-ERP,WH_TP,FG,WarehouseType,FG,equal,QH 품질보류창고 → 불량창고(DEF)
-ERP,WH_TP,QH,WarehouseType,DEF,approx,QH 품질보류창고 → 불량창고(DEF)
-ERP,SO_TP,N,SalesOrderType,DOMESTIC,merge,S 보수용 — 고객군(CustomerGroupCode AM)으로 보존
-ERP,SO_TP,S,SalesOrderType,DOMESTIC,merge,S 보수용 — 고객군(CustomerGroupCode AM)으로 보존
+ERP,WH_TP,RM,WarehouseType,RM,equal,QH 불량·보류 — 불량창고(DEF) 하위 확장 DEF-HOLD(2026-12-02 컨설턴트)
+ERP,WH_TP,FG,WarehouseType,FG,equal,QH 불량·보류 — 불량창고(DEF) 하위 확장 DEF-HOLD(2026-12-02 컨설턴트)
+ERP,WH_TP,QH,WarehouseType,DEF-HOLD,ext,QH 불량·보류 — 불량창고(DEF) 하위 확장 DEF-HOLD(2026-12-02 컨설턴트)
+ERP,SO_TP,N,SalesOrderType,DOMESTIC,equal,S 보수용 — 내수 하위 확장 코드 DOMESTIC-AM(2026-12-02 컨설턴트). 고객군(CustomerGroupCode AM)도 그대로
+ERP,SO_TP,S,SalesOrderType,DOMESTIC-AM,ext,S 보수용 — 내수 하위 확장 코드 DOMESTIC-AM(2026-12-02 컨설턴트). 고객군(CustomerGroupCode AM)도 그대로
 ERP,SO_STAT,10,SalesStatus,REGISTERED,equal,
 ERP,SO_STAT,20,SalesStatus,CONFIRMED,equal,
 ERP,SO_STAT,40,SalesStatus,SHIPPED,equal,
@@ -51,6 +67,12 @@ MES,PROC_TP,WS,OperationType,PROD,merge,"주조·가공·세척·조립 → 생�
 MES,PROC_TP,AS,OperationType,PROD,merge,"주조·가공·세척·조립 → 생산(PROD), 세부는 설비대분류"
 MES,PROC_TP,IN,OperationType,INSP,equal,"주조·가공·세척·조립 → 생산(PROD), 세부는 설비대분류"
 MES,PROC_TP,PK,OperationType,PACK,equal,"주조·가공·세척·조립 → 생산(PROD), 세부는 설비대분류"
+MES,PROC_TP:CLASS,DC,OperationLargeClass,CAST,ext,공정대분류 — 주조·세척은 확장(2026-12-02 컨설턴트)
+MES,PROC_TP:CLASS,MC,OperationLargeClass,MFG,equal,공정대분류 — 주조·세척은 확장(2026-12-02 컨설턴트)
+MES,PROC_TP:CLASS,WS,OperationLargeClass,WASH,ext,공정대분류 — 주조·세척은 확장(2026-12-02 컨설턴트)
+MES,PROC_TP:CLASS,AS,OperationLargeClass,ASSY,equal,공정대분류 — 주조·세척은 확장(2026-12-02 컨설턴트)
+MES,PROC_TP:CLASS,IN,OperationLargeClass,INSP,equal,공정대분류 — 주조·세척은 확장(2026-12-02 컨설턴트)
+MES,PROC_TP:CLASS,PK,OperationLargeClass,PACK,equal,공정대분류 — 주조·세척은 확장(2026-12-02 컨설턴트)
 MES,LOT_STAT,W,LotState,RELEASE,equal,
 MES,LOT_STAT,R,LotState,START,equal,
 MES,LOT_STAT,H,LotState,HOLD,equal,
@@ -70,13 +92,13 @@ MES,ERR_CD,E04,EquipmentErrorCode,EQ-004,equal,
 MES,ERR_CD,E05,EquipmentErrorCode,EQ-005,equal,
 MES,ERR_CD,E06,EquipmentErrorCode,EQ-006,equal,
 MES,ERR_CD,E07,EquipmentErrorCode,EQ-007,equal,
-MES,ALM_CD,A001,EquipmentErrorCode,EQ-001,equal,A202 진동 과다 — 확장 하위 코드 EQ-008
-MES,ALM_CD,A101,EquipmentErrorCode,EQ-003,equal,A202 진동 과다 — 확장 하위 코드 EQ-008
-MES,ALM_CD,A102,EquipmentErrorCode,EQ-004,merge,A202 진동 과다 — 확장 하위 코드 EQ-008
-MES,ALM_CD,A201,EquipmentErrorCode,EQ-002,equal,A202 진동 과다 — 확장 하위 코드 EQ-008
-MES,ALM_CD,A202,EquipmentErrorCode,EQ-008,ext,A202 진동 과다 — 확장 하위 코드 EQ-008
-MES,ALM_CD,A301,EquipmentErrorCode,EQ-004,merge,A202 진동 과다 — 확장 하위 코드 EQ-008
-MES,ALM_CD,A900,EquipmentErrorCode,EQ-005,equal,A202 진동 과다 — 확장 하위 코드 EQ-008
+MES,ALM_CD,A001,EquipmentErrorCode,EQ-001-01,ext,"알람(A)은 고장 원인(E, ERR_CD)과 발생하는 곳·용도가 달라 표준 코드의 하위 확장 코드로 나눔(2026-12-02 컨설턴트) · A202 진동 과다 — 확장 코드 EQ-008"
+MES,ALM_CD,A101,EquipmentErrorCode,EQ-003-01,ext,"알람(A)은 고장 원인(E, ERR_CD)과 발생하는 곳·용도가 달라 표준 코드의 하위 확장 코드로 나눔(2026-12-02 컨설턴트) · A202 진동 과다 — 확장 코드 EQ-008"
+MES,ALM_CD,A102,EquipmentErrorCode,EQ-004-01,ext,"알람(A)은 고장 원인(E, ERR_CD)과 발생하는 곳·용도가 달라 표준 코드의 하위 확장 코드로 나눔(2026-12-02 컨설턴트) · A202 진동 과다 — 확장 코드 EQ-008"
+MES,ALM_CD,A201,EquipmentErrorCode,EQ-002-01,ext,"알람(A)은 고장 원인(E, ERR_CD)과 발생하는 곳·용도가 달라 표준 코드의 하위 확장 코드로 나눔(2026-12-02 컨설턴트) · A202 진동 과다 — 확장 코드 EQ-008"
+MES,ALM_CD,A202,EquipmentErrorCode,EQ-008,ext,"알람(A)은 고장 원인(E, ERR_CD)과 발생하는 곳·용도가 달라 표준 코드의 하위 확장 코드로 나눔(2026-12-02 컨설턴트) · A202 진동 과다 — 확장 코드 EQ-008"
+MES,ALM_CD,A301,EquipmentErrorCode,EQ-004-02,ext,"알람(A)은 고장 원인(E, ERR_CD)과 발생하는 곳·용도가 달라 표준 코드의 하위 확장 코드로 나눔(2026-12-02 컨설턴트) · A202 진동 과다 — 확장 코드 EQ-008"
+MES,ALM_CD,A900,EquipmentErrorCode,EQ-005-01,ext,"알람(A)은 고장 원인(E, ERR_CD)과 발생하는 곳·용도가 달라 표준 코드의 하위 확장 코드로 나눔(2026-12-02 컨설턴트) · A202 진동 과다 — 확장 코드 EQ-008"
 MES,ALM_LVL,H,AlarmSeverityCode,HIGH,ext,
 MES,ALM_LVL,M,AlarmSeverityCode,MEDIUM,ext,
 MES,ALM_LVL,L,AlarmSeverityCode,LOW,ext,
@@ -87,42 +109,49 @@ MES,OPER_MODE,M,EquipmentOperationMode,MANUAL,equal,
 MES,EQP_KIND,P,EquipmentType,PROD,equal,
 MES,EQP_KIND,I,EquipmentType,INSP,equal,
 MES,EQP_KIND,L,EquipmentType,LOGI,equal,
-MES,EQP_GRP,CNC,EquipmentLargeClass,MCH,equal,주조기·세척기·조립기·포장기 — 확장 하위 코드
-MES,EQP_GRP,LKT,EquipmentLargeClass,TST,merge,주조기·세척기·조립기·포장기 — 확장 하위 코드
-MES,EQP_GRP,VIS,EquipmentLargeClass,TST,merge,주조기·세척기·조립기·포장기 — 확장 하위 코드
-MES,EQP_GRP,DCM,EquipmentLargeClass,CST,ext,주조기·세척기·조립기·포장기 — 확장 하위 코드
-MES,EQP_GRP,WSH,EquipmentLargeClass,CLN,ext,주조기·세척기·조립기·포장기 — 확장 하위 코드
-MES,EQP_GRP,ASM,EquipmentLargeClass,ASM,ext,주조기·세척기·조립기·포장기 — 확장 하위 코드
-MES,EQP_GRP,PKG,EquipmentLargeClass,PKM,ext,주조기·세척기·조립기·포장기 — 확장 하위 코드
-MES,PARAM_KIND,C,ParameterType,CYCLE,equal,L 스핀들 부하(%) → 동력(POWER) 근사
-MES,PARAM_KIND,K,ParameterType,FLOW,equal,L 스핀들 부하(%) → 동력(POWER) 근사
-MES,PARAM_KIND,L,ParameterType,POWER,approx,L 스핀들 부하(%) → 동력(POWER) 근사
-MES,PARAM_KIND,P,ParameterType,PRESS,equal,L 스핀들 부하(%) → 동력(POWER) 근사
-MES,PARAM_KIND,Q,ParameterType,TORQUE,equal,L 스핀들 부하(%) → 동력(POWER) 근사
-MES,PARAM_KIND,T,ParameterType,TEMP,equal,L 스핀들 부하(%) → 동력(POWER) 근사
-MES,PARAM_KIND,V,ParameterType,VIB,equal,L 스핀들 부하(%) → 동력(POWER) 근사
+MES,EQP_GRP,CNC,EquipmentLargeClass,MCH,equal,주조기·세척기·조립기·포장기 — 확장 대분류. 누설시험기·비전검사기는 표준 시험·검사기(TST) 아래 중분류
+MES,EQP_GRP,LKT,EquipmentLargeClass,TST,merge,주조기·세척기·조립기·포장기 — 확장 대분류. 누설시험기·비전검사기는 표준 시험·검사기(TST) 아래 중분류
+MES,EQP_GRP,VIS,EquipmentLargeClass,TST,merge,주조기·세척기·조립기·포장기 — 확장 대분류. 누설시험기·비전검사기는 표준 시험·검사기(TST) 아래 중분류
+MES,EQP_GRP,DCM,EquipmentLargeClass,CST,ext,주조기·세척기·조립기·포장기 — 확장 대분류. 누설시험기·비전검사기는 표준 시험·검사기(TST) 아래 중분류
+MES,EQP_GRP,WSH,EquipmentLargeClass,CLN,ext,주조기·세척기·조립기·포장기 — 확장 대분류. 누설시험기·비전검사기는 표준 시험·검사기(TST) 아래 중분류
+MES,EQP_GRP,ASM,EquipmentLargeClass,ASM,ext,주조기·세척기·조립기·포장기 — 확장 대분류. 누설시험기·비전검사기는 표준 시험·검사기(TST) 아래 중분류
+MES,EQP_GRP,PKG,EquipmentLargeClass,PKM,ext,주조기·세척기·조립기·포장기 — 확장 대분류. 누설시험기·비전검사기는 표준 시험·검사기(TST) 아래 중분류
+MES,EQP_GRP:MID,LKT,EquipmentMediumClass,TST-LKT,ext,IMPIX 설비그룹 — 표준 대분류 아래 중분류(2026-12-02 컨설턴트)
+MES,EQP_GRP:MID,VIS,EquipmentMediumClass,TST-VIS,equal,IMPIX 설비그룹 — 표준 대분류 아래 중분류(2026-12-02 컨설턴트)
+MES,EQP_GRP:MID,DCM,EquipmentMediumClass,CST-DCM,ext,IMPIX 설비그룹 — 표준 대분류 아래 중분류(2026-12-02 컨설턴트)
+MES,EQP_GRP:MID,CNC,EquipmentMediumClass,-,equal,IMPIX 설비그룹 — 표준 대분류 아래 중분류(2026-12-02 컨설턴트)
+MES,EQP_GRP:MID,WSH,EquipmentMediumClass,-,equal,IMPIX 설비그룹 — 표준 대분류 아래 중분류(2026-12-02 컨설턴트)
+MES,EQP_GRP:MID,ASM,EquipmentMediumClass,-,equal,IMPIX 설비그룹 — 표준 대분류 아래 중분류(2026-12-02 컨설턴트)
+MES,EQP_GRP:MID,PKG,EquipmentMediumClass,-,equal,IMPIX 설비그룹 — 표준 대분류 아래 중분류(2026-12-02 컨설턴트)
+MES,PARAM_KIND,C,ParameterType,CYCLE,equal,K 누설량 — 유량(FLOW) 하위 확장 FLOW-LEAK · L 부하(%) — 전력(POWER)과 다른 물리량이라 확장 코드 LOAD(2026-12-02 컨설턴트)
+MES,PARAM_KIND,K,ParameterType,FLOW-LEAK,ext,K 누설량 — 유량(FLOW) 하위 확장 FLOW-LEAK · L 부하(%) — 전력(POWER)과 다른 물리량이라 확장 코드 LOAD(2026-12-02 컨설턴트)
+MES,PARAM_KIND,L,ParameterType,LOAD,ext,K 누설량 — 유량(FLOW) 하위 확장 FLOW-LEAK · L 부하(%) — 전력(POWER)과 다른 물리량이라 확장 코드 LOAD(2026-12-02 컨설턴트)
+MES,PARAM_KIND,P,ParameterType,PRESS,equal,K 누설량 — 유량(FLOW) 하위 확장 FLOW-LEAK · L 부하(%) — 전력(POWER)과 다른 물리량이라 확장 코드 LOAD(2026-12-02 컨설턴트)
+MES,PARAM_KIND,Q,ParameterType,TORQUE,equal,K 누설량 — 유량(FLOW) 하위 확장 FLOW-LEAK · L 부하(%) — 전력(POWER)과 다른 물리량이라 확장 코드 LOAD(2026-12-02 컨설턴트)
+MES,PARAM_KIND,T,ParameterType,TEMP,equal,K 누설량 — 유량(FLOW) 하위 확장 FLOW-LEAK · L 부하(%) — 전력(POWER)과 다른 물리량이라 확장 코드 LOAD(2026-12-02 컨설턴트)
+MES,PARAM_KIND,V,ParameterType,VIB,equal,K 누설량 — 유량(FLOW) 하위 확장 FLOW-LEAK · L 부하(%) — 전력(POWER)과 다른 물리량이라 확장 코드 LOAD(2026-12-02 컨설턴트)
 MES,PARAM_GRADE,A,ParameterGrade,CRITICAL,equal,
 MES,PARAM_GRADE,B,ParameterGrade,MAJOR,equal,
 MES,PARAM_GRADE,C,ParameterGrade,MINOR,equal,
 MES,QC_JUDGE,OK,InspectionResult,PASS,equal,
 MES,QC_JUDGE,NG,InspectionResult,FAIL,equal,
-MES,DEFECT_CD,D-BURR,DefectTypeDetailCode,APP-BUR,equal,D-DIM 치수 → 치수 초과(DIM-OVR) 근사 — 원천에 초과·미달 구분 없음
-MES,DEFECT_CD,D-SCR,DefectTypeDetailCode,APP-SCR,equal,D-DIM 치수 → 치수 초과(DIM-OVR) 근사 — 원천에 초과·미달 구분 없음
-MES,DEFECT_CD,D-DIM,DefectTypeDetailCode,DIM-OVR,approx,D-DIM 치수 → 치수 초과(DIM-OVR) 근사 — 원천에 초과·미달 구분 없음
-MES,DEFECT_CD,D-FUNC,DefectTypeDetailCode,FUNC-NOP,equal,D-DIM 치수 → 치수 초과(DIM-OVR) 근사 — 원천에 초과·미달 구분 없음
-MES,DEFECT_CD,D-LEAK,DefectTypeDetailCode,FUNC-LEK,equal,D-DIM 치수 → 치수 초과(DIM-OVR) 근사 — 원천에 초과·미달 구분 없음
-MES,DEFECT_CD,D-NOISE,DefectTypeDetailCode,FUNC-NOI,equal,D-DIM 치수 → 치수 초과(DIM-OVR) 근사 — 원천에 초과·미달 구분 없음
-MES,DEFECT_CD,D-PORO,DefectTypeDetailCode,MAT-POR,ext,D-DIM 치수 → 치수 초과(DIM-OVR) 근사 — 원천에 초과·미달 구분 없음
-MES,DEFECT_CD,D-SHORT,DefectTypeDetailCode,MAT-SHT,ext,D-DIM 치수 → 치수 초과(DIM-OVR) 근사 — 원천에 초과·미달 구분 없음
-MES,DEFECT_CD,D-ASSY,DefectTypeDetailCode,ASSY-MIS,equal,D-DIM 치수 → 치수 초과(DIM-OVR) 근사 — 원천에 초과·미달 구분 없음
+MES,DEFECT_CD,D-BURR,DefectTypeDetailCode,APP-BUR,equal,D-DIM 치수불량 → 치수 초과(DIM-OVR) — 원장 기록이 초과(2026-12-02 컨설턴트). 원천에 미달이 없어도 상세는 초과·미달로 나눔
+MES,DEFECT_CD,D-SCR,DefectTypeDetailCode,APP-SCR,equal,D-DIM 치수불량 → 치수 초과(DIM-OVR) — 원장 기록이 초과(2026-12-02 컨설턴트). 원천에 미달이 없어도 상세는 초과·미달로 나눔
+MES,DEFECT_CD,D-DIM,DefectTypeDetailCode,DIM-OVR,approx,D-DIM 치수불량 → 치수 초과(DIM-OVR) — 원장 기록이 초과(2026-12-02 컨설턴트). 원천에 미달이 없어도 상세는 초과·미달로 나눔
+MES,DEFECT_CD,D-FUNC,DefectTypeDetailCode,FUNC-NOP,equal,D-DIM 치수불량 → 치수 초과(DIM-OVR) — 원장 기록이 초과(2026-12-02 컨설턴트). 원천에 미달이 없어도 상세는 초과·미달로 나눔
+MES,DEFECT_CD,D-LEAK,DefectTypeDetailCode,FUNC-LEK,equal,D-DIM 치수불량 → 치수 초과(DIM-OVR) — 원장 기록이 초과(2026-12-02 컨설턴트). 원천에 미달이 없어도 상세는 초과·미달로 나눔
+MES,DEFECT_CD,D-NOISE,DefectTypeDetailCode,FUNC-NOI,equal,D-DIM 치수불량 → 치수 초과(DIM-OVR) — 원장 기록이 초과(2026-12-02 컨설턴트). 원천에 미달이 없어도 상세는 초과·미달로 나눔
+MES,DEFECT_CD,D-PORO,DefectTypeDetailCode,CST-POR,ext,D-DIM 치수불량 → 치수 초과(DIM-OVR) — 원장 기록이 초과(2026-12-02 컨설턴트). 원천에 미달이 없어도 상세는 초과·미달로 나눔
+MES,DEFECT_CD,D-SHORT,DefectTypeDetailCode,CST-SHT,ext,D-DIM 치수불량 → 치수 초과(DIM-OVR) — 원장 기록이 초과(2026-12-02 컨설턴트). 원천에 미달이 없어도 상세는 초과·미달로 나눔
+MES,DEFECT_CD,D-ASSY,DefectTypeDetailCode,ASSY-MIS,equal,D-DIM 치수불량 → 치수 초과(DIM-OVR) — 원장 기록이 초과(2026-12-02 컨설턴트). 원천에 미달이 없어도 상세는 초과·미달로 나눔
 MES,DEFECT_CD:TYPE,D-BURR,DefectTypeCode,APP,merge,
 MES,DEFECT_CD:TYPE,D-SCR,DefectTypeCode,APP,merge,
 MES,DEFECT_CD:TYPE,D-DIM,DefectTypeCode,DIM,merge,
 MES,DEFECT_CD:TYPE,D-FUNC,DefectTypeCode,FUNC,merge,
 MES,DEFECT_CD:TYPE,D-LEAK,DefectTypeCode,FUNC,merge,
 MES,DEFECT_CD:TYPE,D-NOISE,DefectTypeCode,FUNC,merge,
-MES,DEFECT_CD:TYPE,D-PORO,DefectTypeCode,MAT,merge,
-MES,DEFECT_CD:TYPE,D-SHORT,DefectTypeCode,MAT,merge,
+MES,DEFECT_CD:TYPE,D-PORO,DefectTypeCode,CST,merge,
+MES,DEFECT_CD:TYPE,D-SHORT,DefectTypeCode,CST,merge,
 MES,DEFECT_CD:TYPE,D-ASSY,DefectTypeCode,ASSY,merge,
 QMS,CLAIM_TP,NC,CustomerComplaintType,NC,ext,
 QMS,CLAIM_TP,LS,CustomerComplaintType,LS,ext,
@@ -130,23 +159,23 @@ QMS,CLAIM_TP,FR,CustomerComplaintType,FR,ext,
 QMS,CLAIM_STAT,OPEN,CustomerComplaintStatusCode,OPEN,ext,
 QMS,CLAIM_STAT,RESP,CustomerComplaintStatusCode,RESPONDED,ext,
 QMS,CLAIM_STAT,CLOSE,CustomerComplaintStatusCode,CLOSED,ext,
-QMS,CLAIM_DEFECT,C-LEAK,DefectTypeDetailCode,FUNC-WLK,equal,C-CONN 커넥터 접촉불량 → 기능 불량(FUNC-NOP) 근사
-QMS,CLAIM_DEFECT,C-NOISE,DefectTypeDetailCode,FUNC-SND,equal,C-CONN 커넥터 접촉불량 → 기능 불량(FUNC-NOP) 근사
-QMS,CLAIM_DEFECT,C-CONN,DefectTypeDetailCode,FUNC-NOP,approx,C-CONN 커넥터 접촉불량 → 기능 불량(FUNC-NOP) 근사
-QMS,CLAIM_DEFECT,C-LABEL,DefectTypeDetailCode,PKG-LBL,equal,C-CONN 커넥터 접촉불량 → 기능 불량(FUNC-NOP) 근사
-QMS,CLAIM_DEFECT:TYPE,C-LEAK,DefectTypeCode,FUNC,merge,
-QMS,CLAIM_DEFECT:TYPE,C-NOISE,DefectTypeCode,FUNC,merge,
-QMS,CLAIM_DEFECT:TYPE,C-CONN,DefectTypeCode,FUNC,merge,
-QMS,CLAIM_DEFECT:TYPE,C-LABEL,DefectTypeCode,PKG,merge,
+QMS,CLAIM_DEFECT,C-LEAK,DefectTypeDetailCode,CLM-WLK,ext,고객클레임 불량은 공정 불량과 유형을 나눔(2026-12-02 컨설턴트) — CLM 유형 하위 확장 코드
+QMS,CLAIM_DEFECT,C-NOISE,DefectTypeDetailCode,CLM-SND,ext,고객클레임 불량은 공정 불량과 유형을 나눔(2026-12-02 컨설턴트) — CLM 유형 하위 확장 코드
+QMS,CLAIM_DEFECT,C-CONN,DefectTypeDetailCode,CLM-CON,ext,고객클레임 불량은 공정 불량과 유형을 나눔(2026-12-02 컨설턴트) — CLM 유형 하위 확장 코드
+QMS,CLAIM_DEFECT,C-LABEL,DefectTypeDetailCode,CLM-LBL,ext,고객클레임 불량은 공정 불량과 유형을 나눔(2026-12-02 컨설턴트) — CLM 유형 하위 확장 코드
+QMS,CLAIM_DEFECT:TYPE,C-LEAK,DefectTypeCode,CLM,ext,
+QMS,CLAIM_DEFECT:TYPE,C-NOISE,DefectTypeCode,CLM,ext,
+QMS,CLAIM_DEFECT:TYPE,C-CONN,DefectTypeCode,CLM,ext,
+QMS,CLAIM_DEFECT:TYPE,C-LABEL,DefectTypeCode,CLM,ext,
 QMS,IQC_JUDGE,A,InspectionResult,PASS,equal,
 QMS,IQC_JUDGE,R,InspectionResult,FAIL,equal,
 QMS,IQC_JUDGE,S,InspectionResult,CONDITIONAL,equal,
-QMS,IQC_DEFECT,I-SOLDER,DefectTypeDetailCode,ASSY-SLD,equal,"I-APP 외관·I-DIM 치수 — 상세 구분 없음(대분류만 매핑, 상세는 비움)"
-QMS,IQC_DEFECT,I-APP,DefectTypeDetailCode,-,equal,"I-APP 외관·I-DIM 치수 — 상세 구분 없음(대분류만 매핑, 상세는 비움)"
-QMS,IQC_DEFECT,I-DIM,DefectTypeDetailCode,-,equal,"I-APP 외관·I-DIM 치수 — 상세 구분 없음(대분류만 매핑, 상세는 비움)"
-QMS,IQC_DEFECT:TYPE,I-APP,DefectTypeCode,APP,equal,
-QMS,IQC_DEFECT:TYPE,I-DIM,DefectTypeCode,DIM,equal,
-QMS,IQC_DEFECT:TYPE,I-SOLDER,DefectTypeCode,ASSY,equal,
+QMS,IQC_DEFECT,I-SOLDER,DefectTypeDetailCode,IQC-SLD,ext,수입검사 불량은 공정 불량과 유형을 나눔(2026-12-02 컨설턴트) — IQC 유형 하위 확장 코드
+QMS,IQC_DEFECT,I-APP,DefectTypeDetailCode,IQC-APP,ext,수입검사 불량은 공정 불량과 유형을 나눔(2026-12-02 컨설턴트) — IQC 유형 하위 확장 코드
+QMS,IQC_DEFECT,I-DIM,DefectTypeDetailCode,IQC-DIM,ext,수입검사 불량은 공정 불량과 유형을 나눔(2026-12-02 컨설턴트) — IQC 유형 하위 확장 코드
+QMS,IQC_DEFECT:TYPE,I-APP,DefectTypeCode,IQC,ext,
+QMS,IQC_DEFECT:TYPE,I-DIM,DefectTypeCode,IQC,ext,
+QMS,IQC_DEFECT:TYPE,I-SOLDER,DefectTypeCode,IQC,ext,
 QMS,FOUND_AT,IQC,DetectionLocationType,IQC,ext,
 QMS,FOUND_AT,LINE,DetectionLocationType,LINE,ext,
 QMS,FOUND_AT,CUST,DetectionLocationType,CUST,ext,

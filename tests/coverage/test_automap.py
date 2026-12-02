@@ -114,8 +114,14 @@ def test_company_codes():
     hold = rows[("LotState", "HOLD")]
     assert hold["source"] == "MES LOT_STAT H(보류)" and hold["status"] == "확정(자동)"           # 보완 제안이라도 회사가 같은 이름으로 씀
     assert rows[("InventoryTransactionTypeCode", "I100")]["status"] == "확정(자동)"               # ERP SAL(판매출고) = 판매출고
-    assert rows[("InventoryTransactionTypeCode", "I200")]["status"] == "검토 필요"                # 생산투입 / 생산출고(자재불출) — 이름이 다름
-    assert rows[("LotState", "RELEASE")]["status"] == "검토 필요"                                 # MES W(대기) / 표준 발행
+    i200 = rows[("InventoryTransactionTypeCode", "I200")]                                          # 생산투입 / 생산출고(자재불출) — 이름이 달라 판단
+    assert i200["status"] == "확정(검토)" and i200["company_name"] == "생산투입" and not i200["reason"]   # 같은 뜻 → 현장 이름 유지
+    # 표준 분류체계 유지, 표준에 없는 IMPIX 코드는 하위 코드(2026-12-02 컨설턴트)
+    assert rows[("ItemSmallClass", "PRD-ASY-EWP")]["parent_code"] == "PRD-ASY" and "EWP" in rows[("ItemSmallClass", "PRD-ASY-EWP")]["source"]
+    assert rows[("EquipmentMediumClass", "TST-LKT")]["parent_code"] == "TST" and "LKT" in rows[("EquipmentLargeClass", "TST")]["source"]
+    assert not any(r["status"] == "검토 필요" for r in rows.values())                              # 업무 승인 전 0
+    assert rows[("LotState", "RELEASE")]["status"] == "확정(검토)" and rows[("LotState", "RELEASE")]["company_name"] == "대기"   # 판단: 현장 이름 유지
+    assert rows[("DefectTypeCode", "DIM")]["status"] == "확정(자동)"                              # 상세(DIM-OVR)의 상위와 같은 분류
     assert rows[("LotState", "RELEASE")]["company_name"] == "대기"                              # S1 열 주석 "W:대기 …"
     assert rows[("EquipmentLargeClass", "CST")]["status"] == "확장(승인)" and "다이캐스팅기" in rows[("EquipmentLargeClass", "CST")]["source"]
     assert rows[("EquipmentLargeClass", "PRS")]["apply"] == "N"                                 # 원천에 없는 표준 예시

@@ -1498,6 +1498,10 @@
 "qty": 73.0
 },
 {
+"DefectTypeDetailCode": "CST-POR",
+"qty": 26.0
+},
+{
 "DefectTypeDetailCode": "DIM-OVR",
 "qty": 46.0
 },
@@ -1512,10 +1516,6 @@
 {
 "DefectTypeDetailCode": "FUNC-NOP",
 "qty": 1.0
-},
-{
-"DefectTypeDetailCode": "MAT-POR",
-"qty": 26.0
 }
 ],
 "D-SC05-02": [
@@ -1528,7 +1528,7 @@
 "qty": 126.0
 },
 {
-"DefectTypeDetailCode": "MAT-POR",
+"DefectTypeDetailCode": "CST-POR",
 "qty": 26.0
 }
 ],
@@ -1618,12 +1618,40 @@
 ],
 "D-SC05-11": [
 {
-"ksx_code": "MAT-POR",
+"ksx_code": "CLM-CON",
+"src_code": "C-CONN"
+},
+{
+"ksx_code": "CLM-LBL",
+"src_code": "C-LABEL"
+},
+{
+"ksx_code": "CLM-SND",
+"src_code": "C-NOISE"
+},
+{
+"ksx_code": "CLM-WLK",
+"src_code": "C-LEAK"
+},
+{
+"ksx_code": "CST-POR",
 "src_code": "D-PORO"
 },
 {
-"ksx_code": "MAT-SHT",
+"ksx_code": "CST-SHT",
 "src_code": "D-SHORT"
+},
+{
+"ksx_code": "IQC-APP",
+"src_code": "I-APP"
+},
+{
+"ksx_code": "IQC-DIM",
+"src_code": "I-DIM"
+},
+{
+"ksx_code": "IQC-SLD",
+"src_code": "I-SOLDER"
 }
 ],
 "D-SC05-12": [
@@ -5226,7 +5254,7 @@
 ],
 "Q-SC04-07": [
 {
-"ErrorCode": "EQ-003",
+"ErrorCode": "EQ-003-01",
 "ErrorMessage": "금형온도 258.9040℃ (USL 240)",
 "n": 1.0
 }
@@ -5737,6 +5765,10 @@
 "qty": 126.0
 },
 {
+"DefectTypeDetailCode": "CST-POR",
+"qty": 26.0
+},
+{
 "DefectTypeDetailCode": "DIM-OVR",
 "qty": 74.0
 },
@@ -5751,10 +5783,6 @@
 {
 "DefectTypeDetailCode": "FUNC-NOP",
 "qty": 2.0
-},
-{
-"DefectTypeDetailCode": "MAT-POR",
-"qty": 26.0
 }
 ],
 "Q-SC05-03": [
@@ -6032,12 +6060,40 @@
 ],
 "Q-SC05-10": [
 {
-"ksx_code": "MAT-POR",
+"ksx_code": "CLM-CON",
+"src_code": "C-CONN"
+},
+{
+"ksx_code": "CLM-LBL",
+"src_code": "C-LABEL"
+},
+{
+"ksx_code": "CLM-SND",
+"src_code": "C-NOISE"
+},
+{
+"ksx_code": "CLM-WLK",
+"src_code": "C-LEAK"
+},
+{
+"ksx_code": "CST-POR",
 "src_code": "D-PORO"
 },
 {
-"ksx_code": "MAT-SHT",
+"ksx_code": "CST-SHT",
 "src_code": "D-SHORT"
+},
+{
+"ksx_code": "IQC-APP",
+"src_code": "I-APP"
+},
+{
+"ksx_code": "IQC-DIM",
+"src_code": "I-DIM"
+},
+{
+"ksx_code": "IQC-SLD",
+"src_code": "I-SOLDER"
 }
 ],
 "Q-SC05-11": [
@@ -6327,6 +6383,11 @@
 "qty": 73.0
 },
 {
+"DefectTypeDetailCode": "CST-POR",
+"OperationID": "P300",
+"qty": 26.0
+},
+{
 "DefectTypeDetailCode": "DIM-OVR",
 "OperationID": "P200",
 "qty": 46.0
@@ -6345,11 +6406,6 @@
 "DefectTypeDetailCode": "FUNC-NOP",
 "OperationID": "A300",
 "qty": 1.0
-},
-{
-"DefectTypeDetailCode": "MAT-POR",
-"OperationID": "P300",
-"qty": 26.0
 }
 ],
 "Q-SC05-21": [
@@ -6451,7 +6507,7 @@
 "ComplaintQuantity": 6.0,
 "CustomerComplaintID": "CL2610-001",
 "CustomerID": "C001",
-"DefectTypeDetailCode": "FUNC-WLK",
+"DefectTypeDetailCode": "CLM-WLK",
 "LotID": "E261003A1"
 }
 ],
@@ -6655,7 +6711,7 @@
 "Q-SC06-15": [
 {
 "DefectQuantity": 5.0,
-"DefectTypeDetailCode": "ASSY-SLD",
+"DefectTypeDetailCode": "IQC-SLD",
 "GoodsReceiptQuantity": 980.0,
 "InspectionDate": "2026-10-05",
 "InspectionResultID": "IQ2610050127",

@@ -87,8 +87,8 @@
   source: ledger
   kind: number
   tol: 0
-  question: "하우징 기공(MAT-POR) 불량은 모두 몇 개야?"
-  sql: select sum("DefectTypeQuantity") as qty from ksx."ProductionPerformanceQuality" where "DefectTypeDetailCode" = 'MAT-POR'
+  question: "하우징 기공(CST-POR) 불량은 모두 몇 개야?"
+  sql: select sum("DefectTypeQuantity") as qty from ksx."ProductionPerformanceQuality" where "DefectTypeDetailCode" = 'CST-POR'
 - id: D-SC05-09
   scenario: SC05
   type: 진단
@@ -99,9 +99,9 @@
   key: [LotID]
   tol: 0
   question: "주물 기포 불량이 나온 하우징 LOT은?"
-  note: "주물 기포 = 기공(D-PORO → 표준 MAT-POR)"
+  note: "주물 기포 = 기공(D-PORO → 표준 CST-POR)"
   sql: |
-    select "LotID", sum("DefectTypeQuantity") as qty from ksx."ProductionPerformanceQuality" where "DefectTypeDetailCode" = 'MAT-POR' group by 1 order by 1
+    select "LotID", sum("DefectTypeQuantity") as qty from ksx."ProductionPerformanceQuality" where "DefectTypeDetailCode" = 'CST-POR' group by 1 order by 1
 - id: D-SC05-10
   scenario: SC05
   type: 조회

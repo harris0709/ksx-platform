@@ -10,6 +10,8 @@ identity:
 attributes:
   ItemType: {from: item_tp, match: normalized, code: ITEM_TP -> ItemType, status: approved}
   ItemLargeClass: {from: item_grp, match: normalized, code: ITEM_GRP -> ItemLargeClass, status: approved}
+  ItemMediumClass: {from: item_grp, match: manual, code: 'ITEM_GRP:MID -> ItemMediumClass', note: 표준 분류체계 유지 — IMPIX 품목그룹은 중·소분류로(2026-12-02 컨설턴트), status: approved}
+  ItemSmallClass: {from: item_grp, match: manual, code: 'ITEM_GRP:SMALL -> ItemSmallClass', status: approved}
   ItemUOMCode: {from: unit, match: manual, uom: unit, note: ea·개 → EA 정규화(Q004), status: approved}
   WeightUOMCode: {from: wgt_unit, match: normalized, uom: wgt_unit, status: approved}
   SafetyStock: {from: safety_qty, match: manual, status: approved}

@@ -10,6 +10,7 @@ identity:
 attributes:
   EquipmentType: {from: eqp_kind, match: normalized, code: EQP_KIND -> EquipmentType, status: approved}
   EquipmentLargeClass: {from: eqp_grp, match: normalized, code: EQP_GRP -> EquipmentLargeClass, status: approved}
+  EquipmentMediumClass: {from: eqp_grp, match: manual, code: 'EQP_GRP:MID -> EquipmentMediumClass', note: 시험·검사기·주조기 아래 IMPIX 설비그룹(2026-12-02 컨설턴트), status: approved}
   Manufacturer: {from: maker, match: manual, status: approved}
   ModelNumber: {from: model_no, match: normalized, status: approved}
   SerialNumber: {from: serial_no, match: normalized, status: approved}

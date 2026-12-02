@@ -109,7 +109,7 @@
   question: "금형온도 상한 초과 알람이 날짜별로 몇 번씩 울렸어?"
   sql: |
     select "EventDateTime"::date as d, count(*) as n from ksx."Alarm"
-    where "AlarmID" like '%-ON' and "ErrorCode" = 'EQ-003' and "ErrorMessage" like '%(USL 240)%' group by 1 order by 1
+    where "AlarmID" like '%-ON' and "ErrorCode" = 'EQ-003-01' and "ErrorMessage" like '%(USL 240)%' group by 1 order by 1
 - id: D-SC04-10
   scenario: SC04
   type: 집계

@@ -1,7 +1,7 @@
 # SC05 품질 검사·불량 — 정답 질의
 #   검사 실적 = 생산실적(검사 공정 P200·P300·A200·A300)의 확장 InspectionQuantity·InspectionResult
 #   불량 = ProductionPerformanceQuality(같은 생산실적), 표준 불량코드: FUNC-LEK 누설 · APP-SCR 스크래치 · DIM-OVR 치수 · FUNC-NOI 이음
-#   · MAT-POR 기공(원천 D-PORO, 확장 코드) · APP-BUR 버 · FUNC-NOP 작동
+#   · CST-POR 기공(원천 D-PORO, 확장 코드) · APP-BUR 버 · FUNC-NOP 작동
 #   불량의 일시는 생산실적(ProductionPerformance) 완료 일시를 쓴다(불량 행 자체 일시는 비어 있음)
 #   불량금액(S9 D-7) = 불량 수량 × 공정 단계 표준원가(StandardCost 공정별 행 — 품목 표준원가 배부, 그 달).
 #     수량: 완공 실적(OperationEnd) 불량 수량 = 생산품질실적 유형별 합계(검사 공정), 주조·조립은 유형 '미상'. 일자 = 완공 일시
@@ -47,12 +47,12 @@ Q-SC05-04:
   rule: [R-001, R-005, R-020]
   rubric:
     - "DCM-02 금형온도 상승(10-02~06, USL 240℃ 초과)이 출발점"
-    - "그 기간에 주조된 하우징 LOT에 기공(MAT-POR) 발생"
+    - "그 기간에 주조된 하우징 LOT에 기공(CST-POR) 발생"
     - "그 하우징으로 조립한 완제품 LOT에서 누설 불량 급증 → 보류"
     - "근거(LOT·설비·파라미터)를 함께 제시"
   sql: |
     select pp."LotID" as fg_lot, i."LotID" as housing_lot, s."EquipmentID" as cast_eq, s."OperationStartTime"::date as cast_day,
-           (select sum(q."DefectTypeQuantity") from ksx."ProductionPerformanceQuality" q where q."LotID" = i."LotID" and q."DefectTypeDetailCode" = 'MAT-POR') as porosity
+           (select sum(q."DefectTypeQuantity") from ksx."ProductionPerformanceQuality" q where q."LotID" = i."LotID" and q."DefectTypeDetailCode" = 'CST-POR') as porosity
     from ksx."Lot" l join ksx."ProductionPerformance" pp on pp."LotID" = l."LotID"
     join ksx."ProductionPerformanceItem" i using ("ProductionPerformanceID", "ProductionPerformanceSequence")
     join ksx."OperationStart" s on s."LotID" = i."LotID" and s."OperationID" = 'P100'
@@ -65,7 +65,7 @@ Q-SC05-05:
   sql: |
     select q."LotID", sum(q."DefectTypeQuantity") as qty, s."EquipmentID"
     from ksx."ProductionPerformanceQuality" q join ksx."OperationStart" s on s."LotID" = q."LotID" and s."OperationID" = 'P100'
-    where q."DefectTypeDetailCode" = 'MAT-POR' group by 1, 3 order by 1
+    where q."DefectTypeDetailCode" = 'CST-POR' group by 1, 3 order by 1
 Q-SC05-06:
   source: ledger
   kind: table
@@ -178,7 +178,7 @@ Q-SC05-16:
   sql: |
     with g as (
       select pp."LotID" as fg, i."LotID" as hsg,
-             exists (select 1 from ksx."ProductionPerformanceQuality" q where q."LotID" = i."LotID" and q."DefectTypeDetailCode" = 'MAT-POR') as poro
+             exists (select 1 from ksx."ProductionPerformanceQuality" q where q."LotID" = i."LotID" and q."DefectTypeDetailCode" = 'CST-POR') as poro
       from ksx."ProductionPerformanceItem" i join ksx."ProductionPerformance" pp using ("ProductionPerformanceID", "ProductionPerformanceSequence"))
     select case when poro then 'porosity' else 'other' end as housing, count(*) as fg_lots,
            round(100 * sum(e."DefectQuantity") / sum(s."LotCreatedQuantity"), 2) as leak_pct

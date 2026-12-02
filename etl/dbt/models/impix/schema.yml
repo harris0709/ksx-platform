@@ -467,6 +467,16 @@ models:
     tests:
     - ksx_code_mapped:
         group: ITEM_GRP
+  - name: _src__ItemMediumClass
+    quote: true
+    tests:
+    - ksx_code_mapped:
+        group: ITEM_GRP:MID
+  - name: _src__ItemSmallClass
+    quote: true
+    tests:
+    - ksx_code_mapped:
+        group: ITEM_GRP:SMALL
 - name: Line
   description: Line ← erp.tb_pp_line — mapping/impix/erp/Line.yaml
   tests:
@@ -1294,6 +1304,11 @@ models:
     tests:
     - ksx_code_mapped:
         group: EQP_GRP
+  - name: _src__EquipmentMediumClass
+    quote: true
+    tests:
+    - ksx_code_mapped:
+        group: EQP_GRP:MID
 - name: EquipmentParameter
   description: EquipmentParameter ← mes.tm_param — mapping/impix/mes/EquipmentParameter.yaml
   tests:
@@ -1443,6 +1458,11 @@ models:
     tests:
     - ksx_code_mapped:
         group: PROC_TP
+  - name: _src__OperationLargeClass
+    quote: true
+    tests:
+    - ksx_code_mapped:
+        group: PROC_TP:CLASS
 - name: OperationEnd
   description: OperationEnd ← mes.tb_trk_out — mapping/impix/mes/OperationEnd.yaml
   tests:
