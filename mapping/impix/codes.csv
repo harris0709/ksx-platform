@@ -130,8 +130,8 @@ QMS,CLAIM_TP,FR,CustomerComplaintType,FR,ext,
 QMS,CLAIM_STAT,OPEN,CustomerComplaintStatusCode,OPEN,ext,
 QMS,CLAIM_STAT,RESP,CustomerComplaintStatusCode,RESPONDED,ext,
 QMS,CLAIM_STAT,CLOSE,CustomerComplaintStatusCode,CLOSED,ext,
-QMS,CLAIM_DEFECT,C-LEAK,DefectTypeDetailCode,FUNC-LEK,equal,C-CONN 커넥터 접촉불량 → 기능 불량(FUNC-NOP) 근사
-QMS,CLAIM_DEFECT,C-NOISE,DefectTypeDetailCode,FUNC-NOI,equal,C-CONN 커넥터 접촉불량 → 기능 불량(FUNC-NOP) 근사
+QMS,CLAIM_DEFECT,C-LEAK,DefectTypeDetailCode,FUNC-WLK,equal,C-CONN 커넥터 접촉불량 → 기능 불량(FUNC-NOP) 근사
+QMS,CLAIM_DEFECT,C-NOISE,DefectTypeDetailCode,FUNC-SND,equal,C-CONN 커넥터 접촉불량 → 기능 불량(FUNC-NOP) 근사
 QMS,CLAIM_DEFECT,C-CONN,DefectTypeDetailCode,FUNC-NOP,approx,C-CONN 커넥터 접촉불량 → 기능 불량(FUNC-NOP) 근사
 QMS,CLAIM_DEFECT,C-LABEL,DefectTypeDetailCode,PKG-LBL,equal,C-CONN 커넥터 접촉불량 → 기능 불량(FUNC-NOP) 근사
 QMS,CLAIM_DEFECT:TYPE,C-LEAK,DefectTypeCode,FUNC,merge,

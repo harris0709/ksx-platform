@@ -780,7 +780,7 @@ codes:
       map: { D-BURR: APP, D-SCR: APP, D-DIM: DIM, D-FUNC: FUNC, D-LEAK: FUNC, D-NOISE: FUNC, D-PORO: MAT, D-SHORT: MAT, D-ASSY: ASSY }, rule: merge }
   - { system: QMS, group: CLAIM_TP, ksx_group: CustomerComplaintType, map: { NC: NC, LS: LS, FR: FR }, rule: ext }
   - { system: QMS, group: CLAIM_STAT, ksx_group: CustomerComplaintStatusCode, map: { OPEN: OPEN, RESP: RESPONDED, CLOSE: CLOSED }, rule: ext }
-  - { system: QMS, group: CLAIM_DEFECT, ksx_group: DefectTypeDetailCode, map: { C-LEAK: FUNC-LEK, C-NOISE: FUNC-NOI, C-CONN: FUNC-NOP, C-LABEL: PKG-LBL },
+  - { system: QMS, group: CLAIM_DEFECT, ksx_group: DefectTypeDetailCode, map: { C-LEAK: FUNC-WLK, C-NOISE: FUNC-SND, C-CONN: FUNC-NOP, C-LABEL: PKG-LBL },
       rule: { C-CONN: approx }, note: "C-CONN 커넥터 접촉불량 → 기능 불량(FUNC-NOP) 근사" }
   - { system: QMS, group: "CLAIM_DEFECT:TYPE", ksx_group: DefectTypeCode, map: { C-LEAK: FUNC, C-NOISE: FUNC, C-CONN: FUNC, C-LABEL: PKG }, rule: merge }
   - { system: QMS, group: IQC_JUDGE, ksx_group: InspectionResult, map: { A: PASS, R: FAIL, S: CONDITIONAL } }
@@ -835,4 +835,8 @@ xref:
 # 원칙(2026-12-02, 장홍관): 현업 코드가 표준 코드 규칙(상위 유형 접두어 등)에 맞지 않아도 현업이 지금 그렇게
 #   쓰고 있으면 인정한다 — 원장에는 표준 규칙의 코드(APP-BUR), 현업 코드(D-BURR)는 원천 대응으로 남겨 의미를 잇는다.
 company_codes:
+  - { group: DefectTypeDetailCode, code: FUNC-LEK, decision: 수정, note: "공정 누설(MES D-LEAK)과 고객 누수(QMS C-LEAK)는 나눈 이유가 있음 — 고객 누수는 확장 코드 FUNC-WLK로 분리, FUNC-LEK는 공정 누설만" }
+  - { group: DefectTypeDetailCode, code: FUNC-NOI, decision: 수정, note: "공정 이음(MES D-NOISE)과 고객 소음(QMS C-NOISE) 분리 — 고객 소음은 확장 코드 FUNC-SND, FUNC-NOI는 공정 이음만" }
+  - { group: DefectTypeDetailCode, code: FUNC-WLK, decision: 확정, note: "2026-12-02 분리 결정으로 확장 코드 추가 — QMS C-LEAK 누수(고객)" }
+  - { group: DefectTypeDetailCode, code: FUNC-SND, decision: 확정, note: "2026-12-02 분리 결정으로 확장 코드 추가 — QMS C-NOISE 소음(고객)" }
   - { group: DefectTypeCode, code: APP, decision: 확정, note: "외관불량 분류 맞음 — MES D-BURR(버)·D-SCR(스크래치)·QMS I-APP는 표준 규칙(APP-*)과 다르나 현업 코드로 인정, 원장은 APP·APP-BUR·APP-SCR" }
