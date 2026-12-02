@@ -57,6 +57,13 @@ def _note_names(note: str) -> dict:
     return {m.group(1): m.group(2) for m in re.finditer(r"\b([A-Z0-9_-]{1,10})\s*[:=]\s*([^\s,;/()]+)", note or "")}
 
 
+def _same(a: str, b: str) -> bool:
+    """코드명이 같은 뜻으로 보이는가 — 띄어쓰기·기호를 빼고 같거나 한쪽이 다른 쪽을 품을 때(온도이상 = 온도 이상)."""
+    n = lambda t: re.sub(r"[\s·,()/\-_]+", "", t or "")
+    x, y = n(a), n(b)
+    return bool(x and y) and (x == y or x in y or y in x)
+
+
 def build(eng, std_dir: str, ext_dir: str | None) -> list[dict]:
     std_ws = next(os.path.join(std_dir, f) for f in sorted(os.listdir(std_dir)) if "공통코드" in f and f.endswith(".xlsx"))
     schemes = {}
@@ -100,7 +107,8 @@ def build(eng, std_dir: str, ext_dir: str | None) -> list[dict]:
             r = rule.get(str(sc), "equal") if isinstance(rule, dict) else rule
             if str(kc) == "-":
                 continue                                 # 대응 없음(버림) — 표준 코드가 아님
-            mapped[(g["ksx_group"], str(kc))].append((g["system"], g["group"], str(sc), r, names.get((g["system"], g["group"], str(sc)), "")))
+            nm = names.get((g["system"], g["group"], str(sc))) or names.get((g["system"], g["group"].split(":")[0], str(sc)), "")
+            mapped[(g["ksx_group"], str(kc))].append((g["system"], g["group"], str(sc), r, nm))   # DEFECT_CD:TYPE → DEFECT_CD 코드명
     mapped_groups = {g for g, _ in mapped}
 
     out: list[dict] = []
@@ -126,14 +134,19 @@ def build(eng, std_dir: str, ext_dir: str | None) -> list[dict]:
             srcnames = {nm for *_, nm in lst if nm}
             rec.update(apply="Y", company_code=c, company_name=srcnames.pop() if len(srcnames) == 1 else rec["name"],
                        source=src_text(lst))
+            # 회사가 실제로 쓰는 원천 코드가 같은 뜻·같은 이름으로 1:1 대응하면 그것이 회사 확정의 근거다
+            # (보완 제안·회사정의라도 다시 묻지 않는다). 검토는 뜻이 갈릴 수 있는 경우만 — 병합·근사, 이름이 다름.
             why = []
-            if scheme.startswith("회사정의"):
-                why.append("회사정의 그룹 — 회사 분류로 확정")
-            if rec["origin"] == "보완 제안":
-                why.append("표준 '보완 제안' 코드 — 채택 확인")
             if any(r in ("approx", "merge") for *_, r, _ in lst):
                 why.append("원천 코드 병합·근사 대응 — 의미 확인")
-            rec.update(status="검토 필요" if why else "확정(자동)", reason="; ".join(why))
+            diff = sorted({nm for *_, nm in lst if nm and not _same(nm, rec["name"])})
+            if diff:
+                why.append(f"이름이 다름 — 원천 '{', '.join(diff)}' / 표준 '{rec['name']}'")
+            if not any(nm for *_, nm in lst) and (rec["origin"] == "보완 제안" or scheme.startswith("회사정의")):
+                why.append("원천 코드명 없음 — " + ("표준 '보완 제안'" if rec["origin"] == "보완 제안" else "회사정의 그룹") + " 채택 확인")
+            basis = "IMPIX 원천에서 같은 이름으로 사용 — 회사 확정 근거" if not why and (
+                rec["origin"] == "보완 제안" or scheme.startswith("회사정의")) else ""
+            rec.update(status="검토 필요" if why else "확정(자동)", reason="; ".join(why) or basis)
         elif c in derived.get(g, ()):
             rec.update(apply="Y", company_code=c, company_name=rec["name"], source="(원장 변환: " + ", ".join(used.get(g, [])[:3]) + ")",
                        status="검토 필요" if rec["origin"] == "보완 제안" or scheme.startswith("회사정의") else "확정(자동)",

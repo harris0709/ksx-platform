@@ -112,7 +112,10 @@ def test_company_codes():
     down = rows[("EquipmentState", "DOWN")]
     assert down["apply"] == "Y" and down["company_name"] == "고장" and down["source"] == "MES EQP_STAT 3(고장)" and down["status"] == "확정(자동)"
     hold = rows[("LotState", "HOLD")]
-    assert hold["source"] == "MES LOT_STAT H(보류)" and hold["status"] == "검토 필요"           # 표준 '보완 제안' — 채택 확인
+    assert hold["source"] == "MES LOT_STAT H(보류)" and hold["status"] == "확정(자동)"           # 보완 제안이라도 회사가 같은 이름으로 씀
+    assert rows[("InventoryTransactionTypeCode", "I100")]["status"] == "확정(자동)"               # ERP SAL(판매출고) = 판매출고
+    assert rows[("InventoryTransactionTypeCode", "I200")]["status"] == "검토 필요"                # 생산투입 / 생산출고(자재불출) — 이름이 다름
+    assert rows[("LotState", "RELEASE")]["status"] == "검토 필요"                                 # MES W(대기) / 표준 발행
     assert rows[("LotState", "RELEASE")]["company_name"] == "대기"                              # S1 열 주석 "W:대기 …"
     assert rows[("EquipmentLargeClass", "CST")]["status"] == "확장(승인)" and "다이캐스팅기" in rows[("EquipmentLargeClass", "CST")]["source"]
     assert rows[("EquipmentLargeClass", "PRS")]["apply"] == "N"                                 # 원천에 없는 표준 예시
