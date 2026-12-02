@@ -107,6 +107,21 @@ def build(eng, std_dir: str, ext_dir: str | None) -> list[dict]:
     ext1 = json.load(open(os.path.join(eng.repo, eng.plan["s1_extract"]), encoding="utf-8"))
     for r in (ext1.get("codes") or {}).get("masters") or []:
         names[(r["system"], r["group"], str(r["code"]))] = r.get("name") or ""
+    # 계획의 코드 그룹 이름이 원천 코드 마스터의 그룹 이름을 줄여 쓴 것과 다를 때(QMS IQC_DEFECT ↔ qm_code IQC_DEF,
+    # CLAIM_DEFECT ↔ CLM_DEF) — 낱말마다 약어 관계(글자 순서 포함)인 그룹만 같은 것으로 본다(PARAM_GRADE ≠ PARAM_KIND)
+    masters = {(sy, g) for (sy, g, _c) in names}
+
+    def _abbr(short: str, long: str) -> bool:
+        it = iter(long)
+        return short[:1] == long[:1] and all(ch in it for ch in short)
+
+    def alias(system: str, group: str):
+        a = group.split(":")[0].split("_")
+        for sy, g in masters:
+            b = g.split("_")
+            if sy == system and len(a) == len(b) and all(_abbr(y, x) or _abbr(x, y) for x, y in zip(a, b)):
+                return g
+        return None
     used: dict[str, list[str]] = defaultdict(list)
     derived: dict[str, set[str]] = defaultdict(set)     # 원천 코드 없이 변환·상수로 만드는 표준 코드(예: 검증결과 OVER_USL)
     for res in eng.results:
@@ -136,7 +151,9 @@ def build(eng, std_dir: str, ext_dir: str | None) -> list[dict]:
             r = rule.get(str(sc), "equal") if isinstance(rule, dict) else rule
             if str(kc) == "-":
                 continue                                 # 대응 없음(버림) — 표준 코드가 아님
-            nm = names.get((g["system"], g["group"], str(sc))) or names.get((g["system"], g["group"].split(":")[0], str(sc)), "")
+            al = alias(g["system"], g["group"])
+            nm = (names.get((g["system"], g["group"], str(sc))) or names.get((g["system"], g["group"].split(":")[0], str(sc)))
+                  or (names.get((g["system"], al, str(sc))) if al else None) or "")
             mapped[(g["ksx_group"], str(kc))].append((g["system"], g["group"], str(sc), r, nm))   # DEFECT_CD:TYPE → DEFECT_CD 코드명
     mapped_groups = {g for g, _ in mapped}
 
@@ -160,7 +177,7 @@ def build(eng, std_dir: str, ext_dir: str | None) -> list[dict]:
                           status="", reason="", decision="")
         lst = mapped.get((g, c))
         if lst:
-            srcnames = {nm for *_, nm in lst if nm}
+            srcnames = {nm for _s, sg, _sc, _r, nm in lst if nm and not sg.endswith(":TYPE")}   # 유형 분류는 표준 유형 이름
             rec.update(apply="Y", company_code=c, company_name=srcnames.pop() if len(srcnames) == 1 else rec["name"],
                        source=src_text(lst))
             # 회사가 실제로 쓰는 원천 코드가 같은 뜻·같은 이름으로 1:1 대응하면 그것이 회사 확정의 근거다
