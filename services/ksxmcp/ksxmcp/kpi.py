@@ -180,7 +180,17 @@ def _prov(ctx: Context, k: dict, res: dict) -> dict:
     return {"kpi": k["id"], "name": k["name"], "formula": k["formula"], "unit": k["unit"], "definition": k["definition"],
             "catalog": sp["catalog"], "data": "원장(조회 계정 + 범위 RLS) — " + ", ".join(k.get("nouns") or []),
             "override": "결정 카드 산식(원장 기준)" if k["id"] in (sp.get("overrides") or {}) else "S1 산식 그대로",
-            "as_of": res["as_of"], "note": (sp.get("expected_diff") or {}).get(k["id"], "")}
+            "as_of": res["as_of"], "note": (sp.get("expected_diff") or {}).get(k["id"], ""),
+            "columns": columns(k)}
+
+
+def columns(k: dict) -> dict:
+    """행 키(period·dim·value·num·den·note) → 화면 표시 이름 — S1 KPI 정의서의 dims·단위·분자/분모 표기.
+    행 키 자체는 도구 계약이라 바꾸지 않고, 이름만 provenance로 함께 준다(UI 머리글·LLM 답변 용어)."""
+    dims = k.get("dims") or []
+    short = k["name"].split("(")[0].split(" — ")[-1].strip()
+    return {"period": "기간", "dim": dims[0] if dims else "구분", "value": f"{short}({k['unit']})",
+            "num": k.get("num_label") or "분자", "den": k.get("den_label") or "분모", "note": "비고"}
 
 
 def get_kpi(ctx: Context, kpi: str, period: str | None = None) -> dict:

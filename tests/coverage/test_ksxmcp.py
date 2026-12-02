@@ -152,3 +152,55 @@ if __name__ == "__main__":
         if name.startswith("test_"):
             fn()
             print("PASS", name)
+
+
+def test_kpi_column_names():
+    # 행 키는 도구 계약 그대로, 화면 이름만 S1 KPI 정의서(dims·단위·분자/분모)에서
+    k = {"name": "공정 불량률(공정 PPM)", "unit": "PPM", "dims": ["공정", "품목"], "num_label": "불량", "den_label": "처리수량"}
+    assert kpi.columns(k) == {"period": "기간", "dim": "공정", "value": "공정 불량률(PPM)", "num": "불량", "den": "처리수량", "note": "비고"}
+    assert kpi.columns({"name": "비가동 — MTBF(평균 고장 간격)", "unit": "시간", "dims": []})["value"] == "MTBF(시간)"
+    assert kpi.columns({"name": "품질 비용", "unit": "원"})["dim"] == "구분"
+
+
+def test_sql_identifier_case_fix():
+    # 실측(gpt-oss-20b): ksx.Lot·LotID처럼 따옴표 없이 써서 소문자로 접혀 "relation does not exist"가 질문당 4~6번
+    cat = {"ksx.Lot": ["LotID", "LotState", "PlantID"], "ksx.Equipment": ["EquipmentID", "UseIndicator"],
+           "ext.EquipmentExt": ["EquipmentID", "Manufacturer"], "ksx.OperationEnd": ["LotID", "EventDateTime", "Date"]}
+    f = ledger.fix_idents
+    assert f("SELECT LotID FROM ksx.Lot WHERE LotState='W' AND PlantID IN ('P1')", cat) == \
+        'SELECT "LotID" FROM ksx."Lot" WHERE "LotState"=\'W\' AND "PlantID" IN (\'P1\')'
+    assert f("select e.equipmentid from Equipment e join ext.EquipmentExt x using (EquipmentID)", cat) == \
+        'select e."EquipmentID" from "Equipment" e join ext."EquipmentExt" x using ("EquipmentID")'
+    assert f('select "LotID", \'LotID\' from "Lot" -- LotID', cat) == 'select "LotID", \'LotID\' from "Lot" -- LotID'   # 따옴표·문자열·주석
+    assert f("select max(EventDateTime)::date from ksx.OperationEnd where EventDateTime >= date '2026-10-01'", cat) == \
+        'select max("EventDateTime")::date from ksx."OperationEnd" where "EventDateTime" >= date \'2026-10-01\''   # 예약어·형 변환
+    ctx = _ctx(["P1"])
+    ctx.cache["ledger_catalog"] = cat
+    assert ledger.table_columns(ctx, 'select x from ksx."Lot" l join EquipmentExt e on true') == \
+        {'ksx."Lot"': ["LotID", "LotState", "PlantID"], 'ext."EquipmentExt"': ["EquipmentID", "Manufacturer"]}
+
+
+def test_sparql_prefix_fix():
+    # 실측: ':ItemMaster'(선언 없음)·impix: <http://example.com/...>(틀린 IRI) — 이 온톨로지 IRI로 바로잡는다
+    q = ontology.fix_prefixes("SELECT ?i WHERE { ?i a :Lot }")
+    assert q.startswith(f"PREFIX : <{ontology.KSX}>")
+    q = ontology.fix_prefixes('PREFIX impix: <http://example.com/impix#>\nSELECT ?i WHERE { ?i a impix:X . FILTER(?x = "a:b") }')
+    assert "example.com" not in q and f"PREFIX impix: <{ontology.IMPIX}>" in q and "PREFIX a:" not in q
+    q = ontology.fix_prefixes("PREFIX d: <https://data.impix.co.kr/>\nSELECT * WHERE { ?s ksx:lotID ?o ; d:x ?y }")
+    assert q.startswith("PREFIX d: <https://data.impix.co.kr/>")      # 모르는 접두어는 그대로, ksx는 도구가 붙인다
+
+
+def test_filter_value_columns():
+    # 0행일 때 조건 열의 실제 값을 붙이는 대상 — 문자 값 비교만
+    sql = 'select * from ksx."Lot" l where l."LotState" = \'H\' and "PlantID" in (\'P1\') and "LotSize" = 200 and "ItemID" like \'HSG%\''
+    assert [m.group(2) for m in ledger.COND.finditer(sql)] == ["LotState", "PlantID", "ItemID"]
+
+
+def test_code_map_source_to_standard():
+    # 질문의 현장 코드(보류 H, 알람 A101) ↔ 원장의 표준 코드(S2 코드 매핑) — 명사 카드 code_values의 '←' 부분
+    cm = ontology.code_map(_ctx(["P1"]))
+    assert cm["LotState"]["HOLD"] == ["MES H"]
+    assert "MES A101(금형온도 상한 초과)" in cm["EquipmentErrorCode"]["EQ-003"] and "MES E03(온도이상)" in cm["EquipmentErrorCode"]["EQ-003"]
+    assert cm["EquipmentState"]["DOWN"] == ["MES 3(고장)"] and "MES DCM(다이캐스팅기)" in cm["EquipmentLargeClass"]["CST"]
+    lab = ontology.code_labels(_ctx(["P1"]))                               # 온톨로지 코드 목록(SKOS) 한글 이름 — 표준 + 확장
+    assert lab["EquipmentState"]["DOWN"] == "정지(고장)" and lab["LotState"]["HOLD"] == "보류" and lab["EquipmentLargeClass"]["CST"] == "주조기"

@@ -72,7 +72,7 @@
     "inputSchema": {
      "type": "object",
      "properties": {
-      "parameterID": {"type": "string", "description": "파라미터 ID(예: DCM-02_MOLD_TEMP)"},
+      "parameterID": {"type": "string", "description": "파라미터 ID '설비ID_항목'(예: DCM-02_MOLD_TEMP) — 틀리면 오류(not_found)의 suggest에 범위 안 후보가 온다"},
       "from": {"type": "string", "description": "시작(포함) YYYY-MM-DD[THH:MM]"},
       "to": {"type": "string", "description": "끝(제외) YYYY-MM-DD[THH:MM]"}
      },
@@ -86,9 +86,10 @@
     "inputSchema": {
      "type": "object",
      "properties": {
-      "parameterID": {"type": "string"},
+      "parameterID": {"type": "string", "description": "파라미터 ID '설비ID_항목' — 틀리면 오류(not_found)의 suggest에 범위 안 후보가 온다"},
       "limit": {"type": "string", "enum": ["spec", "control"], "default": "spec"},
       "merge_gap_minutes": {"type": "integer", "minimum": 1, "maximum": 10080, "default": 60},
+      "with_lots": {"type": "boolean", "default": false, "description": "true면 이탈 구간 대신, 이탈 측정이 그 설비의 LOT 착공~완공 사이에 있던 LOT 목록을 행으로(구간은 provenance.windows)"},
       "from": {"type": "string"},
       "to": {"type": "string"}
      },
@@ -98,17 +99,18 @@
    },
    {
     "name": "alarm_history",
-    "description": "설비 알람 이력 — 발생 시각·오류 코드·해제 시각, open_only면 기준 시각까지 해제되지 않은 알람만. 출력은 {rows, provenance, scope, truncated}. 회사·사업장·공장은 입력으로 받지 않고 토큰 클레임에서 주입한다(구현안내서 12.2).",
+    "description": "설비 알람 이력(설비 ID 또는 알람 오류 코드로) — 발생 시각·오류 코드·해제 시각, open_only면 기준 시각까지 해제되지 않은 알람만. 출력은 {rows, provenance, scope, truncated}. 회사·사업장·공장은 입력으로 받지 않고 토큰 클레임에서 주입한다(구현안내서 12.2).",
     "inputSchema": {
      "type": "object",
      "properties": {
-      "equipmentID": {"type": "string"},
+      "equipmentID": {"type": "string", "description": "설비 ID"},
+      "errorCode": {"type": "string", "description": "알람 오류 코드(예: A101) — 설비 없이 코드로도 조회"},
       "open_only": {"type": "boolean", "default": false},
       "as_of": {"type": "string", "description": "기준 시각(기본: 현재)"},
       "from": {"type": "string"},
       "to": {"type": "string"}
      },
-     "required": ["equipmentID"],
+     "anyOf": [{"required": ["equipmentID"]}, {"required": ["errorCode"]}],
      "additionalProperties": false
     }
    }

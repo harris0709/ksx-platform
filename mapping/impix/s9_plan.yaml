@@ -84,4 +84,6 @@ chat:                                # ④ 대화 서버(services/ksxchat, D-10 
     retries: 1                       # 답변 검사 실패 시 다시 생성 횟수
     hints: true                      # 명사 후보(벡터 색인 noun_cards)
     log_dir: out/chat
+    max_same_tool: 3                 # 같은 도구를 한 질문에 3번까지(④ 실측: search_docs 5회 반복 → 문맥 초과)
+    max_context_chars: 24000         # 도구 결과 합계 상한 — 넘으면 오래된 결과부터 줄임(LLM 문맥 32k 토큰)
 

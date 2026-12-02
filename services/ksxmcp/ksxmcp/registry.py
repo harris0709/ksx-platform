@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import time
 
 import jsonschema
@@ -36,6 +37,15 @@ def schemas(repo: str) -> dict[str, dict[str, dict]]:
     return out
 
 
+def lenient(srv: str, args: dict) -> dict:
+    """대소문자만 고친다(kpi "qm05" → "QM05"). "EQ01 CycleTimeAverage"처럼 이름을 붙인 것은 고치지 않는다 —
+    뜻이 다른 KPI로 바뀔 수 있어(사이클타임 ≠ EQ01) 스키마 오류로 돌려보내고 모델이 목록에서 다시 고르게 한다."""
+    k = args.get("kpi")
+    if srv == "ksx-kpi" and isinstance(k, str) and re.fullmatch(r"[A-Za-z]{2}\d{2}", k.strip()) and k != k.strip().upper():
+        args = {**args, "kpi": k.strip().upper()}
+    return args
+
+
 def call(ctx: Context, tool: str, args: dict) -> dict:
     srv, _, name = tool.partition(".")
     sch = ctx.cache.setdefault("_schemas", None) or schemas(ctx.repo)
@@ -44,8 +54,9 @@ def call(ctx: Context, tool: str, args: dict) -> dict:
     try:
         if srv not in sch or name not in sch[srv]:
             raise ToolError("invalid_args", f"도구 {tool} 없음", available=[f"{s}.{n}" for s in sch for n in sch[s]])
+        args = lenient(srv, args or {})
         try:
-            jsonschema.validate(args or {}, sch[srv][name]["inputSchema"])
+            jsonschema.validate(args, sch[srv][name]["inputSchema"])
         except jsonschema.ValidationError as e:
             raise ToolError("invalid_args", f"인자 오류: {e.message}", path=list(e.path)) from None
         out = MODULES[srv].TOOLS[name](ctx, **(args or {}))

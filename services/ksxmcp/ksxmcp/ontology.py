@@ -26,6 +26,8 @@ from .core import Context, ToolError, db_error, ledger_rows, result
 
 KSX = "https://ontology.impix.co.kr/ksx9101/1.0/"
 INF = "https://ontology.impix.co.kr/inference/"
+IMPIX = "https://ontology.impix.co.kr/ext/impix/1.0/"
+KNOWN_PREFIX = {"ksx": KSX, "": KSX, "inf": INF, "impix": IMPIX}
 PREFIXES = (f"PREFIX ksx: <{KSX}>\nPREFIX inf: <{INF}>\nPREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>\n"
             "PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\nPREFIX xsd: <http://www.w3.org/2001/XMLSchema#>\n"
             "PREFIX skos: <http://www.w3.org/2004/02/skos/core#>\n")
@@ -50,7 +52,123 @@ def get_noun_card(ctx: Context, noun: str) -> dict:
     if c is None:
         raise ToolError("invalid_args", f"명사 {noun} 없음", available=sorted(cards(ctx)))
     return result([c], {"store": "명사 카드(S4 ksxgen, ontologies/catalog/nouns)", "noun": c["noun"],
-                        "standard": f"KS X 9101 {c.get('clause', '')}".strip()}, ctx.scope.describe(), False)
+                        "standard": f"KS X 9101 {c.get('clause', '')}".strip(), **sql_tables(ctx, c)}, ctx.scope.describe(), False)
+
+
+def sql_tables(ctx: Context, c: dict) -> dict:
+    """명사 → 원장 테이블과 실제 열(ksx_ledger__sql_query에 그대로 쓸 표기). 원장을 못 읽으면 빈 사전."""
+    from .ledger import catalog                       # 순환 참조 피함
+    try:
+        cat = catalog(ctx)
+    except Exception:  # noqa: BLE001 — 원장을 못 읽어도 명사 카드는 준다
+        return {}
+    want = {t.lower() for t in (c.get("physical") or {})} | {c["noun"].split(":")[-1].lower(),
+                                                             c["noun"].split(":")[-1].lower() + "ext"}
+    tabs = {}
+    for full, cols in cat.items():
+        sch, t = full.split(".", 1)
+        if t.lower() in want:
+            tabs[f'{sch}."{t}"'] = cols
+    if not tabs:
+        return {}
+    first = next(iter(tabs))
+    out = {"sql_tables": tabs, "sql_example": f'SELECT "{tabs[first][0]}" FROM {first} LIMIT 20 — 식별자는 큰따옴표 PascalCase'}
+    try:
+        vals = code_values(ctx, c, tabs)
+    except Exception:  # noqa: BLE001 — 코드 값은 보조 정보
+        vals = {}
+    if vals:
+        out["code_values"] = vals
+    return out
+
+
+CODE_COL = re.compile(r"(Type|Class|State|Status|Mode|Code|Grade|Kind)$")
+
+
+def code_map(ctx: Context) -> dict:
+    """S2 코드 매핑(원천 코드 → KS X 9101 표준 코드) → {표준 코드 그룹: {표준 값: ["MES H", …]}}.
+    질문은 현장 코드(보류 H, 알람 A101)로 오는데 원장에는 S2에서 바꾼 표준 코드(HOLD, EQ-003)가 들어 있다."""
+    if "code_map" in ctx.cache:
+        return ctx.cache["code_map"]
+    out: dict = {}
+    names = source_code_names(ctx)
+    path = ctx.path((ctx.mcp or {}).get("code_map", "mapping/impix/s2_plan.yaml"))
+    try:
+        import yaml
+        for m in (yaml.safe_load(open(path, encoding="utf-8")) or {}).get("codes") or []:
+            g = out.setdefault(m["ksx_group"], {})
+            for src, std in (m.get("map") or {}).items():
+                nm = names.get((m["system"], m["group"], str(src)))
+                g.setdefault(str(std), []).append(f'{m["system"]} {src}' + (f"({nm})" if nm else ""))
+    except OSError:
+        pass
+    ctx.cache["code_map"] = out
+    return out
+
+
+CONCEPT = re.compile(r'<[^>]*/codelist/([^/>]+)/[^>]*>.*?skos:notation "([^"]+)".*?skos:prefLabel "([^"]+)"@ko(?:.*?skos:definition "([^"]+)"@ko)?')
+
+
+def code_labels(ctx: Context) -> dict:
+    """온톨로지 코드 목록(S4 codelist.ttl, SKOS) → {그룹: {코드: 한글 이름}}. 예: EquipmentState DOWN '정지(고장)'."""
+    if "code_labels" in ctx.cache:
+        return ctx.cache["code_labels"]
+    out: dict = {}
+    try:
+        import glob
+        for f in sorted(glob.glob(ctx.path((ctx.mcp or {}).get("codelist", "ontologies/vocab/*codelist.ttl")))):
+            for line in open(f, encoding="utf-8"):                 # 표준(codelist) + 확장(impix_codelist)
+                m = CONCEPT.search(line)
+                if m:
+                    out.setdefault(m.group(1), {})[m.group(2)] = m.group(3)
+    except OSError:
+        pass
+    ctx.cache["code_labels"] = out
+    return out
+
+
+def source_code_names(ctx: Context) -> dict:
+    """원천 코드 마스터의 코드명(S1 원천 분석 추출) → {(시스템, 그룹, 코드): 이름}. 예: (MES, EQP_GRP, DCM) '다이캐스팅기'."""
+    if "src_code_names" in ctx.cache:
+        return ctx.cache["src_code_names"]
+    out = {}
+    try:
+        d = json.load(open(ctx.path((ctx.mcp or {}).get("source_codes", "mapping/impix/s1/s1_extract_IMPIX.json")), encoding="utf-8"))
+        for r in (d.get("codes") or {}).get("masters") or []:
+            out[(r["system"], r["group"], str(r["code"]))] = r.get("name") or ""
+    except (OSError, ValueError):
+        pass
+    ctx.cache["src_code_names"] = out
+    return out
+
+
+def code_values(ctx: Context, c: dict, tabs: dict, per: int = 30) -> dict:
+    """명사의 코드 열 → 원장에 실제로 있는 값(범위 안, RLS) + 온톨로지 코드 이름(SKOS) + 원천 코드 대응.
+    예: EquipmentState: ["DOWN 정지(고장) ← MES 3", …] — 질문의 '고장'·'보류(H)'를 원장 값으로 잇는다."""
+    key = "code_values:" + c["noun"]
+    if key in ctx.cache:
+        return ctx.cache[key]
+    groups = {x["attr"]: x["group"] for x in c.get("codes") or []}
+    cmap, labels = code_map(ctx), code_labels(ctx)
+    out = {}
+    for t, cols in tabs.items():
+        want = [k for k in cols if k in groups or (CODE_COL.search(k) and not k.endswith("ID"))]
+        if not want:
+            continue
+        sel = ", ".join(f'(select json_agg(v) from (select distinct "{k}" as v from {t} where "{k}" is not null order by 1 limit {per + 1}) z) as "{k}"'
+                        for k in want)
+        row = (ledger_rows(ctx, f"select {sel}", timeout_ms=10000) or [{}])[0]
+        for k in want:
+            vals = row.get(k) or []
+            if not vals or not all(isinstance(v, str) for v in vals):
+                continue
+            g = groups.get(k, k)
+            src, lab = cmap.get(g, {}), labels.get(g, {})
+            shown = [f"{v} {lab[v]}".strip() if v in lab else v for v in vals[:per]]
+            shown = [f"{t} ← {', '.join(src[v])}" if v in src else t for t, v in zip(shown, vals[:per])]
+            out[k] = shown + (["…"] if len(vals) > per else [])
+    ctx.cache[key] = out
+    return out
 
 
 # ------------------------------------------------------------------ SPARQL
@@ -160,9 +278,17 @@ def check_sparql(ctx: Context, query: str, limit: int) -> tuple[str, bool]:
     return q, has_select
 
 
+def fix_prefixes(q: str) -> str:
+    """알려진 접두어(ksx·impix·inf·기본 ':')는 이 온톨로지의 IRI로 — 선언이 없거나 다른 IRI(예: example.com)면 바로잡는다."""
+    body = re.sub(r"PREFIX\s+(\w*):\s*<[^>]+>\s*", lambda m: "" if m.group(1) in KNOWN_PREFIX else m.group(0), q, flags=re.I)
+    used = {m.group(1) for m in re.finditer(r"(?<![\w<\"?$])(\w*):[A-Za-z_]", re.sub(r'"(?:\\.|[^"\\])*"|<[^>]*>', " ", body))}
+    head = "".join(f"PREFIX {p}: <{iri}>\n" for p, iri in KNOWN_PREFIX.items() if p in used and p != "ksx")
+    return head + body
+
+
 def sparql_query(ctx: Context, query: str, limit: int = DEFAULT_LIMIT) -> dict:
     limit = max(1, min(int(limit), MAX_LIMIT))
-    q, sel = check_sparql(ctx, query, limit)
+    q, sel = check_sparql(ctx, fix_prefixes(query), limit)
     if not re.search(r"^\s*PREFIX\s+ksx:", q, re.I | re.M):
         q = PREFIXES + q
     rows = run_scoped(ctx, q)

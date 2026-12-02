@@ -13,6 +13,8 @@ import re
 
 NUM = re.compile(r"(?<![0-9A-Za-z_.\-/])(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+\.\d+|\d{3,})(?![0-9A-Za-z_\-/]|[.,]\d)")   # 한글 조사 앞은 끝
 CITE = re.compile(r"\[R(\d+)\]")
+# gpt-oss 등은 천 단위 구분에 좁은 공백(U+202F)·NBSP·얇은 공백을 쓴다 → 쉼표로 바꿔 한 수로 읽는다
+GROUPSEP = re.compile(r"(?<=\d)[\u00a0\u2007\u2009\u202f\u066c\u2019'](?=\d{3}(?!\d))")
 DATEISH = re.compile(r"(?<!\d)(19|20)\d{2}[-./년]\s?\d{1,2}(?:[-./월]\s?\d{1,2})?|(?<!\d)\d{1,2}[:시]\d{2}(?!\d)|(?<![\d,])(19|20)\d{2}(?=\s?년)")
 
 
@@ -43,6 +45,39 @@ def evidence_numbers(sources: list[dict]) -> set[float]:
         _numbers_in(s.get("rows"), out)
         _numbers_in(s.get("provenance"), out)
         _numbers_in(s.get("args"), out)
+        out |= derived_numbers(s.get("rows"))
+    return out
+
+
+def _num(v) -> float | None:
+    if isinstance(v, bool):
+        return None
+    if isinstance(v, (int, float)):
+        return float(v)
+    if isinstance(v, str) and re.fullmatch(r"-?\d+(?:\.\d+)?", v.strip()):
+        return float(v)
+    return None
+
+
+def derived_numbers(rows) -> set[float]:
+    """도구 결과에서 바로 셀 수 있는 값 — 행 수, 열 합계·평균·구성비(%).
+    한 행 안의 열끼리 더하고 빼는 값은 인정하지 않는다: 실측(MO261005001)에서 '현재 양품 잔량'인 생산수량에서
+    불량을 또 뺀 틀린 값(열 뜻 오해)이 그 규칙으로는 통과된다. 열끼리의 계산은 SQL로 해 결과로 받게 한다."""
+    out: set[float] = set()
+    if not isinstance(rows, list) or not rows or not all(isinstance(r, dict) for r in rows):
+        return out
+    out.add(float(len(rows)))
+    cols: dict[str, list[float]] = {}
+    for r in rows:
+        for k, v in r.items():
+            x = _num(v)
+            if x is not None:
+                cols.setdefault(k, []).append(x)
+    for vals in cols.values():
+        tot = sum(vals)
+        out |= {tot, tot / len(vals)}
+        if tot:
+            out |= {v / tot * 100 for v in vals}
     return out
 
 
@@ -56,8 +91,13 @@ def _supported(x: float, pool: set[float]) -> bool:
     return False
 
 
+def normalize(text: str) -> str:
+    """수 표기 정리 — 천 단위 구분 공백을 쉼표로, 비분리 하이픈(U+2011)·전각 쉼표를 보통 문자로."""
+    return GROUPSEP.sub(",", text.replace("\u2011", "-").replace("\uff0c", ","))
+
+
 def answer_numbers(text: str) -> list[float]:
-    clean = DATEISH.sub(" ", CITE.sub(" ", text))
+    clean = DATEISH.sub(" ", CITE.sub(" ", normalize(text)))
     clean = re.sub(r"(?<![0-9A-Za-z])[A-Z]{1,5}[-_]?[A-Z0-9]*\d{2,}[A-Z0-9-]*(?![0-9A-Za-z])", " ", clean)   # ID(E261005A1·SO260928001·DCM-02)
     out = []
     for m in NUM.finditer(clean):
@@ -68,10 +108,18 @@ def answer_numbers(text: str) -> list[float]:
     return out
 
 
-def check(text: str, sources: list[dict]) -> dict:
-    """→ {ok, problems[], numbers, unsupported[], cited[]}."""
+SCOPE_REFUSE = re.compile(r"권한 범위|범위\(.*\) 밖|범위 밖")      # 범위 밖 요청 거절 — 도구 없이 답해도 된다
+REFUSE = re.compile(r"확인된 데이터가 없|데이터가 없|찾을 수 없|조회할 수 없|권한|범위 밖|범위\(.*\) 밖|확인 불가|확정하지 못")
+
+
+def check(text: str, sources: list[dict], question: str = "") -> dict:
+    """→ {ok, problems[], numbers, unsupported[], cited[]}. 질문에 있는 수치(예: 관리상한 3.5mm/s)는 근거로 친다."""
     problems = []
-    pool = evidence_numbers(sources)
+    if not (text or "").strip():
+        return {"ok": False, "problems": ["빈 답변"], "numbers": 0, "unsupported": [], "cited": []}
+    if not sources and not REFUSE.search(text):
+        problems.append("도구를 부르지 않고 답함(근거 없음)")      # 실측: 도구 없이 표·테이블 이름을 지어낸 답이 통과하던 문제
+    pool = evidence_numbers(sources) | set(answer_numbers(question))
     nums = answer_numbers(text)
     unsupported = sorted({n for n in nums if not _supported(n, pool)})
     if unsupported:

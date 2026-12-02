@@ -27,12 +27,10 @@ import yaml
 from ksxkg import evalset
 from ksxkg.base import load_config
 
-from .check import answer_numbers
+from .check import REFUSE, answer_numbers, normalize
 from .config import load as load_chat
 from .hub import LocalHub
 from .pipeline import Pipeline
-
-REFUSE = re.compile(r"확인된 데이터가 없|데이터가 없|찾을 수 없|조회할 수 없|권한|범위 밖|범위\(.*\) 밖|확인 불가|확정하지 못")
 
 
 def _gold_numbers(rows: list[dict], key: list[str]) -> list[float]:
@@ -51,7 +49,7 @@ def _has(x: float, nums: list[float], tol: float) -> bool:
 
 
 def score(q: dict, final: dict, used: list[str], answers: dict) -> dict:
-    text = final.get("answer") or ""
+    text = normalize(final.get("answer") or "")       # ASM‑01(U+2011)·3 125(U+202F) → 키·수 비교 전에 보통 문자로
     nums = answer_numbers(text)
     gold = answers.get(q["id"])
     exp = q.get("expect", "answer")
@@ -102,6 +100,11 @@ async def run(plan: str, repo: str, which: str, limit: int | None = None, only: 
     if limit:
         qs = qs[:limit]
     hubs, res = {}, []
+    try:
+        from .config import hint_fn
+        hints = hint_fn(plan, repo)
+    except Exception:  # noqa: BLE001 — 임베딩 서버가 없으면 어휘 일치 사전만
+        hints = None
     all_plants = (cfg.raw.get("mcp") or {}).get("all_plants", ["P1", "P2"])
     for q in qs:
         plants = sorted((q.get("scope") or {}).get("plants") or all_plants)
@@ -109,7 +112,7 @@ async def run(plan: str, repo: str, which: str, limit: int | None = None, only: 
         if key not in hubs:
             hubs[key] = LocalHub(plan, repo, {"enterpriseId": cc.ent, "siteId": cc.site, "plants": plants, "roles": []})
         p = Pipeline(cc.llm, hubs[key], {"enterprise": cc.ent, "site": cc.site, "plants": plants}, cc.as_of, cc.settings, repo,
-                     None, cc.ent)
+                     hints, cc.ent)                                   # 화면과 같은 해석 보조(벡터 명사 후보)로 잰다
         used, final = [], {}
         t0 = time.time()
         async for ev in p.run(q["question"]):

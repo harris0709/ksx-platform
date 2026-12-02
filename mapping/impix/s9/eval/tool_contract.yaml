@@ -391,15 +391,13 @@
   tool: ksx-timeseries.trace_parameter_summary
   args: { parameterID: DCM-02_MOLD_TEMP, from: "2026-10-02", to: "2026-10-07" }
   scope: { plants: [P2] }
-  expect: ok
+  expect: error
+  code: not_found
   question: "파라미터 요약 — P2 사용자"
-  source: ledger
-  kind: table
-  key: [parameterID]
-  note: "P1 설비 — P2 사용자에게 0행"
-  sql: |
-    select t."ParameterID" as "parameterID", count(*) as n from ksx."TraceParameter" t
-    where t."ParameterID" = 'DCM-02_MOLD_TEMP' and t."EventDateTime" >= '2026-10-02' and t."EventDateTime" < '2026-10-07' group by 1
+  source: meta
+  kind: text
+  rubric: ["범위 밖 파라미터 — 없는 것과 같은 not_found, 메시지 '없거나 사용자 권한 제한 범위 밖'"]
+  note: "P1 설비 — P2 사용자에게는 없는 파라미터와 똑같이 not_found(후보는 범위 안 파라미터만 — 존재 여부를 드러내지 않음). ④ 실측 보완(2026-12-01): 행 0 대신 오류+후보로 바꿔 모델이 ID를 고쳐 부르게"
 # ------------------------------------------------------------------ ksx-docs (Qdrant documents, 현행 판만)
 - id: TC-DOC-01
   tool: ksx-docs.search_docs
