@@ -15,24 +15,44 @@ import re
 
 import yaml
 
+CONCEPT = re.compile(r'<[^>]*/codelist/([^/>]+)/[^>]*>.*?skos:prefLabel "([^"]+)"@ko')
 GENERIC = {"MES", "ERP", "QMS", "마스터", "헤더", "상세", "코드", "공통코드", "이력", "정의", "원장", "사본", "참조", "집계", "현재고"}
 PARTICLE = re.compile(r"(은|는|이|가|을|를|의|에|에서|으로|로|와|과|도|만|별|중|인데|이고|이며)$")
 
 
 class Dictionary:
     def __init__(self, repo: str, cards_dir: str = "ontologies/catalog/nouns", code_map: str = "mapping/impix/s2_plan.yaml",
-                 sources: str = "mapping/impix/s1/s1_config.yaml"):
+                 sources: str = "mapping/impix/s1/s1_config.yaml", codelist: str = "ontologies/vocab/*codelist.ttl",
+                 source_codes: str = "mapping/impix/s1/s1_extract_IMPIX.json"):
         self.cards = {}
         for f in sorted(glob.glob(os.path.join(repo, cards_dir, "*.json"))):
             c = json.load(open(f, encoding="utf-8"))
             self.cards[c["noun"]] = c
         self.src_codes: dict[str, set[str]] = {}          # 원천 코드 그룹 → 표준 코드 그룹
         self.src_vals: dict[str, set[str]] = {}           # 표준 코드 그룹 → 원천 코드 값(A101·H …)
+        self.code_words: dict[str, set[str]] = {}         # 코드 이름의 낱말 → 표준 코드 그룹
+        groups = {}
         try:
             for m in (yaml.safe_load(open(os.path.join(repo, code_map), encoding="utf-8")) or {}).get("codes") or []:
                 self.src_vals.setdefault(m["ksx_group"], set()).update(str(k) for k in (m.get("map") or {}))
+                groups[(m["system"], m["group"])] = m["ksx_group"]
         except OSError:
             pass
+        # 원천 코드명(S1 원천 분석): '다이캐스팅기'(MES EQP_GRP DCM) → EquipmentLargeClass
+        try:
+            d = json.load(open(os.path.join(repo, source_codes), encoding="utf-8"))
+            for r in (d.get("codes") or {}).get("masters") or []:
+                g = groups.get((r["system"], r["group"]))
+                if g:
+                    self._words(r.get("name") or "", g)
+        except (OSError, ValueError):
+            pass
+        # 온톨로지 코드 목록(SKOS 한글 이름) → 그룹: '고장' → EquipmentState(DOWN 정지(고장)), '보류' → LotState(HOLD)
+        for f in sorted(glob.glob(os.path.join(repo, codelist))):
+            for line in open(f, encoding="utf-8"):
+                m = CONCEPT.search(line)
+                if m:
+                    self._words(m.group(2), m.group(1))
         # S1 원천 테이블의 업무 의미(현장 용어) → 명사: "제조오더(생산지시)" → ProductionOrder, "착공(Track-In)" → OperationStart
         self.field: dict[str, set[str]] = {}
         try:
@@ -43,6 +63,11 @@ class Dictionary:
                         self.field.setdefault(w, set()).update(nouns)
         except OSError:
             pass
+
+    def _words(self, label: str, group: str):
+        for w in re.split(r"[\s()·,/]+", label):
+            if len(w) >= 2:
+                self.code_words.setdefault(w, set()).add(group)
 
     def _card_noun(self, n: str) -> str | None:
         n = n.rstrip("*")
@@ -82,6 +107,8 @@ class Dictionary:
             for g in (x["group"] for x in c.get("codes") or []):
                 if codes & self.src_vals.get(g, set()):
                     sc += 8                                           # 현장 코드가 이 명사의 코드 값
+                if any(g in self.code_words.get(t, ()) for t in terms):
+                    sc += 6                                           # 질문의 말이 이 명사의 코드 이름(고장 = DOWN)
             for t in terms:
                 for w, ns in self.field.items():
                     if n in ns and (t == w or (len(w) >= 2 and w in t)):

@@ -200,4 +200,7 @@ def test_code_map_source_to_standard():
     # 질문의 현장 코드(보류 H, 알람 A101) ↔ 원장의 표준 코드(S2 코드 매핑) — 명사 카드 code_values의 '←' 부분
     cm = ontology.code_map(_ctx(["P1"]))
     assert cm["LotState"]["HOLD"] == ["MES H"]
-    assert "MES A101" in cm["EquipmentErrorCode"]["EQ-003"] and "MES E03" in cm["EquipmentErrorCode"]["EQ-003"]
+    assert "MES A101(금형온도 상한 초과)" in cm["EquipmentErrorCode"]["EQ-003"] and "MES E03(온도이상)" in cm["EquipmentErrorCode"]["EQ-003"]
+    assert cm["EquipmentState"]["DOWN"] == ["MES 3(고장)"] and "MES DCM(다이캐스팅기)" in cm["EquipmentLargeClass"]["CST"]
+    lab = ontology.code_labels(_ctx(["P1"]))                               # 온톨로지 코드 목록(SKOS) 한글 이름 — 표준 + 확장
+    assert lab["EquipmentState"]["DOWN"] == "정지(고장)" and lab["LotState"]["HOLD"] == "보류" and lab["EquipmentLargeClass"]["CST"] == "주조기"

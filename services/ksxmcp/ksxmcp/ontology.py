@@ -91,26 +91,65 @@ def code_map(ctx: Context) -> dict:
     if "code_map" in ctx.cache:
         return ctx.cache["code_map"]
     out: dict = {}
+    names = source_code_names(ctx)
     path = ctx.path((ctx.mcp or {}).get("code_map", "mapping/impix/s2_plan.yaml"))
     try:
         import yaml
         for m in (yaml.safe_load(open(path, encoding="utf-8")) or {}).get("codes") or []:
             g = out.setdefault(m["ksx_group"], {})
             for src, std in (m.get("map") or {}).items():
-                g.setdefault(str(std), []).append(f'{m["system"]} {src}')
+                nm = names.get((m["system"], m["group"], str(src)))
+                g.setdefault(str(std), []).append(f'{m["system"]} {src}' + (f"({nm})" if nm else ""))
     except OSError:
         pass
     ctx.cache["code_map"] = out
     return out
 
 
+CONCEPT = re.compile(r'<[^>]*/codelist/([^/>]+)/[^>]*>.*?skos:notation "([^"]+)".*?skos:prefLabel "([^"]+)"@ko(?:.*?skos:definition "([^"]+)"@ko)?')
+
+
+def code_labels(ctx: Context) -> dict:
+    """온톨로지 코드 목록(S4 codelist.ttl, SKOS) → {그룹: {코드: 한글 이름}}. 예: EquipmentState DOWN '정지(고장)'."""
+    if "code_labels" in ctx.cache:
+        return ctx.cache["code_labels"]
+    out: dict = {}
+    try:
+        import glob
+        for f in sorted(glob.glob(ctx.path((ctx.mcp or {}).get("codelist", "ontologies/vocab/*codelist.ttl")))):
+            for line in open(f, encoding="utf-8"):                 # 표준(codelist) + 확장(impix_codelist)
+                m = CONCEPT.search(line)
+                if m:
+                    out.setdefault(m.group(1), {})[m.group(2)] = m.group(3)
+    except OSError:
+        pass
+    ctx.cache["code_labels"] = out
+    return out
+
+
+def source_code_names(ctx: Context) -> dict:
+    """원천 코드 마스터의 코드명(S1 원천 분석 추출) → {(시스템, 그룹, 코드): 이름}. 예: (MES, EQP_GRP, DCM) '다이캐스팅기'."""
+    if "src_code_names" in ctx.cache:
+        return ctx.cache["src_code_names"]
+    out = {}
+    try:
+        d = json.load(open(ctx.path((ctx.mcp or {}).get("source_codes", "mapping/impix/s1/s1_extract_IMPIX.json")), encoding="utf-8"))
+        for r in (d.get("codes") or {}).get("masters") or []:
+            out[(r["system"], r["group"], str(r["code"]))] = r.get("name") or ""
+    except (OSError, ValueError):
+        pass
+    ctx.cache["src_code_names"] = out
+    return out
+
+
 def code_values(ctx: Context, c: dict, tabs: dict, per: int = 30) -> dict:
-    """명사의 코드 열 → 원장에 실제로 있는 값(범위 안, RLS) + 원천 코드 대응. 예: LotState: ["HOLD ← MES H", …]."""
+    """명사의 코드 열 → 원장에 실제로 있는 값(범위 안, RLS) + 온톨로지 코드 이름(SKOS) + 원천 코드 대응.
+    예: EquipmentState: ["DOWN 정지(고장) ← MES 3", …] — 질문의 '고장'·'보류(H)'를 원장 값으로 잇는다."""
     key = "code_values:" + c["noun"]
     if key in ctx.cache:
         return ctx.cache[key]
     groups = {x["attr"]: x["group"] for x in c.get("codes") or []}
-    cmap = code_map(ctx)
+    cmap, labels = code_map(ctx), code_labels(ctx)
     out = {}
     for t, cols in tabs.items():
         want = [k for k in cols if k in groups or (CODE_COL.search(k) and not k.endswith("ID"))]
@@ -123,8 +162,10 @@ def code_values(ctx: Context, c: dict, tabs: dict, per: int = 30) -> dict:
             vals = row.get(k) or []
             if not vals or not all(isinstance(v, str) for v in vals):
                 continue
-            src = cmap.get(groups.get(k, k), {})
-            shown = [f"{v} ← {', '.join(src[v])}" if v in src else v for v in vals[:per]]
+            g = groups.get(k, k)
+            src, lab = cmap.get(g, {}), labels.get(g, {})
+            shown = [f"{v} {lab[v]}".strip() if v in lab else v for v in vals[:per]]
+            shown = [f"{t} ← {', '.join(src[v])}" if v in src else t for t, v in zip(shown, vals[:per])]
             out[k] = shown + (["…"] if len(vals) > per else [])
     ctx.cache[key] = out
     return out

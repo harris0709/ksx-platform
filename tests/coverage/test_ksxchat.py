@@ -271,6 +271,8 @@ def test_dictionary_link_and_render():
     assert d.link("금형온도 상한 초과 알람(A101)의 발생 횟수와 시간대 분포는?")[0] == "Alarm"     # 원천 알람 코드 A101
     assert "ProductionOrder" in d.link("계획 시작일보다 첫 착공이 늦은 제조오더는?")             # 현장 용어(S1): 제조오더 = 생산지시
     assert d.link("규격 이탈 측정값을 검증결과코드로 분류하면 몇 건씩인가?") == ["TraceParameter"]
+    assert d.link("DCM-02 고장의 원인 코드와 정지시간은?")[0] == "EquipmentState"     # 코드 이름(SKOS): DOWN 정지(고장) — 알람이 아니라 설비상태
+    assert d.link("사용 중인 다이캐스팅기 목록과 제조사·도입일은?") == ["Equipment"]     # 원천 코드명(S1): MES EQP_GRP DCM 다이캐스팅기
     txt = d.render("Lot", {"sql_tables": {'ksx."Lot"': ["LotSequenceNo", "EnterpriseID", "LotID", "LotState", "ProducedQuantity"]},
                            "code_values": {"LotState": ["HOLD ← MES H", "RELEASE ← MES W"]}})
     assert 'ksx."Lot": LotID(로트식별자), LotState(' in txt and "{HOLD ← MES H | RELEASE ← MES W}" in txt
