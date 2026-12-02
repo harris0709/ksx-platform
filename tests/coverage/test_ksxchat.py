@@ -206,7 +206,8 @@ def test_check_derived_numbers():
     rows = [{"LotID": "L1", "ProducedQuantity": 200, "DefectQuantity": 6}, {"LotID": "L2", "ProducedQuantity": 190, "DefectQuantity": 8},
             {"LotID": "L3", "ProducedQuantity": 200, "DefectQuantity": 0}]
     src = [{"rows": rows}]
-    assert check.check("LOT은 3개이고 생산 합계는 590개, L1 양품은 194개입니다[R1].", src)["ok"]
+    assert check.check("LOT은 3개이고 생산 합계는 590개입니다[R1].", src)["ok"]
+    assert not check.check("L1 양품은 194개입니다[R1].", src)["ok"]                      # 열끼리 뺀 값 — 열 뜻을 오해하면 틀린다(SQL로)
     mode = [{"rows": [{"m": "ONLINE", "n": 1146}, {"m": "LOCAL", "n": 99}]}]
     assert check.check("온라인 비율은 92.05%입니다[R1].", mode)["ok"]                    # 구성비
     assert not check.check("L1 양품률은 77.7%입니다[R1].", src)["ok"]                     # 여러 단계 계산은 만들지 않음
@@ -275,8 +276,10 @@ def test_dictionary_link_and_render():
     assert d.link("사용 중인 다이캐스팅기 목록과 제조사·도입일은?") == ["Equipment"]     # 원천 코드명(S1): MES EQP_GRP DCM 다이캐스팅기
     txt = d.render("Lot", {"sql_tables": {'ksx."Lot"': ["LotSequenceNo", "EnterpriseID", "LotID", "LotState", "ProducedQuantity"]},
                            "code_values": {"LotState": ["HOLD ← MES H", "RELEASE ← MES W"]}})
-    assert 'ksx."Lot": LotID(로트식별자), LotState(' in txt and "{HOLD ← MES H | RELEASE ← MES W}" in txt
+    assert 'ksx."Lot": LotID(로트식별자)' in txt and "LotState(로트상태){HOLD ← MES H | RELEASE ← MES W}" in txt
     assert "LotSequenceNo" not in txt and "ProductionOrderID, ProductionOrderSequence → ProductionOrder" in txt
+    lot = d.render("Lot", {"sql_tables": {'ksx."Lot"': ["ProducedQuantity", "DefectQuantity"]}})
+    assert "ProducedQuantity(생산수량)[MES cur_qty: 현재 양품 잔량]" in lot                 # S2 명세의 열 뜻 — 불량을 다시 빼지 않게
 
 
 def test_pipeline_puts_dictionary_in_system():

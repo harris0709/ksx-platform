@@ -33,10 +33,37 @@ class Dictionary:
         self.code_words: dict[str, set[str]] = {}         # 코드 이름의 낱말 → 표준 코드 그룹
         groups = {}
         try:
-            for m in (yaml.safe_load(open(os.path.join(repo, code_map), encoding="utf-8")) or {}).get("codes") or []:
+            s2 = yaml.safe_load(open(os.path.join(repo, code_map), encoding="utf-8")) or {}
+        except OSError:
+            s2 = {}
+        # S2 매핑 명세의 열 뜻(이 회사에서 그 열에 무엇을 넣었나) — 예: Lot.ProducedQuantity = MES cur_qty "현재 양품 잔량".
+        # 표준 이름 '생산수량'만 보면 불량을 다시 빼는 계산을 한다(④ 실측 MO261005001).
+        self.notes: dict[str, dict[str, list[str]]] = {}
+        comments = {}
+        try:
+            for t in json.load(open(os.path.join(repo, source_codes), encoding="utf-8")).get("tables") or []:
+                for c in t.get("columns") or []:
+                    if c.get("comment"):
+                        comments[(f'{t["schema"]}.{t["table"]}', c["name"])] = c["comment"]
+        except (OSError, ValueError):
+            pass
+        for sp in s2.get("specs") or []:
+            noun = self._card_noun(str(sp.get("noun", "")).split(".")[0])
+            src = str(sp.get("source", ""))
+            for attr, v in (sp.get("map") or {}).items():
+                col = v.get("from") if isinstance(v, dict) else (v if isinstance(v, str) and re.fullmatch(r"\w+", v) else None)
+                note = (v.get("note") if isinstance(v, dict) else None) or comments.get((src, col))
+                if noun and note:
+                    sysname = src.split(".")[0].upper()
+                    self.notes.setdefault(noun, {}).setdefault(attr, [])
+                    txt = f"{sysname} {col}: {note}" if col else f"{sysname}: {note}"
+                    if txt not in self.notes[noun][attr]:
+                        self.notes[noun][attr].append(txt)
+        try:
+            for m in s2.get("codes") or []:
                 self.src_vals.setdefault(m["ksx_group"], set()).update(str(k) for k in (m.get("map") or {}))
                 groups[(m["system"], m["group"])] = m["ksx_group"]
-        except OSError:
+        except (KeyError, TypeError):
             pass
         # 원천 코드명(S1 원천 분석): '다이캐스팅기'(MES EQP_GRP DCM) → EquipmentLargeClass
         try:
@@ -136,6 +163,8 @@ class Dictionary:
                         or col.endswith("SequenceNo"):
                     continue
                 p = f"{col}({ko[col]})" if ko.get(col) else col
+                if self.notes.get(noun, {}).get(col) and col not in vals:      # 코드 열은 코드 값이 뜻을 대신
+                    p += "[" + "; ".join(self.notes[noun][col][:2]) + "]"      # 이 회사에서의 뜻(S2 명세)
                 if col in vals:
                     p += "{" + " | ".join(vals[col][:12]) + "}"
                 parts.append(p)

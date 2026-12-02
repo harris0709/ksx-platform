@@ -59,10 +59,10 @@ def _num(v) -> float | None:
     return None
 
 
-def derived_numbers(rows, max_rows: int = 60) -> set[float]:
-    """도구 결과에서 바로 셀 수 있는 값 — 행 수, 열 합계·평균·구성비(%), 한 행 안의 두 수의 합·차.
-    실측: 알람 113건(행 수), LOT 양품 합계 726, 생산−불량 같은 계산이 '근거 없는 수치'로 막히던 문제.
-    여러 단계 계산(곱·나눗셈 연쇄)은 여기서 만들지 않는다 — 그런 값은 SQL로 계산해 결과로 받게 한다."""
+def derived_numbers(rows) -> set[float]:
+    """도구 결과에서 바로 셀 수 있는 값 — 행 수, 열 합계·평균·구성비(%).
+    한 행 안의 열끼리 더하고 빼는 값은 인정하지 않는다: 실측(MO261005001)에서 '현재 양품 잔량'인 생산수량에서
+    불량을 또 뺀 틀린 값(열 뜻 오해)이 그 규칙으로는 통과된다. 열끼리의 계산은 SQL로 해 결과로 받게 한다."""
     out: set[float] = set()
     if not isinstance(rows, list) or not rows or not all(isinstance(r, dict) for r in rows):
         return out
@@ -78,12 +78,6 @@ def derived_numbers(rows, max_rows: int = 60) -> set[float]:
         out |= {tot, tot / len(vals)}
         if tot:
             out |= {v / tot * 100 for v in vals}
-    if len(rows) <= max_rows:
-        for r in rows:
-            xs = [x for x in (_num(v) for v in r.values()) if x is not None][:8]
-            for i, a in enumerate(xs):
-                for b in xs[i + 1:]:
-                    out |= {a + b, abs(a - b)}
     return out
 
 
