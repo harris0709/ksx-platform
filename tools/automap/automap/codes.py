@@ -64,6 +64,35 @@ def _same(a: str, b: str) -> bool:
     return bool(x and y) and (x == y or x in y or y in x)
 
 
+def _review_text(lst, rec, scheme) -> str:
+    """검토 사유를 컨설턴트가 바로 판단할 수 있는 말로 — 무엇을 어디로 옮겼고, 무엇을 정하면 되는지."""
+    std = f"표준 '{rec['name']}'({rec['code']})"
+    label = lambda sc, nm: f"'{nm}'({sc})" if nm else sc
+    named = [(sg, sc, nm) for _s, sg, sc, _r, nm in lst]
+    srcs = ", ".join(label(sc, nm) for _g, sc, nm in named)
+    rollup = all(sg.endswith(":TYPE") for sg, _sc, _nm in named)
+    if rollup:
+        return (f"IMPIX 상세 코드를 {std} 유형으로 분류함: {srcs}. "
+                f"분류가 맞으면 '확정', 다른 유형이면 '수정'.")
+    differ = any(nm and not _same(nm, rec["name"]) for _g, _sc, nm in named)
+    if len(lst) > 1 and (differ or any(x[3] in ("merge", "approx") for x in lst)):
+        return (f"IMPIX에서 따로 쓰는 코드 {len(lst)}개를 {std} 하나로 묶음: {srcs}. "
+                f"하나로 봐도 되면 '확정', 나눠 봐야 하면 '수정'(하위 코드 추가).")
+    if any(x[3] in ("merge", "approx") for x in lst):
+        _g, sc, nm = named[0]
+        return (f"IMPIX {label(sc, nm)}와 같은 뜻의 표준 코드가 없어 가장 가까운 {std}에 대응함. "
+                f"이 대응이 괜찮으면 '확정', 아니면 '수정'.")
+    diff = [(sc, nm) for _g, sc, nm in named if nm and not _same(nm, rec["name"])]
+    if diff:
+        sc, nm = diff[0]
+        return (f"IMPIX '{nm}'({sc}) → {std}: 이름이 달라 같은 뜻인지 확인 필요. "
+                f"같은 뜻이면 '확정'(회사 코드명 '{nm}' 유지), 다른 뜻이면 '수정'.")
+    if not any(nm for *_x, nm in named) and (rec["origin"] == "보완 제안" or scheme.startswith("회사정의")):
+        return (f"IMPIX 원천 코드 {srcs}: 이름이 없어 뜻을 알 수 없음. "
+                f"{std}의 뜻이 맞으면 '확정', 아니면 '수정'.")
+    return ""
+
+
 def build(eng, std_dir: str, ext_dir: str | None) -> list[dict]:
     std_ws = next(os.path.join(std_dir, f) for f in sorted(os.listdir(std_dir)) if "공통코드" in f and f.endswith(".xlsx"))
     schemes = {}
@@ -136,21 +165,17 @@ def build(eng, std_dir: str, ext_dir: str | None) -> list[dict]:
                        source=src_text(lst))
             # 회사가 실제로 쓰는 원천 코드가 같은 뜻·같은 이름으로 1:1 대응하면 그것이 회사 확정의 근거다
             # (보완 제안·회사정의라도 다시 묻지 않는다). 검토는 뜻이 갈릴 수 있는 경우만 — 병합·근사, 이름이 다름.
-            why = []
-            if any(r in ("approx", "merge") for *_, r, _ in lst):
-                why.append("원천 코드 병합·근사 대응 — 의미 확인")
-            diff = sorted({nm for *_, nm in lst if nm and not _same(nm, rec["name"])})
-            if diff:
-                why.append(f"이름이 다름 — 원천 '{', '.join(diff)}' / 표준 '{rec['name']}'")
-            if not any(nm for *_, nm in lst) and (rec["origin"] == "보완 제안" or scheme.startswith("회사정의")):
-                why.append("원천 코드명 없음 — " + ("표준 '보완 제안'" if rec["origin"] == "보완 제안" else "회사정의 그룹") + " 채택 확인")
-            basis = "IMPIX 원천에서 같은 이름으로 사용 — 회사 확정 근거" if not why and (
+            why = _review_text(lst, rec, scheme)
+            basis = "IMPIX가 같은 이름의 코드를 실제로 쓰고 있어 그대로 확정" if not why and (
                 rec["origin"] == "보완 제안" or scheme.startswith("회사정의")) else ""
-            rec.update(status="검토 필요" if why else "확정(자동)", reason="; ".join(why) or basis)
+            rec.update(status="검토 필요" if why else "확정(자동)", reason=why or basis)
         elif c in derived.get(g, ()):
+            sup = rec["origin"] == "보완 제안" or scheme.startswith("회사정의")
             rec.update(apply="Y", company_code=c, company_name=rec["name"], source="(원장 변환: " + ", ".join(used.get(g, [])[:3]) + ")",
-                       status="검토 필요" if rec["origin"] == "보완 제안" or scheme.startswith("회사정의") else "확정(자동)",
-                       reason="표준 '보완 제안' 코드 — 채택 확인" if rec["origin"] == "보완 제안" else "")
+                       status="검토 필요" if sup else "확정(자동)",
+                       reason=(f"IMPIX 원천에는 없는 코드 — S2 매핑 규칙이 표준 '{rec['name']}'({c})를 넣음"
+                               f"({', '.join(used.get(g, [])[:2])}). 표준 예시가 아닌 보완 제안 코드라 "
+                               f"IMPIX가 쓰면 '확정', 안 쓰면 '제외'.") if sup else "")
         elif scheme.startswith("표준권고") and (g in mapped_groups or g in used):
             rec.update(apply="Y", company_code=c, company_name=rec["name"], status="확정(자동)",
                        reason="국제표준 코드 — 전체 적재(작성기준: 코드값 변경 없이 전체)")
@@ -158,7 +183,8 @@ def build(eng, std_dir: str, ext_dir: str | None) -> list[dict]:
             rec.update(apply="N", status="제외(자동)", reason="IMPIX 원천에 대응 코드 없음 — 앞으로 쓰면 Y")
         elif g in used:
             rec.update(apply="Y", company_code=c, company_name=rec["name"], status="검토 필요",
-                       reason="원천 코드 대응 없이 원장 속성이 쓰는 그룹 — 표준 코드 그대로 쓸지 확인")
+                       reason=f"원장에서 쓰는 코드 그룹인데 IMPIX 원천 코드 대응이 없음. "
+                              f"표준 '{rec['name']}'({c})를 그대로 쓰면 '확정', 안 쓰면 '제외'.")
         else:
             rec.update(apply="N", status="제외(자동)", reason="IMPIX 원천·원장에 이 그룹을 쓰는 속성 없음")
         out.append(rec)
