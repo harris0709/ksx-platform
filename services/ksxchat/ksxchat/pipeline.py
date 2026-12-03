@@ -69,6 +69,8 @@ RETRY = ("[검사 결과] 답변을 확정할 수 없습니다: {problems}. 도�
 FALLBACK = "확인된 근거로 답변을 확정하지 못했습니다({problems}). 아래 도구 결과를 직접 확인해 주세요."
 
 
+SHOW_ROWS = 500   # 화면 근거 칸에 보내는 행 수 상한 — 처음 8행 표시, "모두 보기"·CSV는 이 행까지(LLM에는 compact로 따로 줄여 준다)
+
 @dataclass
 class Settings:
     max_steps: int = 6
@@ -309,7 +311,7 @@ class Pipeline:
                        "ms": out.get("elapsed_ms")}
                 turn.sources.append(src)
                 yield {"type": "tool_result", **{k: src[k] for k in ("n", "server", "tool", "error", "truncated", "ms")},
-                       "row_count": len(src["rows"]), "rows": src["rows"][:20], "provenance": src["provenance"]}
+                       "row_count": len(src["rows"]), "rows": src["rows"][:SHOW_ROWS], "provenance": src["provenance"]}
                 msgs.append({"role": "tool", "tool_call_id": c["id"],
                              "content": f"[R{src['n']}] {srv}.{tool} 결과: " + chk.compact(out, self.s.max_rows, self.s.max_chars)})
         result = chk.check(text, turn.sources, question)
