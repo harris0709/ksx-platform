@@ -9,5 +9,13 @@ views:
   Alarm:
     - "알람 기준 — MES 알람 이력(mes.tb_alarm), 장비가 자동으로 낸 알람. 등급(AlarmSeverityCode) HIGH=고장 연동, MEDIUM·LOW=경보(장비가 서지 않음) — 고장을 셀 때는 HIGH만"
     - "ErrorCode는 알람 코드(A코드 → 정지 원인 코드의 하위 EQ-00x-yy)"
+  OperationEnd:
+    - "생산 실적(MES 완공) — MES 완공 실적(mes.tb_trk_out). 마지막 공정(완제품: 2공장 포장 A400, 하우징: 1공장 세척 P300)의 완공 양품이 생산량 — 포장은 최종검사 후 양품을 포장한 것"
+  ProductionPerformance:
+    - "생산 실적(MES 완공) — OperationEnd와 같은 원천(mes.tb_trk_out). 생산량은 마지막 공정 완공 양품"
+  ProductIncoming:
+    - "ERP 생산입고(erp.tb_pp_rcpt) — 완제품 창고 입고 시점 기록. MES 마지막 공정 실적과 맞아야 하나 입고 시기는 다를 수 있어 생산량 기준이 아니다"
+  _production_rule:
+    - "질문이 '생산량·몇 개 만들었어·생산실적'인데 원천이 드러나지 않으면 MES 마지막 공정 완공 양품을 기준으로 답하고, 끝에 'ERP 생산입고 기준으로는 ○개' 한 줄을 붙인다(입고 시기 차이 가능). '완공'·'생산입고'를 직접 물으면 그 원천(2026-12-03 컨설턴트 결정)"
   _fault_rule:
     - "질문이 '고장·에러코드·정지'인데 원천이 드러나지 않으면 등록 기준과 알람 기준을 함께 보인다(ksx_timeseries__equipment_faults) — 두 기록의 원인 코드가 다르면 그 상황을 안내한다"

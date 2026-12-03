@@ -384,6 +384,20 @@ def test_fault_question_source_views():
     assert c("10월 PPM은 3,125입니다[R1].", [{"tool": "get_kpi", "rows": [{"v": 3125}]}], "10월 PPM은?")["ok"]   # 고장 질문 아님
 
 
+
+def test_production_quantity_view():
+    """2026-12-03 컨설턴트 결정: 생산량은 MES 마지막 공정 완공 양품 기준, ERP 생산입고는 한 줄(입고 시기 차이 가능)."""
+    c = check.check
+    mes = {"tool": "sql_query", "rows": [{"q": 7600}], "provenance": {"sql": 'select sum("ProducedQuantity") as q from ksx."OperationEnd"'}}
+    erp = {"tool": "sql_query", "rows": [{"q": 7200}], "provenance": {"sql": 'select sum("ItemUnitQuantity") as q from ksx."ProductIncoming"'}}
+    q = "10월 EWP-A100 몇 개 만들었어?"
+    assert c("10월 EWP-A100은 7,600개입니다[R1]. ERP 생산입고 기준으로는 7,200개입니다[R2].", [mes, erp], q)["ok"]
+    r = c("10월 EWP-A100은 7,200개입니다[R1].", [erp], q)
+    assert not r["ok"] and any("완공 양품" in p for p in r["problems"])                 # ERP 입고를 기준으로 답함
+    assert not c("10월 EWP-A100은 7,600개입니다[R1].", [mes], q)["ok"]                      # ERP 한 줄 없음
+    assert c("10월 생산입고는 7,200개입니다[R1].", [erp], "10월 EWP-A100 생산입고 수량은?")["ok"]   # 원천을 직접 물음
+
+
 if __name__ == "__main__":     # 맨 끝에 둔다 — 중간에 두면 그 아래 시험은 스크립트 실행(CI)에서 빠진다
     for name, fn in list(globals().items()):
         if name.startswith("test_"):

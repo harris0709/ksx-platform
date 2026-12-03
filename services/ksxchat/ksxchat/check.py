@@ -165,6 +165,7 @@ def check(text: str, sources: list[dict], question: str = "") -> dict:
         problems.append("도구 결과가 비었는데 수치를 단정함")
     problems += absence_problems(text, sources)
     problems += source_view_problems(question, text, sources)
+    problems += production_view_problems(question, text, sources)
     return {"ok": not problems, "problems": problems, "numbers": len(nums), "unsupported": unsupported, "cited": cited}
 
 
@@ -204,6 +205,28 @@ def source_nouns(src: dict) -> set[str]:
         return {"Alarm"}
     sql = str((src.get("provenance") or {}).get("sql") or "")
     return set(re.findall(r'(?:ksx|ext)\s*\.\s*"?([A-Za-z]+?)(?:Ext)?"?\b', sql))
+
+
+PROD_Q = re.compile(r"생산량|생산\s*수량|(?:만들었|생산했|생산\s*실적|나왔).*(?:몇|얼마|수량)|(?:몇|얼마).*(?:만들었|생산했|나왔)|생산\s*실적(?:은|는|이|을)?\s*(?:알려\s*줘|보여\s*줘)?\s*\??\s*$")   # 수량을 묻는 생산 질문만
+PROD_EXPLICIT = re.compile(r"완공|생산\s*입고|입고\s*수량|창고\s*입고")
+
+
+def production_view_problems(question: str, text: str, sources: list[dict]) -> list[str]:
+    """생산량(원천이 드러나지 않음) — MES 마지막 공정 완공 양품이 기준, ERP 생산입고는 한 줄(2026-12-03 컨설턴트 결정:
+    포장은 최종검사 후 양품을 포장한 것이라 MES 마지막 공정 실적과 ERP 실적은 맞아야 하나, 입고 시기는 다를 수 있다)."""
+    q = question or ""
+    if not PROD_Q.search(q) or PROD_EXPLICIT.search(q) or not sources:
+        return []
+    cited = {int(c) for c in CITE.findall(text or "")}
+    used = set().union(*[source_nouns(s) for i, s in enumerate(sources) if i + 1 in cited and not s.get("error")] or [set()])
+    if not used:
+        return []
+    out = []
+    if not {"OperationEnd", "ProductionPerformance"} & used:
+        out.append("생산량은 MES 마지막 공정 완공 양품(OperationEnd)이 기준인데 근거가 아님")
+    if "입고" not in (text or ""):
+        out.append("생산량 답 끝에 ERP 생산입고 기준 수량 한 줄이 없음")
+    return out
 
 
 def source_view_problems(question: str, text: str, sources: list[dict]) -> list[str]:
