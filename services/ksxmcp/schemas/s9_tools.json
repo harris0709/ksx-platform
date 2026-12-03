@@ -72,7 +72,7 @@
     "inputSchema": {
      "type": "object",
      "properties": {
-      "parameterID": {"type": "string", "description": "파라미터 ID '설비ID_항목'(예: DCM-02_MOLD_TEMP) — 틀리면 오류(not_found)의 suggest에 범위 안 후보가 온다"},
+      "parameterID": {"type": "string", "description": "파라미터 — 설비 ID + 항목 이름(예: \"DCM-02 금형온도\") 또는 원장 ID(DCM-02_MOLD_TEMP). 도구가 원장 ID로 해석한다"},
       "from": {"type": "string", "description": "시작(포함) YYYY-MM-DD[THH:MM]"},
       "to": {"type": "string", "description": "끝(제외) YYYY-MM-DD[THH:MM]"}
      },
@@ -86,7 +86,7 @@
     "inputSchema": {
      "type": "object",
      "properties": {
-      "parameterID": {"type": "string", "description": "파라미터 ID '설비ID_항목' — 틀리면 오류(not_found)의 suggest에 범위 안 후보가 온다"},
+      "parameterID": {"type": "string", "description": "파라미터 — 설비 ID + 항목 이름(예: \"DCM-02 금형온도\") 또는 원장 ID. 도구가 원장 ID로 해석한다"},
       "limit": {"type": "string", "enum": ["spec", "control"], "default": "spec"},
       "merge_gap_minutes": {"type": "integer", "minimum": 1, "maximum": 10080, "default": 60},
       "with_lots": {"type": "boolean", "default": false, "description": "true면 이탈 구간 대신, 이탈 측정이 그 설비의 LOT 착공~완공 사이에 있던 LOT 목록을 행으로(구간은 provenance.windows)"},

@@ -77,18 +77,57 @@ def _error_codes(ctx: Context, code: str) -> tuple[list[str], str | None]:
         note = (note + " · " if note else "") + f"{std} 하위 코드 포함: {', '.join(codes)}"
     return codes, note
 
-def _need_param(ctx: Context, parameterID: str) -> dict:
-    """파라미터가 (범위 안에서) 없으면 행 0 대신 오류 + 고를 수 있는 파라미터 ID.
-    목록은 조회 계정·RLS로 보이는 것만이라 범위 밖 설비의 존재를 드러내지 않는다."""
-    p = _param(ctx, parameterID)
-    if p:
-        return p
-    vis = _rows(ctx, 'select "ParameterID", "ParameterName", "EquipmentID" from ksx."EquipmentParameter" order by 1')
-    key = parameterID.upper().replace(" ", "")
-    near = [r for r in vis if key in r["ParameterID"].upper() or r["EquipmentID"].upper() in key or key in (r["ParameterName"] or "").upper()]
-    raise ToolError("not_found", f"파라미터 {parameterID}은(는) 없거나 {_limit(ctx)} — parameterID는 '설비ID_항목' 형식",
-                    suggest=[f'{r["ParameterID"]} {r["ParameterName"] or ""}'.strip() for r in (near or vis)][:60])
+def _norm(x: str) -> str:
+    return re.sub(r"[^0-9A-Za-z가-힣]", "", str(x or "")).upper()
 
+
+def resolve_param(rows: list[dict], text: str) -> tuple[dict | None, str | None, list[dict]]:
+    """파라미터 이름 해석(1-4 근본 조치, 2026-12-03) — 모델이 ID를 짐작하지 않아도 되게.
+    rows = 범위 안 파라미터(ParameterID·ParameterName·EquipmentID). 받는 꼴:
+      정확한 ID(DCM-02_MOLD_TEMP) · 표기 차이(dcm-02 mold temp, DCM02_MOLDTEMP) · 설비 + 한글 이름(DCM-02 금형온도).
+    돌려주는 값: (하나로 정해진 행 | None, 해석 설명 | None, 후보 행들)."""
+    key = str(text or "").strip()
+    for r in rows:
+        if r["ParameterID"] == key:
+            return r, None, [r]
+    nk = _norm(key)
+    hit = [r for r in rows if _norm(r["ParameterID"]) == nk]
+    if len(hit) == 1:
+        return hit[0], f"{key} → {hit[0]['ParameterID']}(표기 차이)", hit
+    eqs = sorted({r["EquipmentID"] for r in rows if _norm(r["EquipmentID"]) and _norm(r["EquipmentID"]) in nk},
+                 key=lambda e: -len(_norm(e)))
+    eq = eqs[0] if eqs else None
+    if not eq and re.search(r"[A-Za-z]{2,5}[-_ ]?\d{1,3}", key):
+        return None, None, rows      # 설비 ID처럼 보이는데 범위 안 설비가 아님 — 다른 설비의 같은 항목으로 바꾸지 않는다(not_found)
+    pool = [r for r in rows if r["EquipmentID"] == eq] if eq else rows
+    rest = nk.replace(_norm(eq), "", 1) if eq else nk
+    if not rest:
+        return None, None, pool
+    def item(r):
+        code = _norm(r["ParameterID"][len(r["EquipmentID"]):] if r["ParameterID"].startswith(r["EquipmentID"]) else r["ParameterID"])
+        return code, _norm(r.get("ParameterName"))
+    exact = [r for r in pool if rest in item(r)]
+    near = exact or [r for r in pool if any(v and (rest in v or v in rest) for v in item(r))]
+    if len(near) == 1:
+        return near[0], f"{key} → {near[0]['ParameterID']}({near[0].get('ParameterName') or ''})", near
+    return None, None, near or pool
+
+
+def _need_param(ctx: Context, parameterID: str) -> tuple[dict, str | None]:
+    """파라미터를 이름 해석으로 정한다. 정해지지 않으면 행 0 대신 오류 + 고를 후보(설비가 정해졌으면 그 설비의 것만).
+    목록은 조회 계정·RLS로 보이는 것만이라 범위 밖 설비의 존재를 드러내지 않는다."""
+    vis = _rows(ctx, 'select "ParameterID", "ParameterName", "EquipmentID" from ksx."EquipmentParameter" order by 1')
+    hit, note, cands = resolve_param(vis, parameterID)
+    if hit:
+        p = _param(ctx, hit["ParameterID"])
+        if p:
+            return p, note
+    sug = [f'{r["ParameterID"]} {r["ParameterName"] or ""}'.strip() for r in cands][:60]
+    if hit is None and 1 < len(cands) < len(vis):
+        raise ToolError("invalid_args", f"파라미터 '{parameterID}'이(가) 여럿에 해당 — 설비 ID와 항목 이름을 함께 주세요(예: DCM-02 금형온도). 후보는 suggest",
+                        suggest=sug)
+    raise ToolError("not_found", f"파라미터 {parameterID}은(는) 없거나 {_limit(ctx)} — 설비 ID + 항목 이름(예: DCM-02 금형온도)으로",
+                    suggest=sug)
 
 def _prov(ctx: Context, p: dict, extra: dict) -> dict:
     return {"store": "원장 TraceParameter·EquipmentParameter(시계열 저장소 대체, S9 D-4)", "parameter": p.get("ParameterID"),
@@ -98,8 +137,8 @@ def _prov(ctx: Context, p: dict, extra: dict) -> dict:
 
 def trace_parameter_summary(ctx: Context, parameterID: str, **kw) -> dict:
     f, t = _ts(kw.get("from"), "from"), _ts(kw.get("to"), "to")
-    p = _need_param(ctx, parameterID)   # 범위 밖·없는 파라미터는 not_found(+ 범위 안 후보)
-    cond = [f't."ParameterID" = {_lit(parameterID)}'] + ([f't."EventDateTime" >= {f}'] if f else []) + \
+    p, note = _need_param(ctx, parameterID)   # 이름 해석 — 범위 밖·없는 파라미터는 not_found(+ 범위 안 후보)
+    cond = [f't."ParameterID" = {_lit(p["ParameterID"])}'] + ([f't."EventDateTime" >= {f}'] if f else []) + \
            ([f't."EventDateTime" < {t}'] if t else [])
     sql = f"""
 select t."ParameterID" as "parameterID", count(t."ParameterValue") as n, round(avg(t."ParameterValue"), 3) as avg,
@@ -112,7 +151,8 @@ from ksx."TraceParameter" t join ksx."EquipmentParameter" p using ("ParameterID"
 left join ext."EquipmentParameterExt" x using ("ParameterID")
 where {' and '.join(cond)} group by 1"""
     rows = _rows(ctx, sql)
-    return result(rows, _prov(ctx, p, {"from": kw.get("from"), "to": kw.get("to")}), ctx.scope.describe(), False)
+    return result(rows, _prov(ctx, p, {"from": kw.get("from"), "to": kw.get("to"), **({"parameter_resolved": note} if note else {})}),
+                  ctx.scope.describe(), False)
 
 
 def spec_out_windows(ctx: Context, parameterID: str, limit: str = "spec", merge_gap_minutes: int = 60, with_lots: bool = False,
@@ -122,7 +162,8 @@ def spec_out_windows(ctx: Context, parameterID: str, limit: str = "spec", merge_
     gap = max(1, min(int(merge_gap_minutes), 10080))
     f, t = _ts(kw.get("from"), "from"), _ts(kw.get("to"), "to")
     hi, lo = ('p."USL"', 'p."LSL"') if limit == "spec" else ('x."UCL"', 'x."LCL"')
-    cond = [f't."ParameterID" = {_lit(parameterID)}', f'(t."ParameterValue" > {hi} or t."ParameterValue" < {lo})'] + \
+    p, note = _need_param(ctx, parameterID)   # 조회 SQL을 만들기 전에 정한다(전에는 받은 글자 그대로 SQL에 넣은 뒤 확인)
+    cond = [f't."ParameterID" = {_lit(p["ParameterID"])}', f'(t."ParameterValue" > {hi} or t."ParameterValue" < {lo})'] + \
            ([f't."EventDateTime" >= {f}'] if f else []) + ([f't."EventDateTime" < {t}'] if t else [])
     sql = f"""
 with o as (
@@ -135,7 +176,7 @@ g as (select *, sum(brk) over (order by t) as grp from o)
 select min(t) as start, max(t) as "end", count(*) as n, round(max(v), 3) as max, round(min(v), 3) as min,
        string_agg(distinct side, ',') as side
 from g group by grp order by 1"""
-    p = _need_param(ctx, parameterID)
+    res = {"parameter_resolved": note} if note else {}
     rows = _rows(ctx, sql)
     if with_lots:
         # 이탈 측정이 그 설비에서 LOT 가공(착공~완공) 중에 있었던 LOT — S7 R-020(스펙아웃 LOT)과 같은 판단
@@ -146,10 +187,10 @@ join ksx."TraceParameter" t on t."EquipmentID" = s."EquipmentID" and t."EventDat
 join ksx."EquipmentParameter" p on p."ParameterID" = t."ParameterID" left join ext."EquipmentParameterExt" x on x."ParameterID" = t."ParameterID"
 where {' and '.join(cond)} group by 1, 2 order by 1""")
         return result(lots, _prov(ctx, p, {"limit": limit, "windows": rows[:20], "window_count": len(rows),
-                                           "lots": "이탈 측정이 그 설비의 LOT 착공~완공 사이에 있던 LOT(S7 R-020과 같은 판단)"}),
+                                           "lots": "이탈 측정이 그 설비의 LOT 착공~완공 사이에 있던 LOT(S7 R-020과 같은 판단)", **res}),
                       ctx.scope.describe(), False)
     return result(rows, _prov(ctx, p, {"limit": limit, "merge_gap_minutes": gap,
-                                       "inferred": "S7 R-020(스펙아웃 LOT)은 ksx-ontology에서 — 같은 구간의 LOT"}),
+                                       "inferred": "S7 R-020(스펙아웃 LOT)은 ksx-ontology에서 — 같은 구간의 LOT", **res}),
                   ctx.scope.describe(), False)
 
 

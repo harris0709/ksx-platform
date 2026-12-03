@@ -263,6 +263,27 @@ def test_source_code_literals_by_group():
     assert cm["EquipmentErrorCode"]["EQ-003-01"] == ["MES ALM_CD A101(금형온도 상한 초과)"]   # 사전 표기: [원천 시스템 그룹 코드]
 
 
+
+def test_parameter_name_resolution():
+    """1-4 근본 조치(2026-12-03): 모델이 파라미터 ID를 짐작하지 않게 — 설비 + 항목 이름으로 원장 ID를 정한다."""
+    from ksxmcp.timeseries import resolve_param as R
+    rows = []
+    for e in ("DCM-01", "DCM-02", "DCM-03"):
+        rows += [{"ParameterID": f"{e}_MOLD_TEMP", "ParameterName": "금형온도", "EquipmentID": e},
+                 {"ParameterID": f"{e}_INJ_PRESS", "ParameterName": "사출압력", "EquipmentID": e}]
+    rows += [{"ParameterID": "LKT-01_TEST_PRESS", "ParameterName": "시험압력", "EquipmentID": "LKT-01"},
+             {"ParameterID": "LKT-01_LEAK_RATE", "ParameterName": "누설량", "EquipmentID": "LKT-01"}]
+    one = lambda t: (R(rows, t)[0] or {}).get("ParameterID")
+    assert one("DCM-02_MOLD_TEMP") == "DCM-02_MOLD_TEMP" and R(rows, "DCM-02_MOLD_TEMP")[1] is None   # 정확하면 설명 없음
+    for t in ("dcm-02 mold temp", "DCM02_MOLDTEMP", "DCM-02 금형온도", "DCM-02_금형온도", "DCM-02 온도"):
+        assert one(t) == "DCM-02_MOLD_TEMP", t
+    assert one("LKT-01 누설") == "LKT-01_LEAK_RATE" and one("시험압력") == "LKT-01_TEST_PRESS"   # 범위 안에 하나뿐이면 설비 없이도
+    h, _, c = R(rows, "금형온도")
+    assert h is None and len(c) == 3                       # 여럿 → 되묻기(후보 3)
+    h, _, c = R(rows, "DCM-09 금형온도")
+    assert h is None and len(c) == len(rows)               # 범위 안에 없는 설비 — 다른 설비의 금형온도로 바꾸지 않는다(not_found)
+
+
 if __name__ == "__main__":     # 맨 끝에 둔다 — 중간에 두면 그 아래 시험은 스크립트 실행(CI)에서 빠진다
     for name, fn in list(globals().items()):
         if name.startswith("test_"):

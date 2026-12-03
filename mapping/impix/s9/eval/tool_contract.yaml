@@ -367,6 +367,61 @@
       where t."ParameterID" = 'DCM-02_MOLD_TEMP' and t."ParameterValue" > p."USL"),
     g as (select *, sum(brk) over (order by t) as grp from o)
     select min(t) as start, max(t) as "end", count(*) as n, round(max(v), 1) as max from g group by grp order by 1
+- id: TC-TS-08
+  tool: ksx-timeseries.trace_parameter_summary
+  args: { parameterID: "DCM-02 금형온도", from: "2026-10-02", to: "2026-10-07" }
+  scope: { plants: [P1] }
+  expect: ok
+  question: "파라미터 요약 — 설비 + 한글 항목 이름으로"
+  note: "1-4 근본 조치(이름 해석, 2026-12-03): DCM-02 금형온도 → DCM-02_MOLD_TEMP — TC-TS-01과 같은 답"
+  source: ledger
+  kind: table
+  key: [parameterID]
+  tol: 0.1
+  sql: |
+    select t."ParameterID" as "parameterID", count(t."ParameterValue") as n, round(avg(t."ParameterValue"), 1) as avg, round(min(t."ParameterValue"), 1) as min,
+           round(max(t."ParameterValue"), 1) as max, count(*) filter (where t."ParameterValue" > p."USL" or t."ParameterValue" < p."LSL") as out_of_spec
+    from ksx."TraceParameter" t join ksx."EquipmentParameter" p using ("ParameterID")
+    where t."ParameterID" = 'DCM-02_MOLD_TEMP' and t."EventDateTime" >= '2026-10-02' and t."EventDateTime" < '2026-10-07' group by 1
+- id: TC-TS-09
+  tool: ksx-timeseries.spec_out_windows
+  args: { parameterID: "dcm-02 mold temp", limit: spec, merge_gap_minutes: 360 }
+  scope: { plants: [P1] }
+  expect: ok
+  question: "규격 이탈 구간 — 표기가 다른 ID로(이전: 받은 글자로 SQL을 만든 뒤 확인)"
+  source: ledger
+  kind: table
+  key: [start]
+  tol: 0.05
+  note: "1-4 근본 조치: dcm-02 mold temp → DCM-02_MOLD_TEMP — TC-TS-02와 같은 답"
+  sql: |
+    with o as (
+      select t."EventDateTime" as t, t."ParameterValue" as v,
+             case when t."EventDateTime" - lag(t."EventDateTime") over (order by t."EventDateTime") <= interval '360 minutes' then 0 else 1 end as brk
+      from ksx."TraceParameter" t join ksx."EquipmentParameter" p using ("ParameterID")
+      where t."ParameterID" = 'DCM-02_MOLD_TEMP' and t."ParameterValue" > p."USL"),
+    g as (select *, sum(brk) over (order by t) as grp from o)
+    select min(t) as start, max(t) as "end", count(*) as n, round(max(v), 1) as max from g group by grp order by 1
+- id: TC-TS-10
+  tool: ksx-timeseries.trace_parameter_summary
+  args: { parameterID: "금형온도" }
+  scope: { plants: [P1] }
+  expect: error
+  code: invalid_args
+  question: "설비 없이 항목만 — 여러 설비에 있음"
+  source: meta
+  kind: text
+  rubric: ["금형온도는 DCM 여러 대에 있다 — 하나로 정하지 않고 설비를 정하라는 오류 + 후보(범위 안)"]
+- id: TC-TS-11
+  tool: ksx-timeseries.trace_parameter_summary
+  args: { parameterID: "DCM-02 금형온도" }
+  scope: { plants: [P2] }
+  expect: error
+  code: not_found
+  question: "범위 밖 설비를 이름으로"
+  source: meta
+  kind: text
+  rubric: ["P2 사용자 — P1 설비 DCM-02는 없는 것과 똑같이 not_found. 다른 설비의 금형온도로 바꾸지 않는다"]
 - id: TC-TS-03
   tool: ksx-timeseries.spec_out_windows
   args: { parameterID: CNC-03_VIB, limit: control, merge_gap_minutes: 360 }

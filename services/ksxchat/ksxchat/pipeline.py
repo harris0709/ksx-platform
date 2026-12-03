@@ -36,7 +36,7 @@ SYSTEM = """당신은 {ent} 제조 데이터 도우미입니다. KS X 9101 표�
 {kpis}
 2. LOT 계보·영향 수주·추론 근거·경로 → ksx_ontology__get_lot_genealogy / find_affected_orders / explain_inference / graph_path
 3. 수주·발주·BOM·라우팅처럼 헤더+라인 → ksx_ledger__get_struct, BOM 전개 → ksx_ledger__get_bom_tree
-4. 설비 하나의 파라미터 추이·규격 이탈·알람(경보 발생·해제 이벤트) → ksx_timeseries__* (parameterID는 실제 ID — 모르면 설비 ID로 불러 not_found의 suggest에서 고른다. 알람은 equipmentID=설비 ID 또는 errorCode). 이탈 구간에 가공된 LOT은 spec_out_windows의 with_lots=true.
+4. 설비 하나의 파라미터 추이·규격 이탈·알람(경보 발생·해제 이벤트) → ksx_timeseries__* (parameterID는 질문의 설비 ID + 항목 이름 그대로, 예: "DCM-02 금형온도" — 도구가 원장 ID로 해석한다. 여럿이면 suggest에서 고른다. 알람은 equipmentID=설비 ID 또는 errorCode). 이탈 구간에 가공된 LOT은 spec_out_windows의 with_lots=true.
    여러 파라미터·설비에 걸친 집계(검증결과코드별 건수 등)는 7번 sql_query로 ksx."TraceParameter"를 집계한다.
 5. 작업표준·조치 방법·규정 → ksx_docs__search_docs(한 번, 많아야 두 번) → ksx_docs__get_clause (현행 판만 인용)
 6. 원천 데이터 오류·보정 이력(데이터 품질) → ksx_ledger__get_cleansing_history
@@ -189,7 +189,7 @@ class Pipeline:
         """사건 생성기: scope · hints · tool_call · tool_result · delta · discard · check · final."""
         t0 = time.time()
         turn = Turn(question)
-        m = {"steps": 0, "tool_calls": 0, "arg_errors": 0, "ident_fixes": 0, "llm_ms": 0, "tools_ms": 0, "ttft_ms": None, "retries": 0,
+        m = {"steps": 0, "tool_calls": 0, "arg_errors": 0, "ident_fixes": 0, "param_resolved": 0, "llm_ms": 0, "tools_ms": 0, "ttft_ms": None, "retries": 0,
              "prompt_tokens": 0, "completion_tokens": 0, "model": self.llm.model}
         yield {"type": "scope", "scope": self.scope, "as_of": self.as_of}
         hints = []
@@ -319,6 +319,7 @@ class Pipeline:
                        "ms": out.get("elapsed_ms")}
                 turn.sources.append(src)
                 m["ident_fixes"] += len((src["provenance"] or {}).get("identifiers_fixed") or [])   # 이름 해석 계층이 고친 수(측정)
+                m["param_resolved"] += 1 if (src["provenance"] or {}).get("parameter_resolved") else 0  # 파라미터 이름 해석 수(측정)
                 yield {"type": "tool_result", **{k: src[k] for k in ("n", "server", "tool", "error", "truncated", "ms")},
                        "row_count": len(src["rows"]), "rows": src["rows"][:SHOW_ROWS], "provenance": src["provenance"]}
                 msgs.append({"role": "tool", "tool_call_id": c["id"],
