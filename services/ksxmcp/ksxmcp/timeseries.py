@@ -283,7 +283,8 @@ order by 1, coalesce(u."등록_정지시작", u."알람_발생")"""
         r["알람_원인"] = f"{ac} {lab.get(ac, '')}".strip() if ac else None
         if rc and ac:
             same = ac == rc or ac.startswith(rc + "-")
-            r["두_기록"] = "원인 같음" if same else "원인 코드가 다름 — 안내: 등록 원인과 알람 원인이 다름(일반적으로 비정상)"
+            r["두_기록"] = "원인 같음" if same else \
+                f"원인 코드가 다름 — 등록 원인({r['등록_원인']})과 알람 원인({r['알람_원인']})을 함께 안내"
             diff += 0 if same else 1
         else:
             r["두_기록"] = "알람 없음(등록만)" if rc or r.get("등록_정지시작") else "등록 없음(알람만)"
