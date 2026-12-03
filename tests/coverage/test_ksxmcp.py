@@ -147,12 +147,6 @@ def test_tool_schemas_match_contract():
             assert not {"enterpriseId", "siteId", "plantId", "plants"} & set(props), n
 
 
-if __name__ == "__main__":
-    for name, fn in list(globals().items()):
-        if name.startswith("test_"):
-            fn()
-            print("PASS", name)
-
 
 def test_kpi_column_names():
     # 행 키는 도구 계약 그대로, 화면 이름만 S1 KPI 정의서(dims·단위·분자/분모)에서
@@ -205,3 +199,30 @@ def test_code_map_source_to_standard():
     assert cm["EquipmentState"]["DOWN"] == ["MES 3(고장)"] and "MES DCM(다이캐스팅기)" in cm["EquipmentLargeClass"]["CST"]
     lab = ontology.code_labels(_ctx(["P1"]))                               # 온톨로지 코드 목록(SKOS) 한글 이름 — 표준 + 확장
     assert lab["EquipmentState"]["DOWN"] == "정지(고장)" and lab["LotState"]["HOLD"] == "보류" and lab["EquipmentLargeClass"]["CST"] == "주조기"
+
+
+def test_alarm_error_code_resolution():
+    """알람 코드: 원천 코드(A101) → 원장 표준 코드(EQ-003-01), 상위 코드(EQ-003) → 하위 포함, 없는 코드 → not_found(행 0 대신).
+    2026-12-03 PC: 모델이 errorCode=A101로 불러 0행 → '한 번도 발생 안 함' 오답."""
+    from ksxmcp import core, timeseries as T
+    keep = T._rows
+    T._rows = lambda ctx, sql: [{"ErrorCode": c, "msg": ""} for c in ("EQ-001-01", "EQ-003-01", "EQ-004-01", "EQ-004-02", "EQ-008")]
+    try:
+        ctx = _ctx(["P1"])
+        assert T._error_codes(ctx, "A101") == (["EQ-003-01"], "원천 코드 A101 → 원장 표준 코드 EQ-003-01(S2 공통코드 대응)")
+        assert T._error_codes(ctx, "EQ-004")[0] == ["EQ-004-01", "EQ-004-02"]
+        assert T._error_codes(ctx, "EQ-008") == (["EQ-008"], None)
+        try:
+            T._error_codes(ctx, "Z999")
+            raise AssertionError("not_found 기대")
+        except core.ToolError as e:
+            assert e.code == "not_found"
+    finally:
+        T._rows = keep
+
+
+if __name__ == "__main__":     # 맨 끝에 둔다 — 중간에 두면 그 아래 시험은 스크립트 실행(CI)에서 빠진다
+    for name, fn in list(globals().items()):
+        if name.startswith("test_"):
+            fn()
+            print("PASS", name)
