@@ -77,6 +77,38 @@ def fix_idents(sql: str, cat: dict) -> str:
     return "".join(out)
 
 
+EQ_LIT = re.compile(r'"(\w+)"\s*(?:=|<>|!=)\s*\'([^\']*)\'')
+IN_LIT = re.compile(r'"(\w+)"\s+(?:not\s+)?in\s*\(([^)]*)\)', re.I)
+
+
+def source_code_literals(ctx: Context, sql: str) -> list[str]:
+    """SQL 조건의 코드 값 중 원천 코드(현장 시스템 코드)를 찾는다 — 원장에는 S2 표준 코드가 들어 있어 0행·오답이 된다.
+    코드 그룹 안에서만 본다: 그 그룹의 표준 값이 아니고 원천 코드로만 있는 값. (MES 알람코드 A101은 알람 ErrorCode 조건에서만
+    걸리고, 재고거래유형 A101 실사 조정(감소)은 표준 값이라 걸리지 않는다 — 2026-12-03)"""
+    from .ontology import cards, code_labels, code_sources
+    used = {t.lower() for t in re.findall(r'\b(?:ksx|ext)\s*\.\s*"?(\w+)"?', sql, re.I)}
+    cs = [c for c in cards(ctx).values() if {t.lower() for t in (c.get("physical") or {})} & used] or list(cards(ctx).values())
+    col_groups: dict[str, set] = {}                      # 같은 열 이름도 명사마다 코드 그룹이 다르다(ErrorCode: 설비·서비스·이송)
+    for c in cs:
+        for x in c.get("codes") or []:
+            col_groups.setdefault(x["attr"], set()).add(x["group"])
+    pairs = [(m.group(1), m.group(2)) for m in EQ_LIT.finditer(sql)]
+    for m in IN_LIT.finditer(sql):
+        pairs += [(m.group(1), v) for v in re.findall(r"'([^']*)'", m.group(2))]
+    labels, srcs = code_labels(ctx), code_sources(ctx)
+    out = []
+    for col, v in pairs:
+        gs = col_groups.get(col) or set()
+        if not gs or any(v in (labels.get(g) or {}) for g in gs):
+            continue
+        for g, std, lst in [(g, std, lst) for g in sorted(gs) for std, lst in (srcs.get(g) or {}).items()]:
+            for sy, gr, code, nm in lst:
+                if code == v and std != v:
+                    lab = (labels.get(g) or {}).get(std, "")
+                    out.append(f"\"{col}\" = '{v}'은 원천 코드({sy} {gr} {v}{' ' + nm if nm else ''}) — 원장 값은 '{std}'{' ' + lab if lab else ''}")
+    return sorted(set(out))
+
+
 def check_sql(ctx: Context, sql: str) -> str:
     """검증 4종(12.4) — 구문(PostgreSQL 파서, EXPLAIN)·어휘(카탈로그, 유사 이름 제안)·안전(SELECT 하나)·권한(ksx·ext만).
     통과하면 정리된 SQL. 권한(행 범위)은 실행 때 RLS가 강제한다."""
@@ -102,6 +134,12 @@ def check_sql(ctx: Context, sql: str) -> str:
                                                          "ag_catalog", "pgsync", "ksx_graph"}}) - ALLOWED_SCHEMAS)
     if bad:
         raise ToolError("scope_denied", f"허용되지 않은 스키마 {bad} — 원장(ksx·ext)만 조회한다")
+    try:
+        srcs = source_code_literals(ctx, re.sub(r"--[^\n]*", " ", s))
+    except Exception:  # noqa: BLE001 — 코드 대응을 못 읽으면 이 검사는 건너뛴다
+        srcs = []
+    if srcs:
+        raise ToolError("invalid_args", "SQL 조건에 원천 코드 — 원장 표준 코드로 바꿔 다시 부른다: " + "; ".join(srcs[:5]))
     try:
         ledger_rows(ctx, f"select 1 from (select 1) __x where false", extra=f"explain {s};\n")
     except DbError as e:

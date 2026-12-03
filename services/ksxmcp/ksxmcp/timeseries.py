@@ -55,19 +55,19 @@ def _error_codes(ctx: Context, code: str) -> tuple[list[str], str | None]:
     """질문의 알람 코드 → 원장 ErrorCode 목록.
     원천 코드(MES A101)는 S2 대응표로 표준 코드(EQ-003-01)로, 상위 코드(EQ-003 온도 이상)는 하위 코드(EQ-003-01 …)까지.
     원장 어디에도 없는 코드면 행 0("한 번도 없음"처럼 읽힘) 대신 not_found + 원장 코드 목록(2026-12-03 PC: A101 → 0행 → '발생 안 함' 오답)."""
-    from .ontology import code_labels, code_map
+    from .ontology import code_labels, code_sources
     have = {r["ErrorCode"]: r["msg"] for r in _rows(ctx, 'select "ErrorCode", min("ErrorMessage") as msg from ksx."Alarm" '
                                                          'where "AlarmID" like \'%-ON\' group by 1 order by 1')}
     key = str(code).strip()
     std, note = key, None
     if key not in have and not any(c.startswith(key + "-") for c in have):
         src = {}
-        for v, srcs in (code_map(ctx).get("EquipmentErrorCode") or {}).items():
-            for x in srcs:
-                src.setdefault(x.split(" ", 1)[-1].split("(", 1)[0].upper(), v)
+        for v, srcs in (code_sources(ctx).get("EquipmentErrorCode") or {}).items():   # 설비오류코드 그룹 안에서만
+            for sy, gr, c, _nm in srcs:
+                src.setdefault(c.upper(), (v, f"{sy} {gr}"))
         if key.upper() in src:
-            std = src[key.upper()]
-            note = f"원천 코드 {key} → 원장 표준 코드 {std}(S2 공통코드 대응)"
+            std, where = src[key.upper()]
+            note = f"원천 코드 {key}({where}) → 원장 표준 코드 {std}(S2 공통코드 대응)"
     codes = [c for c in have if c == std or c.startswith(std + "-")]
     if not codes:
         labels = code_labels(ctx).get("EquipmentErrorCode") or {}

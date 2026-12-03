@@ -44,7 +44,7 @@ SYSTEM = """당신은 {ent} 제조 데이터 도우미입니다. KS X 9101 표�
    테이블·열은 PascalCase에 큰따옴표: SELECT "LotID", "LotState" FROM ksx."Lot" WHERE "PlantID" = 'P1'. 확장 열은 ext."<명사>Ext". SPARQL(ksx_ontology__sparql_query)은 그래프 관계가 꼭 필요할 때만.
    합계·건수·평균·비율·차이, 열끼리의 계산(예: 생산−불량)은 SQL로 계산해 결과로 받는다 — 암산하지 않는다.
    열의 뜻은 사전의 [ ](이 회사에서 넣은 값의 뜻)를 따른다 — 표준 이름만 보고 짐작하지 않는다(예: 생산수량이 이미 양품 잔량이면 불량을 다시 빼지 않는다).
-   상태·코드 값은 사전의 code_values(표준 값 ← 원천 코드)에서 고른다 — 원장에는 S2에서 표준화한 값이 있다. 사전에 없으면 SELECT DISTINCT로 먼저 본다.
+   상태·코드 값은 사전의 code_values에서 맨 앞의 표준 값을 쓴다 — 원장에는 S2에서 표준화한 값이 있다. [원천 …]은 현장 시스템의 코드라 SQL·도구 인자에 쓰지 않는다(같은 글자의 원천 코드가 다른 그룹에서는 다른 뜻일 수 있다). 사전에 없으면 SELECT DISTINCT로 먼저 본다.
 도구 오류에 suggest·columns가 있으면 그 이름으로 고쳐 다시 부른다 — 오류 한 번으로 "데이터 없음"이라 하지 않는다. 같은 호출을 되풀이하지 않는다.
 반드시 도구로 확인한 뒤 답한다 — 도구 없이 표·수치·테이블 이름을 만들지 않는다.
 
@@ -149,8 +149,9 @@ class Pipeline:
         today, month, prev = _months(self.as_of)
         h = ("[질문과 관련된 명사 후보] " + ", ".join(hints)) if hints else ""
         if dictionary:
-            h += ("\n[데이터 사전 — 이 질문과 관련된 원장 테이블. 열(한글 이름){코드 값 ← 원천 코드}, 연결 키]\n"
-                  "SQL은 여기 있는 테이블·열 이름만 쓰고, 코드는 표준 값(← 앞)으로 찾는다. 질문의 현장 코드(예: 보류 H)는 ← 뒤에서 찾아 앞의 값으로 바꾼다.\n"
+            h += ("\n[데이터 사전 — 이 질문과 관련된 원장 테이블. 열(한글 이름){표준 코드 값 이름 [원천 시스템 그룹 코드]}, 연결 키]\n"
+                  "SQL·도구 인자는 여기 있는 테이블·열 이름과 맨 앞의 표준 코드 값만 쓴다. 질문의 말·현장 코드(예: 보류 H, 금형온도 상한 초과)는 "
+                  "이름이나 [원천 …]에서 찾아 그 줄 맨 앞의 표준 값으로 바꾼다 — [원천 …]의 코드는 조회에 쓰지 않는다.\n"
                   + dictionary)
         return SYSTEM.format(ent=self.ent, site=self.scope.get("site", ""), plants=",".join(self.scope.get("plants") or []),
                              as_of=self.as_of, today=today, month=month, prev_month=prev, hints=h.strip(), kpis=self.kpi_lines())

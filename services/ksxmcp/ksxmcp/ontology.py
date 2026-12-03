@@ -85,11 +85,12 @@ def sql_tables(ctx: Context, c: dict) -> dict:
 CODE_COL = re.compile(r"(Type|Class|State|Status|Mode|Code|Grade|Kind)$")
 
 
-def code_map(ctx: Context) -> dict:
-    """S2 코드 매핑(원천 코드 → KS X 9101 표준 코드) → {표준 코드 그룹: {표준 값: ["MES H", …]}}.
-    질문은 현장 코드(보류 H, 알람 A101)로 오는데 원장에는 S2에서 바꾼 표준 코드(HOLD, EQ-003-01)가 들어 있다."""
-    if "code_map" in ctx.cache:
-        return ctx.cache["code_map"]
+def code_sources(ctx: Context) -> dict:
+    """S2 코드 매핑 → {표준 코드 그룹: {표준 값: [(시스템, 원천 코드 그룹, 원천 코드, 원천 이름)]}}.
+    원천 코드는 그룹마다 뜻이 다르다(MES 알람코드 A101 금형온도 상한 초과 ≠ 표준 재고거래유형 A101 실사 조정(감소)) —
+    항상 시스템·그룹과 함께 다룬다."""
+    if "code_sources" in ctx.cache:
+        return ctx.cache["code_sources"]
     out: dict = {}
     names = source_code_names(ctx)
     path = ctx.path((ctx.mcp or {}).get("code_map", "mapping/impix/s2_plan.yaml"))
@@ -98,10 +99,24 @@ def code_map(ctx: Context) -> dict:
         for m in (yaml.safe_load(open(path, encoding="utf-8")) or {}).get("codes") or []:
             g = out.setdefault(m["ksx_group"], {})
             for src, std in (m.get("map") or {}).items():
-                nm = names.get((m["system"], m["group"], str(src)))
-                g.setdefault(str(std), []).append(f'{m["system"]} {src}' + (f"({nm})" if nm else ""))
+                if str(std) == "-":
+                    continue
+                grp = str(m["group"]).split(":")[0]
+                g.setdefault(str(std), []).append((m["system"], grp, str(src), names.get((m["system"], m["group"], str(src)))
+                                                   or names.get((m["system"], grp, str(src))) or ""))
     except OSError:
         pass
+    ctx.cache["code_sources"] = out
+    return out
+
+
+def code_map(ctx: Context) -> dict:
+    """S2 코드 매핑(원천 코드 → KS X 9101 표준 코드) → {표준 코드 그룹: {표준 값: ["MES ALM_CD A101(금형온도 상한 초과)", …]}}.
+    질문은 현장 코드(보류 H, 알람 A101)로 오는데 원장에는 S2에서 바꾼 표준 코드(HOLD, EQ-003-01)가 들어 있다."""
+    if "code_map" in ctx.cache:
+        return ctx.cache["code_map"]
+    out = {g: {v: [f"{sy} {gr} {c}" + (f"({nm})" if nm else "") for sy, gr, c, nm in srcs] for v, srcs in vals.items()}
+           for g, vals in code_sources(ctx).items()}
     ctx.cache["code_map"] = out
     return out
 
@@ -144,7 +159,7 @@ def source_code_names(ctx: Context) -> dict:
 
 def code_values(ctx: Context, c: dict, tabs: dict, per: int = 30) -> dict:
     """명사의 코드 열 → 원장에 실제로 있는 값(범위 안, RLS) + 온톨로지 코드 이름(SKOS) + 원천 코드 대응.
-    예: EquipmentState: ["DOWN 정지(고장) ← MES 3", …] — 질문의 '고장'·'보류(H)'를 원장 값으로 잇는다."""
+    예: EquipmentState: ["DOWN 정지(고장) [원천 MES EQP_STAT 3(고장)]", …] — 질문의 '고장'·'보류(H)'를 원장 값으로 잇는다."""
     key = "code_values:" + c["noun"]
     if key in ctx.cache:
         return ctx.cache[key]
@@ -165,7 +180,8 @@ def code_values(ctx: Context, c: dict, tabs: dict, per: int = 30) -> dict:
             g = groups.get(k, k)
             src, lab = cmap.get(g, {}), labels.get(g, {})
             shown = [f"{v} {lab[v]}".strip() if v in lab else v for v in vals[:per]]
-            shown = [f"{t} ← {', '.join(src[v])}" if v in src else t for t, v in zip(shown, vals[:per])]
+            # 원천 코드는 [원천 …]으로 — 조회 값(앞의 표준 값)과 헷갈리지 않게, 시스템·그룹을 붙여 다른 그룹의 같은 코드와 구분
+            shown = [f"{t} [원천 {', '.join(src[v])}]" if v in src else t for t, v in zip(shown, vals[:per])]
             out[k] = shown + (["…"] if len(vals) > per else [])
     ctx.cache[key] = out
     return out

@@ -193,10 +193,10 @@ def test_filter_value_columns():
 def test_code_map_source_to_standard():
     # 질문의 현장 코드(보류 H, 알람 A101) ↔ 원장의 표준 코드(S2 코드 매핑) — 명사 카드 code_values의 '←' 부분
     cm = ontology.code_map(_ctx(["P1"]))
-    assert cm["LotState"]["HOLD"] == ["MES H"]
-    assert cm["EquipmentErrorCode"]["EQ-003"] == ["MES E03(온도이상)"]                      # 2026-12-02 컨설턴트: 금형온도 경보는 하위 코드로 분리
-    assert cm["EquipmentErrorCode"]["EQ-003-01"] == ["MES A101(금형온도 상한 초과)"]
-    assert cm["EquipmentState"]["DOWN"] == ["MES 3(고장)"] and "MES DCM(다이캐스팅기)" in cm["EquipmentLargeClass"]["CST"]
+    assert cm["LotState"]["HOLD"] == ["MES LOT_STAT H"]                                        # 원천 코드는 시스템·그룹과 함께
+    assert cm["EquipmentErrorCode"]["EQ-003"] == ["MES ERR_CD E03(온도이상)"]                      # 2026-12-02 컨설턴트: 금형온도 경보는 하위 코드로 분리
+    assert cm["EquipmentErrorCode"]["EQ-003-01"] == ["MES ALM_CD A101(금형온도 상한 초과)"]
+    assert cm["EquipmentState"]["DOWN"] == ["MES EQP_STAT 3(고장)"] and "MES EQP_GRP DCM(다이캐스팅기)" in cm["EquipmentLargeClass"]["CST"]
     lab = ontology.code_labels(_ctx(["P1"]))                               # 온톨로지 코드 목록(SKOS) 한글 이름 — 표준 + 확장
     assert lab["EquipmentState"]["DOWN"] == "정지(고장)" and lab["LotState"]["HOLD"] == "보류" and lab["EquipmentLargeClass"]["CST"] == "주조기"
 
@@ -209,7 +209,7 @@ def test_alarm_error_code_resolution():
     T._rows = lambda ctx, sql: [{"ErrorCode": c, "msg": ""} for c in ("EQ-001-01", "EQ-003-01", "EQ-004-01", "EQ-004-02", "EQ-008")]
     try:
         ctx = _ctx(["P1"])
-        assert T._error_codes(ctx, "A101") == (["EQ-003-01"], "원천 코드 A101 → 원장 표준 코드 EQ-003-01(S2 공통코드 대응)")
+        assert T._error_codes(ctx, "A101") == (["EQ-003-01"], "원천 코드 A101(MES ALM_CD) → 원장 표준 코드 EQ-003-01(S2 공통코드 대응)")
         assert T._error_codes(ctx, "EQ-004")[0] == ["EQ-004-01", "EQ-004-02"]
         assert T._error_codes(ctx, "EQ-008") == (["EQ-008"], None)
         try:
@@ -219,6 +219,22 @@ def test_alarm_error_code_resolution():
             assert e.code == "not_found"
     finally:
         T._rows = keep
+
+
+
+def test_source_code_literals_by_group():
+    """SQL 조건의 원천 코드 — 코드 그룹 안에서만 본다. MES 알람코드 A101(금형온도 상한 초과)은 알람에서 걸리고,
+    표준 재고거래유형 A101 실사 조정(감소)은 표준 값이라 걸리지 않는다(같은 글자, 다른 뜻 — 2026-12-03 컨설턴트 지적)."""
+    from ksxmcp import ledger
+    ctx = _ctx(["P1"])
+    got = ledger.source_code_literals(ctx, '''select count(*) from ksx."Alarm" a where a."ErrorCode" = 'A101' ''')
+    assert len(got) == 1 and "MES ALM_CD A101" in got[0] and "'EQ-003-01'" in got[0]
+    assert ledger.source_code_literals(ctx, '''select * from ksx."GoodsIssue" where "InventoryTransactionTypeCode" = 'A101' ''') == []
+    assert ledger.source_code_literals(ctx, '''select * from ksx."Alarm" where "ErrorCode" in ('EQ-003-01', 'EQ-008')''') == []
+    assert "'HOLD'" in ledger.source_code_literals(ctx, '''select * from ksx."Lot" where "LotState" = 'H' ''')[0]
+    from ksxmcp import ontology
+    cm = ontology.code_map(ctx)
+    assert cm["EquipmentErrorCode"]["EQ-003-01"] == ["MES ALM_CD A101(금형온도 상한 초과)"]   # 사전 표기: [원천 시스템 그룹 코드]
 
 
 if __name__ == "__main__":     # 맨 끝에 둔다 — 중간에 두면 그 아래 시험은 스크립트 실행(CI)에서 빠진다

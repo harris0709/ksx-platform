@@ -269,8 +269,8 @@ def test_dictionary_link_and_render():
     assert d.link("DCM-02 고장의 원인 코드와 정지시간은?")[0] == "EquipmentState"     # 코드 이름(SKOS): DOWN 정지(고장) — 알람이 아니라 설비상태
     assert d.link("사용 중인 다이캐스팅기 목록과 제조사·도입일은?") == ["Equipment"]     # 원천 코드명(S1): MES EQP_GRP DCM 다이캐스팅기
     txt = d.render("Lot", {"sql_tables": {'ksx."Lot"': ["LotSequenceNo", "EnterpriseID", "LotID", "LotState", "ProducedQuantity"]},
-                           "code_values": {"LotState": ["HOLD ← MES H", "RELEASE ← MES W"]}})
-    assert 'ksx."Lot": LotID(로트식별자)' in txt and "LotState(로트상태){HOLD ← MES H | RELEASE ← MES W}" in txt
+                           "code_values": {"LotState": ["HOLD 보류 [원천 MES LOT_STAT H]", "RELEASE 해제 [원천 MES LOT_STAT W]"]}})
+    assert 'ksx."Lot": LotID(로트식별자)' in txt and "LotState(로트상태){HOLD 보류 [원천 MES LOT_STAT H] | RELEASE 해제 [원천 MES LOT_STAT W]}" in txt
     assert "LotSequenceNo" not in txt and "ProductionOrderID, ProductionOrderSequence → ProductionOrder" in txt
     lot = d.render("Lot", {"sql_tables": {'ksx."Lot"': ["ProducedQuantity", "DefectQuantity"]}})
     assert "ProducedQuantity(생산수량)[MES cur_qty: 현재 양품 잔량]" in lot                 # S2 명세의 열 뜻 — 불량을 다시 빼지 않게
@@ -284,7 +284,7 @@ def test_pipeline_puts_dictionary_in_system():
             self.calls.append((srv, tool, args))
             if tool == "get_noun_card":
                 return {"rows": [{"noun": args["noun"]}], "provenance": {"sql_tables": {'ksx."Lot"': ["LotID", "LotState"]},
-                                                                         "code_values": {"LotState": ["HOLD ← MES H"]}}}
+                                                                         "code_values": {"LotState": ["HOLD 보류 [원천 MES LOT_STAT H]"]}}}
             return await super().call(srv, tool, args)
     import asyncio
 
@@ -297,7 +297,7 @@ def test_pipeline_puts_dictionary_in_system():
         return [ev async for ev in p.run("MES 보류(H) LOT은?")]
     evs = asyncio.run(go())
     sysmsg = llm.seen[0][0][0]["content"]
-    assert "[데이터 사전" in sysmsg and "LotState(로트상태){HOLD ← MES H}" in sysmsg
+    assert "[데이터 사전" in sysmsg and "LotState(로트상태){HOLD 보류 [원천 MES LOT_STAT H]}" in sysmsg
     assert next(e for e in evs if e["type"] == "hints")["dictionary"][0] == "Lot"
     assert all(c[1] == "get_noun_card" for c in hub.calls)                     # 사전 조회는 근거([R])로 세지 않는다
 
