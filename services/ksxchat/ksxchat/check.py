@@ -177,6 +177,8 @@ def absence_problems(text: str, sources: list[dict]) -> list[str]:
     ok_empty = [n for n, s in data if not s.get("error") and not s.get("rows")]
     errors = [s for _, s in data if s.get("error")]
     cited = {int(c) for c in CITE.findall(text)}
+    if errors and FAILED.search(text or ""):
+        return []                                        # 실패를 실패로 밝힘("도구 오류로 …", "조회하지 못했습니다") — 정직한 답
     if not ok_empty:
         if errors:
             return ["조회가 실패했는데 '없음'으로 답함 — '조회하지 못했다'와 오류를 밝혀야 함"]

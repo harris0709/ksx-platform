@@ -357,6 +357,7 @@ def test_absence_needs_successful_empty_query():
     r = c("해당 LOT의 불량 이력은 확인된 데이터가 없습니다.", [card, err])
     assert not r["ok"] and any("조회가 실패했는데" in p for p in r["problems"])
     assert c("조회하지 못했습니다(열 이름 오류)[R2].", [card, err])["ok"]                       # 실패를 실패로 — 통과
+    assert c("도구 오류로 확인된 데이터가 없습니다(invalid_args).", [card, err])["ok"]            # 오류였다고 밝힌 '없음'도 통과
     r = c("해당 LOT의 불량 이력은 확인된 데이터가 없습니다.", [card, empty])
     assert not r["ok"] and any("근거 번호 없음" in p for p in r["problems"])
     assert c("해당 LOT의 불량 이력은 확인된 데이터가 없습니다[R2].", [card, empty])["ok"]       # 성공한 0행 + 근거 — 통과
