@@ -398,6 +398,14 @@ def test_production_quantity_view():
     assert c("10월 생산입고는 7,200개입니다[R1].", [erp], "10월 EWP-A100 생산입고 수량은?")["ok"]   # 원천을 직접 물음
 
 
+
+def test_production_output_source_counts_as_mes():
+    """production_output 근거는 MES 마지막 공정 + ERP 생산입고 — 생산량 검사가 기준 원천으로 본다."""
+    po = {"tool": "production_output", "rows": [{"ItemID": "EWP-A100", "MES_완공양품": 7760, "ERP_생산입고": 7760}], "error": None}
+    assert check.source_nouns(po) == {"OperationEnd", "ProductIncoming"}
+    assert check.production_view_problems("10월 EWP-A100 몇 개 만들었어?", "MES 마지막 공정(포장) 7,760개, ERP 생산입고 7,760개입니다[R1].", [po]) == []
+
+
 if __name__ == "__main__":     # 맨 끝에 둔다 — 중간에 두면 그 아래 시험은 스크립트 실행(CI)에서 빠진다
     for name, fn in list(globals().items()):
         if name.startswith("test_"):

@@ -129,14 +129,14 @@ def test_materialize_delete_limit():
 
 
 def test_tool_schemas_match_contract():
-    """스키마(S4 + S9) 17종 = 구현 = 도구 계약에 나오는 도구, 모든 도구 설명에 범위 주입 문구."""
+    """스키마(S4 + S9) 19종 = 구현 = 도구 계약에 나오는 도구, 모든 도구 설명에 범위 주입 문구."""
     sch = {}
     for p in ("ontologies/catalog/tools/ksx-ontology.json", "ontologies/catalog/tools/ksx-ledger.json"):
         d = json.load(open(os.path.join(ROOT, p), encoding="utf-8"))
         sch.setdefault(d["server"], {}).update({t["name"]: t for t in d["tools"]})
     for s, ts in json.load(open(os.path.join(ROOT, "services/ksxmcp/schemas/s9_tools.json"), encoding="utf-8"))["servers"].items():
         sch.setdefault(s, {}).update({t["name"]: t for t in ts})
-    assert sum(len(v) for v in sch.values()) == 18                                     # + equipment_faults(2026-12-03)
+    assert sum(len(v) for v in sch.values()) == 19                                     # + equipment_faults·production_output(2026-12-03)
     import yaml
     used = {q["tool"] for q in yaml.safe_load(open(os.path.join(ROOT, "mapping/impix/s9/eval/tool_contract.yaml"), encoding="utf-8"))}
     assert used == {f"{s}.{n}" for s, ts in sch.items() for n in ts}, used ^ {f"{s}.{n}" for s, ts in sch.items() for n in ts}
@@ -282,6 +282,16 @@ def test_parameter_name_resolution():
     assert h is None and len(c) == 3                       # 여럿 → 되묻기(후보 3)
     h, _, c = R(rows, "DCM-09 금형온도")
     assert h is None and len(c) == len(rows)               # 범위 안에 없는 설비 — 다른 설비의 금형온도로 바꾸지 않는다(not_found)
+
+
+
+def test_production_output_args():
+    """생산량 도구(2026-12-03 컨설턴트 결정 (나)) — 기간은 날짜만(저장소 전에 거른다), 스키마는 ksx-ledger에."""
+    ctx = _ctx(["P2"])
+    assert _code(ledger.production_output, ctx, itemID="EWP-A100", **{"from": "10월"}) == "invalid_args"
+    assert "production_output" in ledger.TOOLS
+    sch = json.load(open(os.path.join(ROOT, "services", "ksxmcp", "schemas", "s9_tools.json"), encoding="utf-8"))
+    assert "production_output" in [t["name"] for t in sch["servers"]["ksx-ledger"]]
 
 
 if __name__ == "__main__":     # 맨 끝에 둔다 — 중간에 두면 그 아래 시험은 스크립트 실행(CI)에서 빠진다

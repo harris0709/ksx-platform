@@ -454,5 +454,56 @@ def get_cleansing_history(ctx: Context, noun: str | None = None, rule: str | Non
                   ctx.scope.describe(), len(raw) > limit)
 
 
+
+def _day(v, name):
+    if v is None:
+        return None
+    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", str(v)):
+        raise ToolError("invalid_args", f"{name}는 YYYY-MM-DD")
+    return f"date '{v}'"
+
+
+def production_output(ctx: Context, itemID: str | None = None, **kw) -> dict:
+    """생산량 — MES 마지막 공정 완공 양품이 기본, ERP 생산입고(MES 실적 인터페이스)를 함께(2026-12-03 컨설턴트 결정 (나)).
+    마지막 공정은 라우팅의 마지막 공정 표시(RoutingLine.LastOperationIndicator) — EWP는 포장(최종검사 뒤 양품을 포장).
+    MES 마지막 공정 실적과 ERP 생산 실적은 맞아야 하므로, 다르면 그 차이를 안내한다. 창고 입고 시기는 다를 수 있어 ERP 입고를 기준으로 삼지 않는다."""
+    f, t = _day(kw.get("from"), "from"), _day(kw.get("to"), "to")
+    lit = "'" + str(itemID or "").replace("'", "''") + "'"
+    it = f' and k."ItemID" = {lit}' if itemID else ""
+    ie = f' and r."ItemID" = {lit}' if itemID else ""
+    sql = f"""
+with last as (
+  select distinct h."ItemID", l."OperationID"
+  from ksx."RoutingHeader" h join ksx."RoutingLine" l on l."RoutingID" = h."RoutingID"
+  where lower(cast(l."LastOperationIndicator" as text)) in ('true', 't', 'y', '1')),
+mes as (
+  select k."ItemID", min(o."OperationID") as op, sum(o."ProducedQuantity") as q, count(*) as n
+  from ksx."OperationEnd" o join ksx."Lot" k on k."LotID" = o."LotID"
+  join last on last."ItemID" = k."ItemID" and last."OperationID" = o."OperationID"
+  where true{it}{f" and o.{chr(34)}OperationEndTime{chr(34)} >= {f}" if f else ""}{f" and o.{chr(34)}OperationEndTime{chr(34)} < {t}" if t else ""}
+  group by 1),
+erp as (
+  select r."ItemID", sum(r."ItemUnitQuantity") as q, count(*) as n
+  from ksx."ProductIncoming" r
+  where true{ie}{f" and r.{chr(34)}InventoryTransactionDate{chr(34)} >= {f}" if f else ""}{f" and r.{chr(34)}InventoryTransactionDate{chr(34)} < {t}" if t else ""}
+  group by 1)
+select coalesce(m."ItemID", e."ItemID") as "ItemID", m.op as "마지막공정", m.q as "MES_완공양품", m.n as "MES_완공건수",
+       e.q as "ERP_생산입고", e.n as "ERP_입고건수", coalesce(m.q, 0) - coalesce(e.q, 0) as "차이"
+from mes m full join erp e on e."ItemID" = m."ItemID" order by 1"""
+    try:
+        rows = ledger_rows(ctx, sql)
+    except DbError as e:
+        raise db_error(e)
+    for r in rows:
+        d = r.get("차이") or 0
+        r["안내"] = None if not d else (
+            f"MES 마지막 공정 실적과 ERP 생산입고가 {d:+,.0f} 다름 — 두 실적은 맞아야 하므로 인터페이스 반영(시점·누락)을 확인")
+    prov = {"store": "원장 OperationEnd(마지막 공정) + ProductIncoming",
+            "views": {"기본(MES)": "MES 마지막 공정 완공 양품 — OperationEnd ← mes.tb_trk_out, 마지막 공정은 라우팅 RoutingLine.LastOperationIndicator",
+                      "함께(ERP)": "ERP 생산입고 — ProductIncoming ← erp.tb_pp_rcpt(생산입고, MES 실적 인터페이스)"},
+            "rule": "2026-12-03 컨설턴트 결정: 생산량은 MES 마지막 공정 실적이 기본, ERP는 한 줄. 둘은 맞아야 하며 다르면 안내",
+            "item": itemID, "from": kw.get("from"), "to": kw.get("to")}
+    return result(rows, prov, ctx.scope.describe(), False)
+
 TOOLS = {"sql_query": sql_query, "get_struct": get_struct, "get_bom_tree": get_bom_tree,
-         "get_cleansing_history": get_cleansing_history}
+         "get_cleansing_history": get_cleansing_history, "production_output": production_output}

@@ -203,6 +203,8 @@ def source_nouns(src: dict) -> set[str]:
         return {"EquipmentState", "Alarm"}
     if tool == "alarm_history":
         return {"Alarm"}
+    if tool == "production_output":
+        return {"OperationEnd", "ProductIncoming"}
     sql = str((src.get("provenance") or {}).get("sql") or "")
     return set(re.findall(r'(?:ksx|ext)\s*\.\s*"?([A-Za-z]+?)(?:Ext)?"?\b', sql))
 
