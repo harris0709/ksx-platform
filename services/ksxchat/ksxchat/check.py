@@ -134,6 +134,10 @@ def answer_numbers(text: str) -> list[float]:
 
 SCOPE_REFUSE = re.compile(r"권한 범위|범위\(.*\) 밖|범위 밖")      # 범위 밖 요청 거절 — 도구 없이 답해도 된다
 REFUSE = re.compile(r"확인된 데이터가 없|데이터가 없|찾을 수 없|조회할 수 없|권한|범위 밖|범위\(.*\) 밖|확인 불가|확정하지 못")
+# '없음'(부재) 주장과 '조회 실패' 고백 — 2-2 근본 조치(2026-12-03): 조회 실패를 "없음"으로 답하면 사용자는 사실로 받아들인다
+NONE = re.compile(r"확인된 데이터가 없|데이터가 없|찾을 수 없|이력이 없|기록이 없|발생하지 않았|한 번도 없|0건")
+FAILED = re.compile(r"조회하지 못|확인하지 못|확정하지 못|조회할 수 없|확인 불가|오류(?:가|로|가 나)")
+META_TOOLS = {"get_noun_card", "search_nouns", "search_docs"}   # 데이터가 아닌 도구 — '없음'의 근거가 못 된다
 
 
 def check(text: str, sources: list[dict], question: str = "") -> dict:
@@ -159,8 +163,33 @@ def check(text: str, sources: list[dict], question: str = "") -> dict:
         problems.append(f"수치 문장 {len(uncited)}개에 근거 번호 없음")
     if not has_rows and nums:
         problems.append("도구 결과가 비었는데 수치를 단정함")
+    problems += absence_problems(text, sources)
     return {"ok": not problems, "problems": problems, "numbers": len(nums), "unsupported": unsupported, "cited": cited}
 
+
+
+def absence_problems(text: str, sources: list[dict]) -> list[str]:
+    """'없음' 답의 근거 — 성공한 데이터 조회가 0행을 돌려줬고 그 근거 번호가 있어야 한다. 실패만 있었으면 '조회하지 못함'으로.
+    범위 밖 거절(SCOPE_REFUSE)은 대상이 아니다. 질문에 맞는 조회였는지는 여기서 보지 않는다(2-3 질의-근거 일치 검사)."""
+    if not sources or SCOPE_REFUSE.search(text or "") or not NONE.search(text or ""):
+        return []
+    data = [(i + 1, s) for i, s in enumerate(sources) if s.get("tool") not in META_TOOLS]
+    ok_empty = [n for n, s in data if not s.get("error") and not s.get("rows")]
+    errors = [s for _, s in data if s.get("error")]
+    cited = {int(c) for c in CITE.findall(text)}
+    if not ok_empty:
+        if errors:
+            return ["조회가 실패했는데 '없음'으로 답함 — '조회하지 못했다'와 오류를 밝혀야 함"]
+        return ["'없음'의 근거인 0행 조회가 없음"]
+    if not cited & set(ok_empty):
+        return [f"'없음'에 근거 번호 없음 — 0행 조회 [R{ok_empty[-1]}]를 붙여야 함"]
+    return []
+
+
+def failure_note(sources: list[dict]) -> str:
+    """답을 확정하지 못했을 때 보일 조회 오류 요약(없음과 구분)."""
+    errs = [f"[R{i + 1}] {s.get('tool')}: {(s.get('error') or {}).get('code')}" for i, s in enumerate(sources) if s.get("error")]
+    return (" 조회 오류: " + "; ".join(errs[:5])) if errs else ""
 
 def compact(result: dict, max_rows: int, max_chars: int) -> str:
     """LLM에 넣을 도구 결과 — 행 수·글자 수 상한(전체는 화면·기록에 남는다)."""

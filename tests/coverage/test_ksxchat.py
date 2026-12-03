@@ -23,7 +23,7 @@ def test_check_numbers_and_citations():
     assert not bad["ok"] and bad["unsupported"] == [7200000.0]
     assert not check.check("A200 불량금액은 6,837,719원입니다.", SRC)["ok"]              # 근거 번호 없음
     assert not check.check("6,837,719원입니다[R3].", SRC)["ok"]                         # 없는 근거 번호
-    assert check.check("확인된 데이터가 없습니다.", [{"rows": []}])["ok"]
+    assert check.check("확인된 데이터가 없습니다[R1].", [{"rows": []}])["ok"]          # '없음'은 성공한 0행 + 근거 번호(2-2)
     assert not check.check("불량은 1,234건입니다[R1].", [{"rows": []}])["ok"]          # 결과 없이 단정
     # 날짜·시각·ID는 수치로 보지 않는다
     assert check.answer_numbers("2026-10-20 17:00 기준 E261005A1·SO260928001·DCM-02 설비, 2026년 10월") == []
@@ -228,7 +228,8 @@ def test_pipeline_retry_after_error_or_rows():
     fin = asyncio.run(go())[-1]
     users = [m["content"] for m in llm.seen[-1][0] if m["role"] == "user"]
     assert any("오류였습니다" in u for u in users)                                     # 첫 번째 되돌림(오류)
-    assert fin["answer"].startswith("확인된 데이터가 없습니다")                         # 되돌림은 한 번만 — 두 번째 '없음'은 그대로
+    # 되돌림은 한 번만이지만, 두 번째 '없음'은 성공한 0행 근거가 없어(R2는 1행) 검사가 막고 다시 답하게 한다(2-2 근본 조치)
+    assert fin["verified"] and fin["answer"].startswith("P100 PPM은 3,125")
     llm2 = _LLM([("ksx_kpi__get_kpi", {"kpi": "QM05"}), "확인된 데이터가 없습니다.", "P100 PPM은 3,125입니다[R1]."])
     p2 = Pipeline(llm2, Err(), {"enterprise": "IMPIX", "site": "HQ", "plants": ["P1"]}, "2026-10-20 17:00",
                   Settings(hints=False, log_dir="/tmp/ksxchat-test"), ROOT)
@@ -344,6 +345,24 @@ def test_stream_norm_across_chunks():
             out += sn.feed(text[i:i + k]); i += k
         out += sn.flush()
         assert out == want
+
+
+
+def test_absence_needs_successful_empty_query():
+    """2-2 근본 조치(2026-12-03): 조회 실패를 '없음'으로 답하면 통과시키지 않는다 — '없음'은 성공한 0행 조회 + 그 근거 번호."""
+    err = {"tool": "sql_query", "rows": [], "error": {"code": "invalid_args", "message": "column does not exist"}}
+    empty = {"tool": "sql_query", "rows": [], "error": None}
+    card = {"tool": "get_noun_card", "rows": [{"noun": "Lot"}], "error": None}
+    c = check.check
+    r = c("해당 LOT의 불량 이력은 확인된 데이터가 없습니다.", [card, err])
+    assert not r["ok"] and any("조회가 실패했는데" in p for p in r["problems"])
+    assert c("조회하지 못했습니다(열 이름 오류)[R2].", [card, err])["ok"]                       # 실패를 실패로 — 통과
+    r = c("해당 LOT의 불량 이력은 확인된 데이터가 없습니다.", [card, empty])
+    assert not r["ok"] and any("근거 번호 없음" in p for p in r["problems"])
+    assert c("해당 LOT의 불량 이력은 확인된 데이터가 없습니다[R2].", [card, empty])["ok"]       # 성공한 0행 + 근거 — 통과
+    assert c("없거나 사용자 권한 제한(공장 P1) 범위 밖입니다.", [err])["ok"]                     # 범위 거절(D-12 B)은 대상 아님
+    assert c("확인된 데이터가 없습니다.", [card])["problems"] == ["'없음'의 근거인 0행 조회가 없음"]  # 명사 카드는 데이터 근거가 아님
+    assert "조회 오류: [R2] sql_query: invalid_args" in check.failure_note([card, err])
 
 
 if __name__ == "__main__":     # 맨 끝에 둔다 — 중간에 두면 그 아래 시험은 스크립트 실행(CI)에서 빠진다
