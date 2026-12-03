@@ -52,37 +52,66 @@ class LocalHub:
 
 
 class StdioHub:
-    """운영 방식 — MCP 서버 5개를 이 세션의 클레임으로 띄워 붙는다(서버 기동 약 1~2초, 세션 동안 유지)."""
+    """운영 방식 — MCP 서버 5개를 이 세션의 클레임으로 띄워 붙는다(서버 기동 약 1~2초, 세션 동안 유지).
+
+    MCP stdio 연결(anyio 작업 그룹)은 연 작업(task)에서 닫아야 한다. 요청을 처리하는 작업은 요청마다 다르므로,
+    연결은 허브 전용 작업 하나가 열고 유지하다가 close() 신호를 받으면 같은 작업에서 닫는다.
+    (요청 작업에서 열고 다른 요청 작업에서 닫으면 "Attempted to exit cancel scope in a different task" — 2026-12-03 PC)
+    """
 
     def __init__(self, plan: str, repo: str, claims: dict, servers: list[str] | None = None):
         self.plan, self.repo, self.claims = plan, repo, claims
         self.servers = servers or ["ksx-ontology", "ksx-ledger", "ksx-kpi", "ksx-timeseries", "ksx-docs"]
         self.sessions: dict = {}
         self.schemas: dict[str, dict[str, dict]] = {}
-        self._stack = AsyncExitStack()
+        self._task: asyncio.Task | None = None
+        self._ready = asyncio.Event()
+        self._stop = asyncio.Event()
+        self._err: BaseException | None = None
+
+    @property
+    def alive(self) -> bool:
+        return self._task is not None and not self._task.done()
 
     async def start(self) -> "StdioHub":
+        self._task = asyncio.create_task(self._run(), name="ksx-mcp-hub")
+        await self._ready.wait()
+        if self._err is not None:
+            raise self._err
+        return self
+
+    async def _run(self):
         from mcp.client.session import ClientSession
         from mcp.client.stdio import StdioServerParameters, stdio_client
         import ksxkg
         import ksxmcp
-        paths = [os.path.dirname(os.path.dirname(os.path.abspath(m.__file__))) for m in (ksxmcp, ksxkg)]
-        env = dict(os.environ, KSX_CLAIMS=json.dumps(self.claims, ensure_ascii=False),
-                   PYTHONPATH=os.pathsep.join(paths + [p for p in os.environ.get("PYTHONPATH", "").split(os.pathsep) if p]))
-        for s in self.servers:
-            p = StdioServerParameters(command=sys.executable, args=["-m", "ksxmcp", "serve", s, "--plan", self.plan],
-                                      env=env, cwd=self.repo)
-            r, w = await self._stack.enter_async_context(stdio_client(p))
-            sess = await self._stack.enter_async_context(ClientSession(r, w))
-            await sess.initialize()
-            tools = (await sess.list_tools()).tools
-            self.sessions[s] = sess
-            self.schemas[s] = {t.name: {"name": t.name, "description": t.description or "",
-                                        "inputSchema": getattr(t, "inputSchema", None) or getattr(t, "input_schema", {})}
-                               for t in tools}
-        return self
+        try:
+            paths = [os.path.dirname(os.path.dirname(os.path.abspath(m.__file__))) for m in (ksxmcp, ksxkg)]
+            env = dict(os.environ, KSX_CLAIMS=json.dumps(self.claims, ensure_ascii=False),
+                       PYTHONPATH=os.pathsep.join(paths + [p for p in os.environ.get("PYTHONPATH", "").split(os.pathsep) if p]))
+            async with AsyncExitStack() as stack:
+                for s in self.servers:
+                    p = StdioServerParameters(command=sys.executable, args=["-m", "ksxmcp", "serve", s, "--plan", self.plan],
+                                              env=env, cwd=self.repo)
+                    r, w = await stack.enter_async_context(stdio_client(p))
+                    sess = await stack.enter_async_context(ClientSession(r, w))
+                    await sess.initialize()
+                    tools = (await sess.list_tools()).tools
+                    self.sessions[s] = sess
+                    self.schemas[s] = {t.name: {"name": t.name, "description": t.description or "",
+                                                "inputSchema": getattr(t, "inputSchema", None) or getattr(t, "input_schema", {})}
+                                       for t in tools}
+                self._ready.set()
+                await self._stop.wait()
+        except BaseException as e:  # noqa: BLE001 — 기동 실패는 start()로, 실행 중 끊김은 alive=False로 알린다
+            self._err = e
+        finally:
+            self.sessions = {}
+            self._ready.set()
 
     async def call(self, server: str, tool: str, args: dict) -> dict:
+        if server not in self.sessions:
+            return {"error": {"code": "unavailable", "message": f"도구 서버 {server} 연결 없음"}}
         res = await self.sessions[server].call_tool(tool, args)
         txt = "".join(getattr(c, "text", "") for c in res.content)
         try:
@@ -91,4 +120,6 @@ class StdioHub:
             return {"error": {"code": "unavailable", "message": txt[:300]}}
 
     async def close(self):
-        await self._stack.aclose()
+        self._stop.set()
+        if self._task is not None:
+            await asyncio.gather(self._task, return_exceptions=True)

@@ -134,9 +134,15 @@ async function ask(q) {
   const meta = document.createElement("div"); meta.className = "meta"; bot.after(meta);
   $("sources").innerHTML = "";
   let text = "", calls = [];
-  const r = await fetch("/chat", { method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer " + TOKEN },
-                                   body: JSON.stringify({ question: q, history: convo }) });
-  if (!r.ok) { bot.innerHTML = `<span class="err">${esc((await r.json()).error || r.status)}</span>`; return; }
+  let r;
+  try {
+    r = await fetch("/chat", { method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer " + TOKEN },
+                               body: JSON.stringify({ question: q, history: convo }) });
+  } catch (e) { bot.innerHTML = `<span class="err">대화 서버에 연결하지 못했습니다(${esc(String(e))})</span>`; return; }
+  if (!r.ok) {   // 서버 오류(500)는 JSON이 아닐 수 있다 — "…"에 멈추지 않고 상태를 보인다
+    let msg = ""; try { msg = (await r.json()).error || ""; } catch { msg = ""; }
+    bot.innerHTML = `<span class="err">${esc(msg || ("대화 서버 오류 " + r.status + " — 서버 기록(docker compose logs chat)을 확인하세요"))}</span>`; return;
+  }
   const rd = r.body.getReader(), dec = new TextDecoder(); let buf = "";
   for (;;) {
     const { value, done } = await rd.read(); if (done) break;

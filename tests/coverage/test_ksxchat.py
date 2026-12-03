@@ -97,12 +97,6 @@ def test_system_prompt_scope():
     assert '"지난달"=2026-12' in p2.system([])
 
 
-if __name__ == "__main__":
-    for name, fn in list(globals().items()):
-        if name.startswith("test_"):
-            fn()
-            print("PASS", name)
-
 
 # ------------------------------------------------------------------ 파이프라인 보완(④ PC 실측 2026-12-01)
 class _LLM:
@@ -306,3 +300,37 @@ def test_pipeline_puts_dictionary_in_system():
     assert "[데이터 사전" in sysmsg and "LotState(로트상태){HOLD ← MES H}" in sysmsg
     assert next(e for e in evs if e["type"] == "hints")["dictionary"][0] == "Lot"
     assert all(c[1] == "get_noun_card" for c in hub.calls)                     # 사전 조회는 근거([R])로 세지 않는다
+
+
+def test_stdio_hub_closes_from_another_task():
+    """허브는 한 요청 작업에서 열고 30분 뒤 다른 요청 작업에서 닫힌다 — 닫기가 오류·멈춤 없이 끝나야 한다(2026-12-03 PC)."""
+    try:
+        import mcp  # noqa: F401
+    except ImportError:
+        print("SKIP mcp 없음"); return
+    import asyncio
+
+    from ksxchat.hub import StdioHub
+    claims = {"enterpriseId": "IMPIX", "siteId": "HQ", "plants": ["P1"], "roles": []}
+
+    async def go():
+        box = {}
+
+        async def opener():
+            box["h"] = await StdioHub(os.path.join(ROOT, "mapping/impix/s9_plan.yaml"), ROOT, claims, servers=["ksx-ontology"]).start()
+        await asyncio.create_task(opener())
+        h = box["h"]
+        assert h.alive and h.schemas["ksx-ontology"]
+        r = await h.call("ksx-ontology", "list_nouns", {}) if "list_nouns" in h.schemas["ksx-ontology"] else {}
+        assert "error" not in r or r["error"].get("code") != "unavailable"
+        await asyncio.wait_for(asyncio.create_task(h.close()), 30)
+        assert not h.alive
+        assert (await h.call("ksx-ontology", "x", {}))["error"]["code"] == "unavailable"   # 닫힌 허브는 오류로 답한다(멈추지 않음)
+    asyncio.run(go())
+
+
+if __name__ == "__main__":     # 맨 끝에 둔다 — 중간에 두면 그 아래 시험은 스크립트 실행(CI)에서 빠진다
+    for name, fn in list(globals().items()):
+        if name.startswith("test_"):
+            fn()
+            print("PASS", name)
