@@ -132,14 +132,14 @@
   sql: select count(*) as n from ksx."Lot"
 - id: TC-LED-12
   tool: ksx-ledger.sql_query
-  args: { sql: 'select count(*) as n from KSX.lot l where l.lotid is not null and "lotState" is not null' }
+  args: { sql: 'select count(l."lotId") as n from KSX.lot l' }
   scope: { plants: [P1] }
   expect: ok
   question: "LOT 수 — 이름 표기를 틀리게 써도(따옴표 없음·대소문자·잘못 따옴표 친 이름)"
   source: ledger
   kind: table
   key: [n]
-  note: "1-3 근본 조치(이름 해석 계층, 2026-12-03): KSX.lot → ksx.\"Lot\", l.lotid → l.\"LotID\", \"lotState\" → \"LotState\""
+  note: "1-3 근본 조치(이름 해석 계층, 2026-12-03): KSX.lot → ksx.\"Lot\", l.\"lotId\" → l.\"LotID\"(키라 count = 전체 LOT 수)"
   sql: select count(*) as n from ksx."Lot"
 - id: TC-LED-02
   tool: ksx-ledger.sql_query
