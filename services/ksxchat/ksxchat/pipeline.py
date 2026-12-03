@@ -189,7 +189,7 @@ class Pipeline:
         """사건 생성기: scope · hints · tool_call · tool_result · delta · discard · check · final."""
         t0 = time.time()
         turn = Turn(question)
-        m = {"steps": 0, "tool_calls": 0, "arg_errors": 0, "llm_ms": 0, "tools_ms": 0, "ttft_ms": None, "retries": 0,
+        m = {"steps": 0, "tool_calls": 0, "arg_errors": 0, "ident_fixes": 0, "llm_ms": 0, "tools_ms": 0, "ttft_ms": None, "retries": 0,
              "prompt_tokens": 0, "completion_tokens": 0, "model": self.llm.model}
         yield {"type": "scope", "scope": self.scope, "as_of": self.as_of}
         hints = []
@@ -318,6 +318,7 @@ class Pipeline:
                        "provenance": out.get("provenance"), "error": out.get("error"), "truncated": out.get("truncated"),
                        "ms": out.get("elapsed_ms")}
                 turn.sources.append(src)
+                m["ident_fixes"] += len((src["provenance"] or {}).get("identifiers_fixed") or [])   # 이름 해석 계층이 고친 수(측정)
                 yield {"type": "tool_result", **{k: src[k] for k in ("n", "server", "tool", "error", "truncated", "ms")},
                        "row_count": len(src["rows"]), "rows": src["rows"][:SHOW_ROWS], "provenance": src["provenance"]}
                 msgs.append({"role": "tool", "tool_call_id": c["id"],

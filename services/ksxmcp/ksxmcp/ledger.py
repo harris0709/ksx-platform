@@ -55,27 +55,130 @@ array_agg row_number rank lag lead hour minute second day month year""".split())
 TOKEN = re.compile(r"--[^\n]*|/\*.*?\*/|'(?:''|[^'])*'|\"(?:\"\"|[^\"])*\"|::\s*[A-Za-z_]\w*|[A-Za-z_]\w*|\s+|.", re.S)
 
 
-def fix_idents(sql: str, cat: dict) -> str:
-    """원장 식별자 대소문자 보정 — 테이블·열은 PascalCase라 따옴표가 필요한데(ksx."Lot"."LotID")
-    모델은 흔히 따옴표 없이 쓴다(ksx.Lot → ksx.lot 으로 접혀 '없는 테이블'). 카탈로그에 있는 이름이면 실제 표기로 감싼다.
-    문자열·따옴표 식별자·주석·형 변환(::date)·함수 이름·SQL 예약어는 건드리지 않는다."""
-    names = {}
-    for full, cols in cat.items():
-        t = full.split(".", 1)[-1]
-        names.setdefault(t.lower(), t)
-        for c in cols:
-            names.setdefault(c.lower(), c)
-    toks = TOKEN.findall(sql)
-    out = []
-    for i, tk in enumerate(toks):
-        if re.fullmatch(r"[A-Za-z_]\w*", tk) and tk.lower() not in KEYWORDS:
-            nxt = next((x for x in toks[i + 1:] if not x.isspace()), "")
-            real = names.get(tk.lower())
-            if real and real != real.lower() and nxt != "(":
-                tk = f'"{real}"'
-        out.append(tk)
-    return "".join(out)
+IDENT = re.compile(r'[A-Za-z_]\w*|"(?:""|[^"])+"')
+CLAUSE_END = {"where", "group", "order", "having", "limit", "offset", "union", "intersect", "except", "on", "using", "join",
+              "inner", "left", "right", "full", "cross", "natural", "lateral", "window", "fetch", "for", "returning"}
 
+
+def _name(tk: str) -> str:
+    return tk[1:-1].replace('""', '"') if tk.startswith('"') else tk
+
+
+def resolve_idents(sql: str, cat: dict) -> tuple[str, list[str]]:
+    """원장 이름 해석 계층(1-3 근본 조치, 2026-12-03 B안) — 모델이 이름을 어떻게 쓰든 원장의 실제 표기로 맞춘다.
+    원인: 표준(테이블정의서) 이름이 PascalCase라 PostgreSQL에서는 큰따옴표가 필요한데(ksx."Lot"."LotID") 모델은 흔히
+    ksx.Lot·lotid·"LotId"로 쓴다. SQL을 토큰과 구조(FROM·JOIN 테이블, 테이블·열·CTE·부분 질의 별칭)로 읽고,
+      · 스키마.테이블 → 그 스키마의 테이블 이름(대소문자 무시)
+      · 열 → 이 SQL이 쓴 테이블들의 열 이름에서만(다른 테이블의 같은 소문자 이름과 섞지 않음, 두 표기가 겹치면 그대로)
+      · 따옴표를 붙였지만 대소문자가 틀린 이름("LotId")도 고침
+      · 별칭·함수 이름·형 변환·문자열·주석·예약어는 건드리지 않음
+    돌려주는 값: (고친 SQL, 고친 목록 ["ksx.Lot → ksx.\"Lot\"", …]) — 목록은 측정용(provenance.identifiers_fixed)."""
+    tables: dict[str, dict[str, str]] = {}              # schema → {소문자: 실제}
+    for full in cat:
+        sch, t = full.split(".", 1)
+        tables.setdefault(sch.lower(), {})[t.lower()] = t
+    any_table = {}
+    for sch in ("ksx", "ext"):
+        for k, v in (tables.get(sch) or {}).items():
+            any_table.setdefault(k, (sch, v))
+    toks = TOKEN.findall(sql)
+    sig = [i for i, t in enumerate(toks) if not t.isspace() and not t.startswith("--") and not t.startswith("/*")]
+    pos = {i: n for n, i in enumerate(sig)}
+
+    def at(n):
+        return toks[sig[n]] if 0 <= n < len(sig) else ""
+
+    def low(tk):
+        return _name(tk).lower() if IDENT.fullmatch(tk) else ""
+
+    # 1) 구조: 쓴 테이블·별칭
+    used, aliases = [], set()
+    for n in range(len(sig)):
+        w = low(at(n))
+        if w in ("from", "join") or (at(n) == "," and _in_from(sig, toks, n)):
+            k = n + 1
+            if at(k) == "(":
+                continue
+            sch, tb = None, low(at(k))
+            if at(k + 1) == "." and IDENT.fullmatch(at(k + 2) or ""):
+                sch, tb, k = low(at(k)), low(at(k + 2)), k + 2
+            hit = (tables.get(sch) or {}).get(tb) if sch else (any_table.get(tb) or (None, None))[1]
+            if hit:
+                used.append((sch or any_table[tb][0], hit))
+            k += 1
+            if low(at(k)) == "as":
+                k += 1
+            a = low(at(k))
+            if a and a not in KEYWORDS and a not in CLAUSE_END and at(k + 1) != ".":
+                aliases.add(a)
+        elif w == "as" and IDENT.fullmatch(at(n + 1) or "") and at(n + 2) != "(":
+            aliases.add(low(at(n + 1)))                          # 열·부분 질의 별칭
+        elif at(n) == ")" and IDENT.fullmatch(at(n + 1) or "") and low(at(n + 1)) not in KEYWORDS | CLAUSE_END \
+                and at(n + 2) != "(":
+            aliases.add(low(at(n + 1)))                          # (부분 질의) x
+        elif IDENT.fullmatch(at(n) or "") and low(at(n + 1)) == "as" and at(n + 2) == "(" and \
+                (low(at(n - 1)) == "with" or at(n - 1) == ","):
+            aliases.add(low(at(n)))                              # WITH x AS (
+    cols: dict[str, set] = {}
+    for sch, t in used or [(f.split(".", 1)[0], f.split(".", 1)[1]) for f in cat]:
+        for c in cat.get(f"{sch}.{t}") or []:
+            cols.setdefault(c.lower(), set()).add(c)
+    tabs = {t.lower(): t for _, t in used} or {k: v for k, (_, v) in any_table.items()}
+
+    # 2) 고치기
+    fixes = []
+    for n, i in enumerate(sig):
+        tk = toks[i]
+        if not IDENT.fullmatch(tk):
+            continue
+        quoted, name = tk.startswith('"'), _name(tk)
+        lw = name.lower()
+        if not quoted and lw in KEYWORDS:
+            continue
+        if at(n + 1) == "(" and not quoted:
+            continue                                             # 함수
+        real = None
+        if at(n - 1) == "." and low(at(n - 2)) in tables:        # 스키마.테이블
+            real = tables[low(at(n - 2))].get(lw)
+        elif lw in ("ksx", "ext") and at(n + 1) == ".":
+            real = lw
+        elif at(n + 1) == "." and (lw in aliases or lw in tabs):  # 한정자: 별칭은 그대로, 테이블 이름은 맞춤
+            real = None if lw in aliases else tabs.get(lw)
+        elif at(n - 1) == "." or lw not in aliases:
+            got = cols.get(lw) or set()
+            real = next(iter(got)) if len(got) == 1 else (tabs.get(lw) if low(at(n - 1)) in ("from", "join") else None)
+        if not real:
+            continue
+        want = real if real == real.lower() and real.isidentifier() and lw not in KEYWORDS else f'"{real}"'
+        if tk != want and not (not quoted and want == real and name == real):
+            toks[i] = want
+            fixes.append(f"{tk} → {want}")
+    return "".join(toks), fixes
+
+
+def _in_from(sig, toks, n) -> bool:
+    """n번째 쉼표가 FROM 목록 안인지(FROM a, b)."""
+    depth = 0
+    for k in range(n - 1, -1, -1):
+        t = toks[sig[k]]
+        if t == ")":
+            depth += 1
+        elif t == "(":
+            if depth == 0:
+                return False
+            depth -= 1
+        elif depth == 0 and IDENT.fullmatch(t):
+            w = _name(t).lower()
+            if w == "from":
+                return True
+            if w in ("select", "where", "on", "group", "order", "having", "by"):
+                return False
+    return False
+
+
+def fix_idents(sql: str, cat: dict) -> str:
+    """resolve_idents의 SQL만(이전 이름 호환)."""
+    return resolve_idents(sql, cat)[0]
 
 EQ_LIT = re.compile(r'"(\w+)"\s*(?:=|<>|!=)\s*\'([^\']*)\'')
 IN_LIT = re.compile(r'"(\w+)"\s+(?:not\s+)?in\s*\(([^)]*)\)', re.I)
@@ -113,8 +216,9 @@ def check_sql(ctx: Context, sql: str) -> str:
     """검증 4종(12.4) — 구문(PostgreSQL 파서, EXPLAIN)·어휘(카탈로그, 유사 이름 제안)·안전(SELECT 하나)·권한(ksx·ext만).
     통과하면 정리된 SQL. 권한(행 범위)은 실행 때 RLS가 강제한다."""
     s = sql.strip().rstrip(";").strip()
+    ctx.cache["ident_fixes"] = []
     try:
-        s = fix_idents(s, catalog(ctx))
+        s, ctx.cache["ident_fixes"] = resolve_idents(s, catalog(ctx))
     except Exception:  # noqa: BLE001 — 카탈로그를 못 읽으면 보정 없이(아래 검사·EXPLAIN이 판단)
         pass
     bare = _strip(s)
@@ -188,6 +292,8 @@ def sql_query(ctx: Context, sql: str, limit: int = DEFAULT_LIMIT) -> dict:
         raise db_error(e)
     prov = {"store": "원장(PostgreSQL)", "account": ctx.cfg.reader.user, "sql": s,
             "checks": ["구문", "어휘", "안전(SELECT·LIMIT·30초)", "권한(RLS)"]}
+    if ctx.cache.get("ident_fixes"):
+        prov["identifiers_fixed"] = ctx.cache["ident_fixes"]     # 이름 해석 계층이 고친 표기(측정용)
     if not rows:
         try:
             vals = filter_values(ctx, s)

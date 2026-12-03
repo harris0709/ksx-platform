@@ -130,6 +130,17 @@
   kind: table
   key: [n]
   sql: select count(*) as n from ksx."Lot"
+- id: TC-LED-12
+  tool: ksx-ledger.sql_query
+  args: { sql: 'select count(*) as n from KSX.lot l where l.lotid is not null and "lotState" is not null' }
+  scope: { plants: [P1] }
+  expect: ok
+  question: "LOT 수 — 이름 표기를 틀리게 써도(따옴표 없음·대소문자·잘못 따옴표 친 이름)"
+  source: ledger
+  kind: table
+  key: [n]
+  note: "1-3 근본 조치(이름 해석 계층, 2026-12-03): KSX.lot → ksx.\"Lot\", l.lotid → l.\"LotID\", \"lotState\" → \"LotState\""
+  sql: select count(*) as n from ksx."Lot"
 - id: TC-LED-02
   tool: ksx-ledger.sql_query
   args: { sql: 'update ksx."Lot" set "Note" = $$x$$ where false' }

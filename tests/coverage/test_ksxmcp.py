@@ -174,6 +174,32 @@ def test_sql_identifier_case_fix():
         {'ksx."Lot"': ["LotID", "LotState", "PlantID"], 'ext."EquipmentExt"': ["EquipmentID", "Manufacturer"]}
 
 
+
+def test_sql_identifier_resolution_layer():
+    """1-3 근본 조치(B안, 2026-12-03): 이름 표기를 모델이 정확히 알 필요가 없게 — 지금까지 실패하던 경우."""
+    cat = {"ksx.Lot": ["LotID", "LotState", "PlantID", "ProducedQuantity"], "ksx.Equipment": ["EquipmentID", "UseIndicator"],
+           "ksx.Alarm": ["AlarmID", "EquipmentID", "ErrorCode", "EventDateTime"], "ext.LotExt": ["LotID", "Total"]}
+    r = ledger.resolve_idents
+    # 따옴표는 붙였는데 대소문자가 틀림, 스키마 대문자
+    assert r('select "LotId", "lotstate" from KSX."lot"', cat)[0] == 'select "LotID", "LotState" from ksx."Lot"'
+    # 별칭(열·테이블·CTE·부분 질의)은 그대로 — 열 이름과 같아도
+    q, fx = r("select l.lotstate as LotState, count(*) as total from ksx.Lot l group by 1 order by total", cat)
+    assert q == 'select l."LotState" as LotState, count(*) as total from ksx."Lot" l group by 1 order by total' and len(fx) == 2
+    assert r("with x as (select lotid from ksx.lot) select x.lotid from x", cat)[0] == \
+        'with x as (select "LotID" from ksx."Lot") select x."LotID" from x'
+    assert r("select s.n from (select count(*) n from ksx.alarm) s", cat)[0] == 'select s.n from (select count(*) n from ksx."Alarm") s'
+    # 쓴 테이블의 열에서만 — 다른 테이블의 열(UseIndicator)은 고치지 않아 DB 오류의 열 목록 안내로 간다
+    assert r("select useindicator from ksx.lot", cat)[0] == 'select useindicator from ksx."Lot"'
+    # FROM a, b 목록·함수·문자열·주석·형 변환
+    assert r("select a.errorcode, date_trunc('month', a.eventdatetime)::date from ksx.alarm a, ksx.equipment e "
+             "where a.equipmentid = e.equipmentid and a.errorcode = 'LotID' -- lotid", cat)[0] == \
+        ('select a."ErrorCode", date_trunc(\'month\', a."EventDateTime")::date from ksx."Alarm" a, ksx."Equipment" e '
+         'where a."EquipmentID" = e."EquipmentID" and a."ErrorCode" = \'LotID\' -- lotid')
+    # 이미 맞는 SQL은 그대로(고친 목록 없음)
+    good = 'select "LotID" from ksx."Lot" where "PlantID" = \'P1\''
+    assert r(good, cat) == (good, [])
+
+
 def test_sparql_prefix_fix():
     # 실측: ':ItemMaster'(선언 없음)·impix: <http://example.com/...>(틀린 IRI) — 이 온톨로지 IRI로 바로잡는다
     q = ontology.fix_prefixes("SELECT ?i WHERE { ?i a :Lot }")
