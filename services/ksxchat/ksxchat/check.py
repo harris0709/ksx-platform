@@ -96,6 +96,30 @@ def normalize(text: str) -> str:
     return GROUPSEP.sub(",", text.replace("\u2011", "-").replace("\uff0c", ","))
 
 
+
+class StreamNorm:
+    """스트리밍 답의 수 표기 정리 — 조각 경계("3" | U+202F | "125")에서도 normalize와 같은 결과.
+    normalize는 글자 수를 바꾸지 않고(1:1 치환), 한 글자의 판단은 뒤 4글자까지만 보므로 끝 5글자를 남겨 두고 내보낸다.
+    답을 내보내는 입구에서 한 번 정리해 화면·기록·대화 이력·검사가 같은 글자를 본다(1-5 근본 조치, 2026-12-03)."""
+    HOLD = 5
+
+    def __init__(self):
+        self.raw, self.sent = "", 0
+
+    def feed(self, chunk: str) -> str:
+        self.raw += chunk
+        safe = len(self.raw) - self.HOLD
+        if safe <= self.sent:
+            return ""
+        out = normalize(self.raw)[self.sent:safe]
+        self.sent = safe
+        return out
+
+    def flush(self) -> str:
+        out = normalize(self.raw)[self.sent:]
+        self.sent = len(self.raw)
+        return out
+
 def answer_numbers(text: str) -> list[float]:
     clean = DATEISH.sub(" ", CITE.sub(" ", normalize(text)))
     clean = re.sub(r"(?<![0-9A-Za-z])[A-Z]{1,5}[-_]?[A-Z0-9]*\d{2,}[A-Z0-9-]*(?![0-9A-Za-z])", " ", clean)   # ID(E261005A1·SO260928001·DCM-02)

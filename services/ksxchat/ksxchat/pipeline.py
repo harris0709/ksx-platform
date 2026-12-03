@@ -227,15 +227,22 @@ class Pipeline:
 
             fut = loop.run_in_executor(None, produce)
             msg, meta, streamed = None, {}, []
+            sn = chk.StreamNorm()                              # 수 표기(U+202F·U+2011)를 내보내는 입구에서 정리
             while True:
                 ev = await q.get()
                 if ev is None:
+                    tail = sn.flush()
+                    if tail:
+                        streamed.append(tail)
+                        yield {"type": "delta", "text": tail}
                     break
                 if ev[0] == "delta":
                     if m["ttft_ms"] is None:
                         m["ttft_ms"] = int((time.time() - t0) * 1000)
-                    streamed.append(ev[1])
-                    yield {"type": "delta", "text": ev[1]}
+                    out = sn.feed(ev[1])
+                    if out:
+                        streamed.append(out)
+                        yield {"type": "delta", "text": out}
                 elif ev[0] == "message":
                     msg, meta = ev[1], ev[2]
                 elif ev[0] == "error":
@@ -251,7 +258,7 @@ class Pipeline:
             m["completion_tokens"] += u.get("completion_tokens", 0)
             calls = (msg or {}).get("tool_calls") or []
             if not calls:
-                text, final_meta = (msg or {}).get("content") or "", meta
+                text, final_meta = chk.normalize((msg or {}).get("content") or ""), meta
                 if not turn.sources and not m.get("nudged") and tools is not None and not chk.SCOPE_REFUSE.search(text):
                     m["nudged"] = 1                                    # 도구 없이 답함(실측: 표·테이블을 지어냄) → 한 번 되돌림
                     if streamed:
@@ -324,12 +331,18 @@ class Pipeline:
             yield {"type": "discard"}
             msgs += [{"role": "assistant", "content": text}, {"role": "user", "content": RETRY.format(problems="; ".join(result["problems"]))}]
             text = ""
+            sn = chk.StreamNorm()
             for ev in await asyncio.to_thread(lambda: list(self.llm.stream_turn(msgs, None))):
                 if ev[0] == "delta":
-                    yield {"type": "delta", "text": ev[1]}
+                    out = sn.feed(ev[1])
+                    if out:
+                        yield {"type": "delta", "text": out}
                 elif ev[0] == "message":
-                    text = ev[1].get("content") or ""
+                    text = chk.normalize(ev[1].get("content") or "")
                     m["llm_ms"] += ev[2].get("ms", 0)
+            tail = sn.flush()
+            if tail:
+                yield {"type": "delta", "text": tail}
             result = chk.check(text, turn.sources, question)
         turn.check, turn.verified = result, result["ok"]
         if not result["ok"]:

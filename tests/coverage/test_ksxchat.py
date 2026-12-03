@@ -329,6 +329,23 @@ def test_stdio_hub_closes_from_another_task():
     asyncio.run(go())
 
 
+
+def test_stream_norm_across_chunks():
+    """답을 내보내는 입구에서 수 표기 정리 — 조각 경계에 걸려도 normalize(전체)와 같고, 글자를 잃지 않는다(1-5 근본 조치)."""
+    import random
+    text = "DCM\u201102 알람은 3\u202f125건, 합계 1\u202f234\u202f567원[R1]. 연 2026년 12\u202f3개 ASM\u201101."
+    want = check.normalize(text)
+    assert "3,125" in want and "1,234,567" in want and "ASM-01" in want and "12\u202f3" in want   # 3자리 아닌 묶음은 그대로
+    rnd = random.Random(7)
+    for _ in range(200):
+        sn, out, i = check.StreamNorm(), "", 0
+        while i < len(text):
+            k = rnd.randint(1, 4)
+            out += sn.feed(text[i:i + k]); i += k
+        out += sn.flush()
+        assert out == want
+
+
 if __name__ == "__main__":     # 맨 끝에 둔다 — 중간에 두면 그 아래 시험은 스크립트 실행(CI)에서 빠진다
     for name, fn in list(globals().items()):
         if name.startswith("test_"):
