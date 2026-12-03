@@ -61,7 +61,8 @@ def build(cc: ChatConfig, verifier: Verifier | None = None) -> Starlette:
             return h
 
     async def index(_req: Request):
-        return FileResponse(os.path.join(HERE, "static", "index.html"))
+        # 화면을 고친 뒤 브라우저가 예전 파일을 캐시에서 쓰지 않게 — 매번 서버에 확인(바뀌지 않았으면 304로 가볍게)
+        return FileResponse(os.path.join(HERE, "static", "index.html"), headers={"Cache-Control": "no-cache"})
 
     async def config(_req: Request):
         return JSONResponse({"keycloak": cc.public_kc, "realm": cc.realm, "client": cc.portal_client, "model": cc.llm.model,
