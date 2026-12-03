@@ -194,8 +194,11 @@ where {' and '.join(cond)} group by 1, 2 order by 1""")
                   ctx.scope.describe(), False)
 
 
+SEVERITY = {"HIGH", "MEDIUM", "LOW"}
+
+
 def alarm_history(ctx: Context, equipmentID: str | None = None, open_only: bool = False, as_of: str | None = None,
-                  errorCode: str | None = None, **kw) -> dict:
+                  errorCode: str | None = None, severity: str | None = None, **kw) -> dict:
     if not equipmentID and not errorCode:
         raise ToolError("invalid_args", "equipmentID(설비 ID) 또는 errorCode(알람 오류 코드) 중 하나는 필요")
     ignored = None
@@ -208,6 +211,8 @@ def alarm_history(ctx: Context, equipmentID: str | None = None, open_only: bool 
                         suggest=vis[:40])
     now = _ts(as_of, "as_of") or ctx.sql_now()
     f, t = _ts(kw.get("from"), "from"), _ts(kw.get("to"), "to")
+    if severity and str(severity).upper() not in SEVERITY:
+        raise ToolError("invalid_args", "severity는 HIGH(고장 연동)·MEDIUM·LOW(경보)")
     codes, code_note = _error_codes(ctx, errorCode) if errorCode else ([], None)
     cond = ([f'a."EquipmentID" = {_lit(equipmentID)}'] if equipmentID else []) + \
            ([f'a."ErrorCode" in ({", ".join(_lit(c) for c in codes)})'] if codes else []) + [f'a."EventDateTime" <= {now}'] + \
@@ -215,12 +220,14 @@ def alarm_history(ctx: Context, equipmentID: str | None = None, open_only: bool 
     sql = f"""
 select a."AlarmID" as "alarmID", a."EquipmentID", a."ErrorCode", a."EventDateTime",
        (select min(b."EventDateTime") from ksx."Alarm" b where b."AlarmID" = replace(a."AlarmID", '-ON', '-OFF')
-         and b."EventDateTime" <= {now}) as cleared
-from ksx."Alarm" a where {' and '.join(cond)} and a."AlarmID" like '%-ON'"""
+         and b."EventDateTime" <= {now}) as cleared, y."AlarmSeverityCode" as severity
+from ksx."Alarm" a left join ext."AlarmExt" y using ("AlarmID")
+where {' and '.join(cond)} and a."AlarmID" like '%-ON'{f" and y.{chr(34)}AlarmSeverityCode{chr(34)} = {_lit(str(severity).upper())}" if severity else ""}"""
     if open_only:
         sql = f"select * from ({sql}) z where cleared is null"
     rows = _rows(ctx, sql + " order by 4")
-    prov = {"store": "원장 Alarm(발생 -ON · 해제 -OFF)", "equipment": equipmentID, "errorCode": errorCode,
+    prov = {"store": "원장 Alarm(발생 -ON · 해제 -OFF) ← MES 알람 이력(mes.tb_alarm, 장비 자동) — 등급 HIGH=고장 연동, MEDIUM·LOW=경보",
+            "equipment": equipmentID, "errorCode": errorCode, "severity": severity,
             "as_of": as_of or ctx.as_of or "now", "open_only": bool(open_only)}
     if code_note:
         prov["errorCode_resolved"] = code_note
@@ -229,5 +236,64 @@ from ksx."Alarm" a where {' and '.join(cond)} and a."AlarmID" like '%-ON'"""
     return result(rows, prov, ctx.scope.describe(), False)
 
 
+
+def equipment_faults(ctx: Context, equipmentID: str | None = None, as_of: str | None = None, match_minutes: int = 10, **kw) -> dict:
+    """장비 고장 — 두 원천을 함께(2026-12-03 컨설턴트 결정). 질문자가 어느 원천을 염두에 두었는지 드러나지 않으면 둘 다 보인다.
+      등록 기준: 원장 EquipmentState DOWN ← MES 설비 상태 이력(stat_cd=3) — 현장이 장비를 정지(온라인·수동)한 뒤 등록한 고장 구간·원인
+      알람 기준: 원장 Alarm 등급 HIGH ← MES 알람 이력(alm_lvl=H) — 장비가 자동으로 낸 고장 연동 알람
+    같은 장비에서 정지 시작 ±match_minutes 안의 HIGH 알람을 짝짓는다. 알람 코드가 등록 코드와 같거나 그 하위(EQ-003 → EQ-003-01)면
+    원인이 같고, 다르면 그 상황을 안내한다(일반적으로 비정상 — 따로 처리하지 않음). 한쪽에만 있으면 그대로 보인다."""
+    from .ontology import code_labels
+    now = _ts(as_of, "as_of") or ctx.sql_now()
+    f, t = _ts(kw.get("from"), "from"), _ts(kw.get("to"), "to")
+    gap = max(0, min(int(match_minutes), 240))
+    if equipmentID and not _rows(ctx, f'select 1 as x from ksx."Equipment" where "EquipmentID" = {_lit(equipmentID)}'):
+        vis = [r["EquipmentID"] for r in _rows(ctx, 'select "EquipmentID" from ksx."Equipment" order by 1')]
+        raise ToolError("not_found", f"설비 {equipmentID}은(는) 없거나 {_limit(ctx)}", suggest=vis[:40])
+    eq = f' and {{a}}."EquipmentID" = {_lit(equipmentID)}' if equipmentID else ""
+    rng = (f" and {{t}} >= {f}" if f else "") + (f" and {{t}} < {t}" if t else "")
+    sql = f"""
+with reg as (
+  select s."EquipmentID" as eqp, x."StateStartDateTime" as st, x."StateEndDateTime" as ed, s."ErrorCode" as code, s."ErrorMessage" as note,
+         s."EquipmentControlMode" as ctrl, s."EquipmentOperationMode" as oper
+  from ksx."EquipmentState" s join ext."EquipmentStateExt" x using ("EquipmentStateID")
+  where s."EquipmentState" = 'DOWN' and x."StateStartDateTime" <= {now}{eq.format(a='s')}{rng.format(t='x."StateStartDateTime"')}),
+alm as (
+  select a."EquipmentID" as eqp, a."EventDateTime" as at, a."ErrorCode" as code, a."ErrorMessage" as msg
+  from ksx."Alarm" a join ext."AlarmExt" y using ("AlarmID")
+  where a."AlarmID" like '%-ON' and y."AlarmSeverityCode" = 'HIGH' and a."EventDateTime" <= {now}{eq.format(a='a')}{rng.format(t='a."EventDateTime"')}),
+m as (
+  select r.eqp, r.st, r.ed, r.code as reg_code, r.note, r.ctrl, r.oper, a.at, a.code as alm_code, a.msg
+  from reg r left join lateral (select * from alm a where a.eqp = r.eqp and a.at between r.st - interval '{gap} minutes'
+                                 and r.st + interval '{gap} minutes' order by abs(extract(epoch from a.at - r.st)) limit 1) a on true)
+select * from (
+select eqp as "EquipmentID", st as "등록_정지시작", ed as "등록_정지끝",
+       round(extract(epoch from ed - st) / 60) as "등록_정지분", reg_code as "등록_원인코드", note as "등록_비고",
+       ctrl as "제어모드", oper as "운전모드", at as "알람_발생", alm_code as "알람_원인코드", msg as "알람_메시지" from m
+union all
+select a.eqp, null, null, null, null, null, null, null, a.at, a.code, a.msg from alm a
+where not exists (select 1 from m where m.eqp = a.eqp and m.at = a.at)) u
+order by 1, coalesce(u."등록_정지시작", u."알람_발생")"""
+    rows = _rows(ctx, sql)
+    lab = code_labels(ctx).get("EquipmentErrorCode") or {}
+    diff = 0
+    for r in rows:
+        rc, ac = r.get("등록_원인코드"), r.get("알람_원인코드")
+        r["등록_원인"] = f"{rc} {lab.get(rc, '')}".strip() if rc else None
+        r["알람_원인"] = f"{ac} {lab.get(ac, '')}".strip() if ac else None
+        if rc and ac:
+            same = ac == rc or ac.startswith(rc + "-")
+            r["두_기록"] = "원인 같음" if same else "원인 코드가 다름 — 안내: 등록 원인과 알람 원인이 다름(일반적으로 비정상)"
+            diff += 0 if same else 1
+        else:
+            r["두_기록"] = "알람 없음(등록만)" if rc or r.get("등록_정지시작") else "등록 없음(알람만)"
+    prov = {"store": "원장 EquipmentState(DOWN) + Alarm(HIGH) — 같은 장비·정지 시작 ±%d분 짝짓기" % gap,
+            "views": {"등록 기준": "EquipmentState DOWN ← MES 설비 상태 이력(mes.tb_eqp_stat, stat_cd=3) — 현장이 장비를 정지(온라인·수동)한 뒤 등록",
+                      "알람 기준": "Alarm 등급 HIGH ← MES 알람 이력(mes.tb_alarm, alm_lvl=H) — 장비 자동 고장 연동 알람"},
+            "summary": {"등록": sum(1 for r in rows if r.get("등록_정지시작")), "알람": sum(1 for r in rows if r.get("알람_발생")),
+                        "원인_코드가_다름": diff},
+            "equipment": equipmentID, "as_of": as_of or ctx.as_of or "now"}
+    return result(rows, prov, ctx.scope.describe(), False)
+
 TOOLS = {"trace_parameter_summary": trace_parameter_summary, "spec_out_windows": spec_out_windows,
-         "alarm_history": alarm_history}
+         "alarm_history": alarm_history, "equipment_faults": equipment_faults}

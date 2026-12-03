@@ -164,6 +164,7 @@ def check(text: str, sources: list[dict], question: str = "") -> dict:
     if not has_rows and nums:
         problems.append("도구 결과가 비었는데 수치를 단정함")
     problems += absence_problems(text, sources)
+    problems += source_view_problems(question, text, sources)
     return {"ok": not problems, "problems": problems, "numbers": len(nums), "unsupported": unsupported, "cited": cited}
 
 
@@ -187,6 +188,41 @@ def absence_problems(text: str, sources: list[dict]) -> list[str]:
         return [f"'없음'에 근거 번호 없음 — 0행 조회 [R{ok_empty[-1]}]를 붙여야 함"]
     return []
 
+
+
+FAULT_Q = re.compile(r"고장|에러\s*코드|오류\s*코드|장애")
+ALARM_Q = re.compile(r"알람|경보|울렸|울린")
+REG_Q = re.compile(r"정지\s*등록|등록한|정지\s*사유|정지\s*시간|비가동|MTTR|MTBF|설비\s*상태")
+
+
+def source_nouns(src: dict) -> set[str]:
+    """근거 하나가 어느 원장 명사(원천)에서 왔나 — 도구 이름·SQL의 테이블."""
+    tool = src.get("tool") or ""
+    if tool == "equipment_faults":
+        return {"EquipmentState", "Alarm"}
+    if tool == "alarm_history":
+        return {"Alarm"}
+    sql = str((src.get("provenance") or {}).get("sql") or "")
+    return set(re.findall(r'(?:ksx|ext)\s*\.\s*"?([A-Za-z]+?)(?:Ext)?"?\b', sql))
+
+
+def source_view_problems(question: str, text: str, sources: list[dict]) -> list[str]:
+    """같은 현상을 두 원천이 기록할 때(고장: 등록 기준 EquipmentState · 알람 기준 Alarm) 질문자가 염두에 둔 원천을 따른다
+    (2026-12-03 컨설턴트 결정). 원천이 드러나지 않은 고장 질문은 두 기준을 함께 — 근거와 답의 기준 표시를 본다."""
+    q = question or ""
+    if not FAULT_Q.search(q) or not sources:
+        return []
+    cited = {int(c) for c in CITE.findall(text or "")}
+    used = set().union(*[source_nouns(s) for i, s in enumerate(sources) if i + 1 in cited and not s.get("error")] or [set()])
+    if ALARM_Q.search(q) and not REG_Q.search(q):
+        return [] if "Alarm" in used or not used else ["알람을 물었는데 근거가 알람 원장이 아님"]
+    if REG_Q.search(q) and not ALARM_Q.search(q):
+        return [] if "EquipmentState" in used or not used else ["정지 등록·정지시간을 물었는데 근거가 설비 상태 원장이 아님"]
+    if used and not {"EquipmentState", "Alarm"} <= used:
+        return ["고장 질문의 원천이 드러나지 않음 — 등록 기준(설비 상태)과 알람 기준(HIGH 알람)을 함께(equipment_faults)"]
+    if used and not ("등록" in (text or "") and "알람" in (text or "")):
+        return ["두 기준을 썼는데 답에 '등록 기준'·'알람 기준' 표시가 없음"]
+    return []
 
 def failure_note(sources: list[dict]) -> str:
     """답을 확정하지 못했을 때 보일 조회 오류 요약(없음과 구분)."""

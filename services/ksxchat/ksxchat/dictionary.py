@@ -23,7 +23,8 @@ PARTICLE = re.compile(r"(은|는|이|가|을|를|의|에|에서|으로|로|와|�
 class Dictionary:
     def __init__(self, repo: str, cards_dir: str = "ontologies/catalog/nouns", code_map: str = "mapping/impix/s2_plan.yaml",
                  sources: str = "mapping/impix/s1/s1_config.yaml", codelist: str = "ontologies/vocab/*codelist.ttl",
-                 source_codes: str = "mapping/impix/s1/s1_extract_IMPIX.json"):
+                 source_codes: str = "mapping/impix/s1/s1_extract_IMPIX.json",
+                 source_views: str = "mapping/impix/s9/source_views.yaml"):
         self.cards = {}
         for f in sorted(glob.glob(os.path.join(repo, cards_dir, "*.json"))):
             c = json.load(open(f, encoding="utf-8"))
@@ -47,9 +48,27 @@ class Dictionary:
                         comments[(f'{t["schema"]}.{t["table"]}', c["name"])] = c["comment"]
         except (OSError, ValueError):
             pass
+        # 원천 — 명사마다 어느 원천 테이블에서 왔는지(S2 명세 source + S1 테이블 설명)와 그 기록의 성격(source_views).
+        # 같은 현상을 두 원천이 다르게 기록할 수 있어(고장: 설비 상태 등록 vs 설비 알람) 질문자가 염두에 둔 원천을 가린다.
+        self.origin: dict[str, list[str]] = {}
+        tcomments = {}
+        try:
+            for t in json.load(open(os.path.join(repo, source_codes), encoding="utf-8")).get("tables") or []:
+                if t.get("comment"):
+                    tcomments[f'{t["schema"]}.{t["table"]}'] = t["comment"]
+        except (OSError, ValueError):
+            pass
+        try:
+            self.views = (yaml.safe_load(open(os.path.join(repo, source_views), encoding="utf-8")) or {}).get("views") or {}
+        except OSError:
+            self.views = {}
         for sp in s2.get("specs") or []:
             noun = self._card_noun(str(sp.get("noun", "")).split(".")[0])
             src = str(sp.get("source", ""))
+            if noun and src:
+                o = f"{src.split('.')[0].upper()} {tcomments.get(src, '')}({src})".replace(" (", "(")
+                if o not in self.origin.setdefault(noun, []):
+                    self.origin[noun].append(o)
             for attr, v in (sp.get("map") or {}).items():
                 col = v.get("from") if isinstance(v, dict) else (v if isinstance(v, str) and re.fullmatch(r"\w+", v) else None)
                 note = (v.get("note") if isinstance(v, dict) else None) or comments.get((src, col))
@@ -172,7 +191,18 @@ class Dictionary:
         refs = [f"{r['attr'].replace('EnterpriseID, ', '')} → {r['target']}" for r in c.get("references") or []]
         if refs:
             lines.append("  연결: " + "; ".join(refs[:8]))
+        if self.origin.get(noun):
+            lines.append("  원천: " + "; ".join(self.origin[noun][:3]))
+        for v in self.views.get(noun) or []:
+            lines.append("  원천 성격: " + v)
         return "\n".join(lines)
+
+    def rules(self, nouns: list[str]) -> list[str]:
+        """사전에 함께 보일 판단 규칙(source_views의 _규칙) — 관련 명사가 있을 때만."""
+        out = []
+        if {"EquipmentState", "Alarm"} & set(nouns):
+            out += self.views.get("_fault_rule") or []
+        return out
 
 
 _CACHE: dict[str, Dictionary] = {}

@@ -366,6 +366,24 @@ def test_absence_needs_successful_empty_query():
     assert "조회 오류: [R2] sql_query: invalid_args" in check.failure_note([card, err])
 
 
+
+def test_fault_question_source_views():
+    """2026-12-03 컨설턴트 결정: 고장·에러코드는 장비 알람(알람 기준)과 정지 후 등록(등록 기준) 두 원천 — 질문이 원천을
+    드러내지 않으면 두 기준을 함께, 드러내면 그 원천을 근거로."""
+    c = check.check
+    alarms = {"tool": "alarm_history", "rows": [{"n": 113}], "error": None}
+    faults = {"tool": "equipment_faults", "rows": [{"등록_원인코드": "EQ-003"}], "error": None}
+    state = {"tool": "sql_query", "rows": [{"n": 4}], "error": None, "provenance": {"sql": 'select count(*) as n from ksx."EquipmentState"'}}
+    r = c("DCM-02 고장은 113건입니다[R1].", [alarms], "DCM-02 고장과 에러코드는?")           # 12-02 사례 — 알람만
+    assert not r["ok"] and any("함께" in p for p in r["problems"])
+    assert c("등록 기준 2건, 알람 기준 2건입니다[R1].", [faults], "DCM-02 고장과 에러코드는?")["ok"]
+    assert not c("고장 2건입니다[R1].", [faults], "DCM-02 고장과 에러코드는?")["ok"]            # 기준 표시 없음
+    assert c("고장 연동 알람은 113건입니다[R1].", [alarms], "DCM-02 고장 알람은 몇 번 울렸어?")["ok"]   # 알람을 물음
+    assert c("정지 등록은 4건입니다[R1].", [state], "DCM-02 고장 정지시간은?")["ok"]           # 등록 기준을 물음
+    assert not c("고장은 113건입니다[R1].", [alarms], "DCM-02 고장 정지시간은?")["ok"]
+    assert c("10월 PPM은 3,125입니다[R1].", [{"tool": "get_kpi", "rows": [{"v": 3125}]}], "10월 PPM은?")["ok"]   # 고장 질문 아님
+
+
 if __name__ == "__main__":     # 맨 끝에 둔다 — 중간에 두면 그 아래 시험은 스크립트 실행(CI)에서 빠진다
     for name, fn in list(globals().items()):
         if name.startswith("test_"):

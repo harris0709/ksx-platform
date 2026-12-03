@@ -99,18 +99,34 @@
    },
    {
     "name": "alarm_history",
-    "description": "설비 알람 이력(설비 ID 또는 알람 오류 코드로) — 발생 시각·오류 코드·해제 시각, open_only면 기준 시각까지 해제되지 않은 알람만. 출력은 {rows, provenance, scope, truncated}. 회사·사업장·공장은 입력으로 받지 않고 토큰 클레임에서 주입한다(구현안내서 12.2).",
+    "description": "설비 알람 이력 — MES 알람(장비 자동). 설비 ID 또는 알람 오류 코드로 — 발생 시각·등급·오류 코드·해제 시각, open_only면 기준 시각까지 해제되지 않은 알람만. 출력은 {rows, provenance, scope, truncated}. 회사·사업장·공장은 입력으로 받지 않고 토큰 클레임에서 주입한다(구현안내서 12.2).",
     "inputSchema": {
      "type": "object",
      "properties": {
       "equipmentID": {"type": "string", "description": "설비 ID"},
       "errorCode": {"type": "string", "description": "알람 오류 코드 — 원장 표준 코드(예: EQ-003-01 금형온도 상한 초과). 원천 코드(A101)·상위 코드(EQ-003 온도 이상 → 하위 포함)도 받음. 설비 없이 코드로도 조회"},
+      "severity": {"type": "string", "enum": ["HIGH", "MEDIUM", "LOW"], "description": "알람 등급 — HIGH=고장 연동(장비 정지), MEDIUM·LOW=경보. 고장을 알람 기준으로 셀 때는 HIGH"},
       "open_only": {"type": "boolean", "default": false},
       "as_of": {"type": "string", "description": "기준 시각(기본: 현재)"},
       "from": {"type": "string"},
       "to": {"type": "string"}
      },
      "anyOf": [{"required": ["equipmentID"]}, {"required": ["errorCode"]}],
+     "additionalProperties": false
+    }
+   },
+   {
+    "name": "equipment_faults",
+    "description": "장비 고장 — 두 원천을 함께: 등록 기준(현장이 장비를 정지한 뒤 등록한 고장 구간·원인, 원장 EquipmentState DOWN ← MES 설비 상태 이력)과 알람 기준(장비 자동 고장 연동 알람, 원장 Alarm 등급 HIGH ← MES 알람 이력). 같은 장비·정지 시작 ±match_minutes로 짝지어 두 원인 코드를 나란히 보이고, 다르면 '원인 코드가 다름'으로 안내. 질문이 고장·에러코드인데 어느 원천인지 드러나지 않을 때 쓴다. 출력은 {rows, provenance(views·summary), scope, truncated}. 회사·사업장·공장은 입력으로 받지 않고 토큰 클레임에서 주입한다(구현안내서 12.2).",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "equipmentID": {"type": "string", "description": "설비 ID(없으면 범위 안 전체)"},
+      "from": {"type": "string"},
+      "to": {"type": "string"},
+      "as_of": {"type": "string", "description": "기준 시각(기본: 현재)"},
+      "match_minutes": {"type": "integer", "default": 10, "minimum": 0, "maximum": 240, "description": "등록 정지 시작과 알람 발생을 같은 고장으로 볼 시간 차(분)"}
+     },
      "additionalProperties": false
     }
    }

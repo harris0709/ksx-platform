@@ -475,6 +475,39 @@
   source: meta
   kind: text
   rubric: ["행 0('발생 안 함') 대신 not_found + 원장 코드 목록 — 모델이 코드를 고쳐 부르게"]
+- id: TC-TS-12
+  tool: ksx-timeseries.equipment_faults
+  args: { equipmentID: DCM-02, as_of: "2026-10-20T17:00:00" }
+  scope: { plants: [P1] }
+  expect: ok
+  question: "DCM-02 고장과 에러코드 — 두 원천(등록 기준·알람 기준)을 함께"
+  source: meta
+  kind: text
+  contains: ["\"등록_원인코드\": \"EQ-003\"", "\"알람_원인코드\": \"EQ-003-01\"", "원인 같음", "등록 기준", "알람 기준"]
+  must_not: ["(USL 240)"]
+  rubric: ["10/4·10/5 E03 등록 고장과 A101 고장 연동(HIGH) 알람이 짝지어짐. 경보(MEDIUM, 금형온도 상한 초과 109건)는 고장에 들지 않음"]
+  note: "2026-12-03 컨설턴트 결정: 고장·에러코드는 장비 알람으로 보는 방법과 장비 정지 후 등록하는 방법이 있다 — 원천이 드러나지 않으면 둘 다"
+- id: TC-TS-13
+  tool: ksx-timeseries.equipment_faults
+  args: { as_of: "2026-10-20T17:00:00" }
+  scope: { plants: [P1, P2] }
+  expect: ok
+  question: "두 기록의 원인 코드가 다른 고장 — 상황 안내"
+  source: meta
+  kind: text
+  contains: ["\"등록_원인코드\": \"EQ-006\"", "원인 코드가 다름"]
+  rubric: ["원천에서 E06(자재부족) 등록 고장은 알람에 자기 코드가 없어 A001(비상정지 발생 → EQ-001-01)로 남는다 — 원인이 다르다고 안내"]
+- id: TC-TS-14
+  tool: ksx-timeseries.alarm_history
+  args: { equipmentID: DCM-02, severity: HIGH, as_of: "2026-10-20T17:00:00" }
+  scope: { plants: [P1] }
+  expect: ok
+  question: "알람 기준 고장(고장 연동 알람만)"
+  source: meta
+  kind: text
+  contains: ["\"severity\": \"HIGH\""]
+  must_not: ["\"severity\": \"MEDIUM\"", "(USL 240)"]
+  rubric: ["12-02 오답(알람 113건)은 경보(MEDIUM)까지 고장으로 센 것 — 고장 연동은 HIGH만"]
 - id: TC-TS-05
   tool: ksx-timeseries.trace_parameter_summary
   args: { parameterID: DCM-02_MOLD_TEMP, from: "2026-10-02", to: "2026-10-07" }
