@@ -10,6 +10,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 import json
 import urllib.error
 import os
@@ -27,6 +28,7 @@ from .pipeline import Pipeline
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 TTL = 1800
+log = logging.getLogger("ksxchat")
 
 
 def build(cc: ChatConfig, verifier: Verifier | None = None) -> Starlette:
@@ -44,9 +46,12 @@ def build(cc: ChatConfig, verifier: Verifier | None = None) -> Starlette:
         async with lock:
             now = time.time()
             for k, (h, at) in list(hubs.items()):
-                if now - at > TTL:
+                if now - at > TTL or not getattr(h, "alive", True):   # 오래됐거나 도구 서버 연결이 끊긴 허브는 닫고 새로
                     hubs.pop(k)
-                    await h.close()
+                    try:
+                        await h.close()
+                    except Exception as e:  # noqa: BLE001 — 낡은 허브 정리 실패가 새 질문을 막지 않게
+                        log.warning("허브 닫기 실패(무시): %s", e)
             if key in hubs:
                 h, _ = hubs[key]
             else:
