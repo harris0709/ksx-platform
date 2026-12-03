@@ -50,6 +50,33 @@ def _limit(ctx: Context) -> str:
     return f"사용자 권한 제한(공장 {pl}) 범위 밖입니다" if pl else "사용자 권한 제한 범위 밖입니다"
 
 
+
+def _error_codes(ctx: Context, code: str) -> tuple[list[str], str | None]:
+    """질문의 알람 코드 → 원장 ErrorCode 목록.
+    원천 코드(MES A101)는 S2 대응표로 표준 코드(EQ-003-01)로, 상위 코드(EQ-003 온도 이상)는 하위 코드(EQ-003-01 …)까지.
+    원장 어디에도 없는 코드면 행 0("한 번도 없음"처럼 읽힘) 대신 not_found + 원장 코드 목록(2026-12-03 PC: A101 → 0행 → '발생 안 함' 오답)."""
+    from .ontology import code_labels, code_map
+    have = {r["ErrorCode"]: r["msg"] for r in _rows(ctx, 'select "ErrorCode", min("ErrorMessage") as msg from ksx."Alarm" '
+                                                         'where "AlarmID" like \'%-ON\' group by 1 order by 1')}
+    key = str(code).strip()
+    std, note = key, None
+    if key not in have and not any(c.startswith(key + "-") for c in have):
+        src = {}
+        for v, srcs in (code_map(ctx).get("EquipmentErrorCode") or {}).items():
+            for x in srcs:
+                src.setdefault(x.split(" ", 1)[-1].split("(", 1)[0].upper(), v)
+        if key.upper() in src:
+            std = src[key.upper()]
+            note = f"원천 코드 {key} → 원장 표준 코드 {std}(S2 공통코드 대응)"
+    codes = [c for c in have if c == std or c.startswith(std + "-")]
+    if not codes:
+        labels = code_labels(ctx).get("EquipmentErrorCode") or {}
+        raise ToolError("not_found", f"알람 오류 코드 {key}은(는) 원장에 없거나 {_limit(ctx)} — 원장 코드(표준) 중에서 고르세요",
+                        suggest=[f"{c} {labels.get(c, '')}".strip() for c in have][:40])
+    if len(codes) > 1 or codes[0] != std:
+        note = (note + " · " if note else "") + f"{std} 하위 코드 포함: {', '.join(codes)}"
+    return codes, note
+
 def _need_param(ctx: Context, parameterID: str) -> dict:
     """파라미터가 (범위 안에서) 없으면 행 0 대신 오류 + 고를 수 있는 파라미터 ID.
     목록은 조회 계정·RLS로 보이는 것만이라 범위 밖 설비의 존재를 드러내지 않는다."""
@@ -140,8 +167,9 @@ def alarm_history(ctx: Context, equipmentID: str | None = None, open_only: bool 
                         suggest=vis[:40])
     now = _ts(as_of, "as_of") or ctx.sql_now()
     f, t = _ts(kw.get("from"), "from"), _ts(kw.get("to"), "to")
+    codes, code_note = _error_codes(ctx, errorCode) if errorCode else ([], None)
     cond = ([f'a."EquipmentID" = {_lit(equipmentID)}'] if equipmentID else []) + \
-           ([f'a."ErrorCode" = {_lit(errorCode)}'] if errorCode else []) + [f'a."EventDateTime" <= {now}'] + \
+           ([f'a."ErrorCode" in ({", ".join(_lit(c) for c in codes)})'] if codes else []) + [f'a."EventDateTime" <= {now}'] + \
            ([f'a."EventDateTime" >= {f}'] if f else []) + ([f'a."EventDateTime" < {t}'] if t else [])
     sql = f"""
 select a."AlarmID" as "alarmID", a."EquipmentID", a."ErrorCode", a."EventDateTime",
@@ -153,12 +181,10 @@ from ksx."Alarm" a where {' and '.join(cond)} and a."AlarmID" like '%-ON'"""
     rows = _rows(ctx, sql + " order by 4")
     prov = {"store": "원장 Alarm(발생 -ON · 해제 -OFF)", "equipment": equipmentID, "errorCode": errorCode,
             "as_of": as_of or ctx.as_of or "now", "open_only": bool(open_only)}
+    if code_note:
+        prov["errorCode_resolved"] = code_note
     if ignored:
         prov["ignored_equipmentID"] = f"{ignored}은(는) 설비 ID가 아님 — 오류 코드로만 조회"
-    if not rows and errorCode:
-        # 원천 알람 코드(A101 등)는 원장에서 표준 코드(EQ-xxx)로 바뀌었다 — 범위 안 코드·메시지를 보여 고르게 한다
-        prov["error_codes"] = [f'{r["ErrorCode"]} {r["msg"] or ""}'.strip() for r in _rows(ctx,
-            'select distinct "ErrorCode", "ErrorMessage" as msg from ksx."Alarm" where "AlarmID" like \'%-ON\' order by 1, 2 limit 40')]
     return result(rows, prov, ctx.scope.describe(), False)
 
 

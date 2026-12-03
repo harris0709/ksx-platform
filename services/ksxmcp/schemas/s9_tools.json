@@ -104,7 +104,7 @@
      "type": "object",
      "properties": {
       "equipmentID": {"type": "string", "description": "설비 ID"},
-      "errorCode": {"type": "string", "description": "알람 오류 코드(예: A101) — 설비 없이 코드로도 조회"},
+      "errorCode": {"type": "string", "description": "알람 오류 코드 — 원장 표준 코드(예: EQ-003-01 금형온도 상한 초과). 원천 코드(A101)·상위 코드(EQ-003 온도 이상 → 하위 포함)도 받음. 설비 없이 코드로도 조회"},
       "open_only": {"type": "boolean", "default": false},
       "as_of": {"type": "string", "description": "기준 시각(기본: 현재)"},
       "from": {"type": "string"},

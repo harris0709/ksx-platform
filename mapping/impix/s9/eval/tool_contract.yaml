@@ -387,6 +387,28 @@
     select a."AlarmID" as "alarmID", a."ErrorCode", a."EventDateTime" from ksx."Alarm" a
     where a."EquipmentID" = 'CNC-03' and a."AlarmID" like '%-ON' and a."EventDateTime" <= :as_of
       and not exists (select 1 from ksx."Alarm" b where b."AlarmID" = replace(a."AlarmID", '-ON', '-OFF') and b."EventDateTime" <= :as_of)
+- id: TC-TS-06
+  tool: ksx-timeseries.alarm_history
+  args: { equipmentID: DCM-02, errorCode: A101, as_of: "2026-10-20T17:00:00" }
+  scope: { plants: [P1] }
+  expect: ok
+  question: "원천 알람 코드로 — DCM-02 금형온도 상한 초과(A101)"
+  source: meta
+  kind: text
+  contains: ["EQ-003-01", "원천 코드 A101 → 원장 표준 코드 EQ-003-01"]
+  must_not: ['"ErrorCode": "EQ-008"']
+  rubric: ["원천 코드 A101을 S2 대응표로 원장 표준 코드 EQ-003-01로 바꿔 찾는다 — 건수는 Q-SC04-08이 본다"]
+  note: "④ 실측 보완(2026-12-03): 전에는 A101 그대로 찾아 0행 → 모델이 '한 번도 발생 안 함'으로 답함"
+- id: TC-TS-07
+  tool: ksx-timeseries.alarm_history
+  args: { errorCode: Z999 }
+  scope: { plants: [P1] }
+  expect: error
+  code: not_found
+  question: "원장에 없는 알람 코드"
+  source: meta
+  kind: text
+  rubric: ["행 0('발생 안 함') 대신 not_found + 원장 코드 목록 — 모델이 코드를 고쳐 부르게"]
 - id: TC-TS-05
   tool: ksx-timeseries.trace_parameter_summary
   args: { parameterID: DCM-02_MOLD_TEMP, from: "2026-10-02", to: "2026-10-07" }
