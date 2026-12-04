@@ -204,6 +204,8 @@ class Dictionary:
             out += self.views.get("_fault_rule") or []
         if {"OperationEnd", "ProductionPerformance", "ProductIncoming", "Lot", "ProductionPerformanceItem"} & set(nouns):
             out += self.views.get("_production_rule") or []
+        if {"ProductionPerformanceQuality", "OperationEnd", "ProductionPerformance"} & set(nouns):
+            out += self.views.get("_defect_rule") or []
         if {"Lot", "LotInventory", "Inventory", "ProductRelease"} & set(nouns):
             out += self.views.get("_inventory_rule") or []
         return out

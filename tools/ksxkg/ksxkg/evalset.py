@@ -233,6 +233,8 @@ def tools_for(q: dict) -> list[str]:
         t += ["ksx-timeseries.equipment_faults"]   # 고장: 등록 기준 + 알람 기준(2026-12-03 컨설턴트 결정)
     if nouns & {"OperationEnd", "ProductionPerformance", "ProductIncoming"}:
         t += ["ksx-ledger.production_output"]
+    if nouns & {"ProductionPerformanceQuality"}:
+        t += ["ksx-ledger.defect_breakdown"]       # 불량: 총계 = 완공 불량, 유형별 = 불량코드 유형별(2026-12-04 컨설턴트 결정)
     if nouns & {"Lot", "LotInventory", "ProductRelease"}:
         t += ["ksx-ledger.lot_quantity"]           # LOT 양품·잔량·재고(2026-12-04 컨설턴트 정의)      # 생산량: MES 마지막 공정 기준 + ERP 생산입고(2026-12-03 컨설턴트 결정 (나))
     t += ["ksx-ledger.sql_query", "ksx-ledger.get_struct", "ksx-ledger.get_bom_tree"]   # 원장 전용 도구도 원장 조회

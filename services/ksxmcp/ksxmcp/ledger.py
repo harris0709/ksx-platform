@@ -573,6 +573,73 @@ where {w} order by 1"""
     return result(rows, prov, ctx.scope.describe(), False)
 
 
+def defect_breakdown(ctx: Context, operationID: str | None = None, itemID: str | None = None, lotID: str | None = None,
+                     **kw) -> dict:
+    """불량 — 공정별 총계는 완공 불량(OperationEnd.DefectQuantity ← tb_trk_out.ng_qty), 유형별은 불량코드 유형별 기록
+    (ProductionPerformanceQuality ← tb_qc_defect). 유형 기록이 총계보다 적으면 그 나머지를 '유형 미상'으로(2026-12-04 컨설턴트 결정).
+    두 기록은 같은 완공(trk_out_id)으로 잇는다: OperationEndID 'TO-n' ↔ ProductionPerformanceID 'PP-n'."""
+    f, t = _day(kw.get("from"), "from"), _day(kw.get("to"), "to")
+    lit = lambda v: "'" + str(v).replace("'", "''") + "'"
+    w = []
+    if operationID:
+        w.append(f'o."OperationID" = {lit(operationID)}')
+    if itemID:
+        w.append(f'k."ItemID" = {lit(itemID)}')
+    if lotID:
+        w.append(f'o."LotID" = {lit(lotID)}')
+    if f:
+        w.append(f'o."OperationEndTime" >= {f}')
+    if t:
+        w.append(f'o."OperationEndTime" < {t}')
+    sql = f"""
+with oe as (
+  select o."OperationEndID", o."OperationID", o."DefectQuantity"
+  from ksx."OperationEnd" o join ksx."Lot" k on k."LotID" = o."LotID"
+  where {" and ".join(w) or "true"}),
+tot as (select "OperationID", sum("DefectQuantity") as q, count(*) as n from oe group by 1),
+typ as (
+  select oe."OperationID", p."DefectTypeCode", p."DefectTypeDetailCode", sum(p."DefectTypeQuantity") as q
+  from oe join ksx."ProductionPerformanceQuality" p on p."ProductionPerformanceID" = 'PP-' || substr(oe."OperationEndID", 4)
+  group by 1, 2, 3)
+select t."OperationID" as "공정", t.q as "공정_완공불량", y."DefectTypeCode" as "불량유형", y."DefectTypeDetailCode" as "불량코드",
+       y.q as "수량"
+from tot t left join typ y on y."OperationID" = t."OperationID"
+order by 1, y.q desc nulls last"""
+    try:
+        raw = ledger_rows(ctx, sql)
+    except DbError as e:
+        raise db_error(e)
+    from .ontology import code_labels
+    names = code_labels(ctx)
+    rows, by_op = [], {}
+    for r in raw:
+        by_op.setdefault(r["공정"], {"tot": r["공정_완공불량"], "types": []})
+        if r.get("불량코드") is not None:
+            by_op[r["공정"]]["types"].append(r)
+    for op, d in by_op.items():
+        tot = float(d["tot"] or 0)
+        typed = sum(float(x["수량"] or 0) for x in d["types"])
+        for x in d["types"]:
+            rows.append({"공정": op, "공정_완공불량": d["tot"], "불량유형": x["불량유형"],
+                         "불량유형명": (names.get("DefectTypeCode") or {}).get(x["불량유형"]),
+                         "불량코드": x["불량코드"], "불량코드명": (names.get("DefectTypeDetailCode") or {}).get(x["불량코드"]),
+                         "수량": x["수량"]})
+        if tot - typed > 0:
+            rows.append({"공정": op, "공정_완공불량": d["tot"], "불량유형": None, "불량유형명": "유형 미상", "불량코드": None,
+                         "불량코드명": "유형 미상", "수량": tot - typed,
+                         "안내": f"{op} 완공 불량 {tot:,.0f}개 중 {tot - typed:,.0f}개는 불량코드 유형 기록이 없음(유형 미상)"})
+        elif typed > tot:
+            rows.append({"공정": op, "공정_완공불량": d["tot"], "불량유형": None, "불량유형명": None, "불량코드": None,
+                         "불량코드명": None, "수량": None,
+                         "안내": f"{op} 유형별 합 {typed:,.0f}개가 완공 불량 {tot:,.0f}개보다 많음 — 기록 확인 필요"})
+    prov = {"store": "원장 OperationEnd(완공 불량) + ProductionPerformanceQuality(불량코드 유형별)",
+            "views": {"총계": "OperationEnd.DefectQuantity ← mes.tb_trk_out.ng_qty(완공 불량)",
+                      "유형별": "ProductionPerformanceQuality.DefectTypeQuantity ← mes.tb_qc_defect(불량코드별), 같은 완공(trk_out_id)으로 연결"},
+            "rule": "2026-12-04 컨설턴트 결정: 불량 수량 총계는 완공 불량, 유형별은 불량코드 유형별 기록 — 기록이 없는 나머지는 '유형 미상'으로 안내",
+            "operation": operationID, "item": itemID, "lot": lotID, "from": kw.get("from"), "to": kw.get("to")}
+    return result(rows, prov, ctx.scope.describe(), False)
+
+
 TOOLS = {"sql_query": sql_query, "get_struct": get_struct, "get_bom_tree": get_bom_tree,
          "get_cleansing_history": get_cleansing_history, "production_output": production_output,
-         "lot_quantity": lot_quantity}
+         "lot_quantity": lot_quantity, "defect_breakdown": defect_breakdown}

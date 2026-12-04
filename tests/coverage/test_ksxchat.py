@@ -424,6 +424,20 @@ def test_inventory_view():
     assert c("E261016B1 양품은 195개입니다[R1].", [lot], "E261016B1 양품 몇 개 나왔어?")["ok"]          # 양품수량은 MES
 
 
+
+def test_defect_view():
+    """2026-12-04 컨설턴트 결정: 불량 총계는 완공 불량, 유형별은 불량코드 유형별 — 유형 미상은 밝힌다."""
+    c = check.check
+    typ = {"tool": "sql_query", "rows": [{"q": 166}], "error": None,
+           "provenance": {"sql": 'select sum("DefectTypeQuantity") as q from ksx."ProductionPerformanceQuality"'}}
+    r = c("10월 불량은 166개입니다[R1].", [typ], "10월 불량 몇 개야?")
+    assert not r["ok"] and any("완공 불량" in p for p in r["problems"])
+    db = {"tool": "defect_breakdown", "error": None, "rows": [
+        {"공정": "A200", "불량코드명": "누설", "수량": 166}, {"공정": "P100", "불량코드명": "유형 미상", "수량": 45}]}
+    assert not c("A200 누설 166개입니다[R1].", [db], "10월 불량 유형별로 알려줘")["ok"]
+    assert c("A200 누설 166개, P100 45개는 유형 미상입니다[R1].", [db], "10월 불량 유형별로 알려줘")["ok"]
+
+
 if __name__ == "__main__":     # 맨 끝에 둔다 — 중간에 두면 그 아래 시험은 스크립트 실행(CI)에서 빠진다
     for name, fn in list(globals().items()):
         if name.startswith("test_"):

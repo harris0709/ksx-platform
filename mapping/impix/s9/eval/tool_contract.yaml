@@ -163,6 +163,17 @@
   contains: ["양품잔량", "ERP_LOT재고", "양품 잔량 = 양품수량 − 출고수량", "\"출고건수\": 1"]
   must_not: ["ERP LOT 재고(", "총생산량 − 불량수량("]
   rubric: ["2026-12-04 컨설턴트 정의: 양품 195 − 10/20 C002 출고 71 = 잔량 124 = ERP LOT 재고 124 — MES 생산수량(195)은 재고가 아니다"]
+- id: TC-LED-15
+  tool: ksx-ledger.defect_breakdown
+  args: { from: "2026-10-01", to: "2026-11-01" }
+  scope: { plants: [P1, P2] }
+  expect: ok
+  question: "10월 공정별 불량 — 총계는 완공 불량, 유형별은 불량코드, 유형 기록이 없으면 유형 미상"
+  source: meta
+  kind: text
+  contains: ["유형 미상", "\"공정\": \"P100\"", "\"공정\": \"A100\"", "불량코드명", "완공 불량"]
+  must_not: ["보다 많음"]
+  rubric: ["2026-12-04 컨설턴트 결정: 유형별로 물으면 불량코드 유형별 — A100·P100은 유형 기록이 없어 유형 미상"]
 - id: TC-LED-02
   tool: ksx-ledger.sql_query
   args: { sql: 'update ksx."Lot" set "Note" = $$x$$ where false' }

@@ -129,14 +129,14 @@ def test_materialize_delete_limit():
 
 
 def test_tool_schemas_match_contract():
-    """스키마(S4 + S9) 20종 = 구현 = 도구 계약에 나오는 도구, 모든 도구 설명에 범위 주입 문구."""
+    """스키마(S4 + S9) 21종 = 구현 = 도구 계약에 나오는 도구, 모든 도구 설명에 범위 주입 문구."""
     sch = {}
     for p in ("ontologies/catalog/tools/ksx-ontology.json", "ontologies/catalog/tools/ksx-ledger.json"):
         d = json.load(open(os.path.join(ROOT, p), encoding="utf-8"))
         sch.setdefault(d["server"], {}).update({t["name"]: t for t in d["tools"]})
     for s, ts in json.load(open(os.path.join(ROOT, "services/ksxmcp/schemas/s9_tools.json"), encoding="utf-8"))["servers"].items():
         sch.setdefault(s, {}).update({t["name"]: t for t in ts})
-    assert sum(len(v) for v in sch.values()) == 20                                     # + equipment_faults·production_output·lot_quantity(2026-12-03~04)
+    assert sum(len(v) for v in sch.values()) == 21                                     # + equipment_faults·production_output·lot_quantity·defect_breakdown(2026-12-03~04)
     import yaml
     used = {q["tool"] for q in yaml.safe_load(open(os.path.join(ROOT, "mapping/impix/s9/eval/tool_contract.yaml"), encoding="utf-8"))}
     assert used == {f"{s}.{n}" for s, ts in sch.items() for n in ts}, used ^ {f"{s}.{n}" for s, ts in sch.items() for n in ts}
@@ -299,6 +299,13 @@ def test_lot_quantity_args():
     """LOT 수량 도구(2026-12-04 컨설턴트 정의) — LOT 또는 품목이 있어야(저장소 전에 거른다)."""
     assert _code(ledger.lot_quantity, _ctx(["P2"])) == "invalid_args"
     assert "lot_quantity" in ledger.TOOLS
+
+
+
+def test_defect_breakdown_args():
+    """불량 도구(2026-12-04 컨설턴트 결정) — 기간은 날짜만, ksx-ledger 도구."""
+    assert _code(ledger.defect_breakdown, _ctx(["P1"]), **{"from": "10월"}) == "invalid_args"
+    assert "defect_breakdown" in ledger.TOOLS
 
 
 if __name__ == "__main__":     # 맨 끝에 둔다 — 중간에 두면 그 아래 시험은 스크립트 실행(CI)에서 빠진다

@@ -167,6 +167,7 @@ def check(text: str, sources: list[dict], question: str = "") -> dict:
     problems += source_view_problems(question, text, sources)
     problems += production_view_problems(question, text, sources)
     problems += inventory_view_problems(question, text, sources)
+    problems += defect_view_problems(question, text, sources)
     return {"ok": not problems, "problems": problems, "numbers": len(nums), "unsupported": unsupported, "cited": cited}
 
 
@@ -206,6 +207,8 @@ def source_nouns(src: dict) -> set[str]:
         return {"Alarm"}
     if tool == "production_output":
         return {"OperationEnd", "ProductIncoming"}
+    if tool == "defect_breakdown":
+        return {"OperationEnd", "ProductionPerformanceQuality"}
     if tool == "lot_quantity":
         return {"Lot", "ProductRelease", "LotInventory"}
     sql = str((src.get("provenance") or {}).get("sql") or "")
@@ -259,6 +262,28 @@ def inventory_view_problems(question: str, text: str, sources: list[dict]) -> li
     if used and "Lot" in used and not {"LotInventory", "Inventory"} & used:
         return ["재고를 MES LOT 생산수량(양품수량, 출고 미반영)으로 답함 — 재고는 ERP LOT 재고가 기준(lot_quantity)"]
     return []
+
+
+DEFECT_Q = re.compile(r"불량")
+DEFECT_TYPE_Q = re.compile(r"유형|종류|코드별|어떤\s*불량|무슨\s*불량|원인별")
+
+
+def defect_view_problems(question: str, text: str, sources: list[dict]) -> list[str]:
+    """불량 총계는 완공 불량, 유형별은 불량코드 유형별 기록(2026-12-04 컨설턴트 결정). 유형별 기록만 근거로 총계를 답하거나,
+    유형 미상이 있는 결과를 받고도 답에 밝히지 않으면 되돌린다."""
+    q = question or ""
+    if not DEFECT_Q.search(q) or not sources:
+        return []
+    cited = {int(c) for c in CITE.findall(text or "")}
+    srcs = [s for i, s in enumerate(sources) if i + 1 in cited and not s.get("error")]
+    used = set().union(*[source_nouns(s) for s in srcs] or [set()])
+    out = []
+    if not DEFECT_TYPE_Q.search(q) and used and "ProductionPerformanceQuality" in used and "OperationEnd" not in used:
+        out.append("불량 총계를 유형별 기록 합으로 답함 — 총계는 완공 불량(OperationEnd)이 기준(defect_breakdown)")
+    unknown = any(r.get("불량코드명") == "유형 미상" for s in srcs if s.get("tool") == "defect_breakdown" for r in s.get("rows") or [])
+    if DEFECT_TYPE_Q.search(q) and unknown and "미상" not in (text or ""):
+        out.append("유형 기록이 없는 불량(유형 미상)을 답에 밝히지 않음")
+    return out
 
 def source_view_problems(question: str, text: str, sources: list[dict]) -> list[str]:
     """같은 현상을 두 원천이 기록할 때(고장: 등록 기준 EquipmentState · 알람 기준 Alarm) 질문자가 염두에 둔 원천을 따른다

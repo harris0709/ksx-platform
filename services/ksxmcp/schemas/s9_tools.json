@@ -60,6 +60,21 @@
      },
      "additionalProperties": false
     }
+   },
+   {
+    "name": "defect_breakdown",
+    "description": "불량 — 공정별 완공 불량 총계와 불량코드 유형별 수량(불량유형·불량코드와 이름)을 함께. 유형 기록이 총계보다 적으면 나머지를 '유형 미상' 행으로 안내. 불량 수량 총계는 완공 불량, 유형별로 물으면 불량코드 유형별이 기준(컨설턴트 결정). 출력은 {rows, provenance(views·rule), scope, truncated}. 회사·사업장·공장은 입력으로 받지 않고 토큰 클레임에서 주입한다(구현안내서 12.2).",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "operationID": {"type": "string", "description": "공정 ID(예: A200)"},
+      "itemID": {"type": "string", "description": "품목 ID"},
+      "lotID": {"type": "string", "description": "LOT ID"},
+      "from": {"type": "string", "description": "시작일 YYYY-MM-DD(포함, 완공 시각 기준)"},
+      "to": {"type": "string", "description": "끝일 YYYY-MM-DD(제외)"}
+     },
+     "additionalProperties": false
+    }
    }  ],
   "ksx-kpi": [
    {
