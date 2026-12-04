@@ -3,5 +3,5 @@ min_defect_rate: 0.02     # R-100: 불량률 기준
 due_within_days: 7        # R-100: 납기까지 남은 일수
 specout_call: 3           # R-021: 이탈 구간 시작 뒤 burst_minutes 안 이탈 횟수 기준(SOP-DC-001 3절 · STD-WI-DC specout_call)
 burst_minutes: 60         # R-021: 반복 판단 창(분)
-leak_operation: "A200"    # R-022: 누설시험 공정 ID(기업마다 — IMPIX A200)
+leak_operation: A200      # R-022: 누설시험 공정 ID(기업마다 — IMPIX A200)
 leak_hold_rate: 0.05      # R-022: LOT 보류 기준 누설 불량률(SOP-LT-005 3절 · STD-WI-LT hold_rate)
