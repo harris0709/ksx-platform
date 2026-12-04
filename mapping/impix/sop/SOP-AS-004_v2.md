@@ -5,6 +5,7 @@ status: 현행
 title: 펌프 조립 작업표준
 effective: 2025-01-06
 owner: D120
+standard: STD-WI-AS
 nouns: [Operation, Equipment, ProductionPerformanceItem, Lot, BOM]
 links: [Operation:A100, Equipment:ASM-01, Equipment:ASM-02, ItemMaster:EWP-A100, ItemMaster:EWP-B200, ItemMaster:IMP-A100, ItemMaster:MTR-12V, ItemMaster:PCB-EWP12, ItemMaster:SEAL-M18, ItemMaster:CON-3P, Department:D120]
 ---

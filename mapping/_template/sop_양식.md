@@ -6,6 +6,7 @@ title: "<제목>"
 effective: "<시행일 YYYY-MM-DD>"
 retired: "<폐기일 — 폐기 판만, 아니면 이 줄 삭제>"
 owner: "<주관 부서 ID>"
+standard: "<따르는 산업 표준 SOP 번호 — 예 STD-WI-DC (standards/sop). 없는 문서는 sopkit render로 원본에서 만든다>"
 nouns: ["<관련 표준 명사>", "<…>"]
 links: ["<라벨>:<식별값>", "<…>"]   # 지식 그래프 개체(예: Equipment:DCM-02). 못 찾으면 ksxkg sync가 실패한다
 ---

@@ -5,6 +5,7 @@ status: 현행
 title: 수입검사 기준
 effective: 2024-03-04
 owner: D210
+standard: STD-MM-02
 nouns: [SupplierInspectionResult, CorrectiveActionRequest, CorrectiveActionResult, VendorPartyMaster, GoodsReceipt]
 links: [VendorPartyMaster:V001, VendorPartyMaster:V003, ItemMaster:IMP-A100, ItemMaster:CON-3P, ItemMaster:PCB-EWP24]
 ---

@@ -6,6 +6,7 @@ title: 다이캐스팅 작업표준(구판)
 effective: 2021-05-03
 retired: 2026-07-01
 owner: D110
+standard: STD-WI-DC
 nouns: [Operation, Equipment, TraceParameter]
 links: [Operation:P100, Equipment:DCM-01, Equipment:DCM-02, Equipment:DCM-03, Equipment:DCM-04]
 ---

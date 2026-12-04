@@ -5,6 +5,7 @@ status: 현행
 title: 누설시험 표준
 effective: 2025-01-06
 owner: D210
+standard: STD-WI-LT
 nouns: [Operation, Equipment, ProductionPerformanceQuality, Lot, TraceParameter]
 links: [Operation:A200, Equipment:LKT-01, Equipment:LKT-02, ItemMaster:EWP-A100, ItemMaster:EWP-B200]
 ---
