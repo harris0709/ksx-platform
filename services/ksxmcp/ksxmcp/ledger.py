@@ -464,7 +464,8 @@ def _day(v, name):
 
 
 def production_output(ctx: Context, itemID: str | None = None, **kw) -> dict:
-    """생산량 — MES 마지막 공정 완공 양품이 기본, ERP 생산입고(MES 실적 인터페이스)를 함께(2026-12-03 컨설턴트 결정 (나)).
+    """생산량 — MES 마지막 공정 완공 양품(현장관리용)과 ERP 생산입고(재고·원가 확정용, MES 실적 인터페이스)를 함께
+    (2026-12-03 컨설턴트 결정 (나), 2026-12-04 역할 보완).
     마지막 공정은 라우팅의 마지막 공정 표시(RoutingLine.LastOperationIndicator) — EWP는 포장(최종검사 뒤 양품을 포장).
     MES 마지막 공정 실적과 ERP 생산 실적은 맞아야 하므로, 다르면 그 차이를 안내한다. 창고 입고 시기는 다를 수 있어 ERP 입고를 기준으로 삼지 않는다."""
     f, t = _day(kw.get("from"), "from"), _day(kw.get("to"), "to")
@@ -497,11 +498,11 @@ from mes m full join erp e on e."ItemID" = m."ItemID" order by 1"""
     for r in rows:
         d = r.get("차이") or 0
         r["안내"] = None if not d else (
-            f"MES 마지막 공정 실적과 ERP 생산입고가 {d:+,.0f} 다름 — 두 실적은 맞아야 하므로 인터페이스 반영(시점·누락)을 확인")
+            f"MES 마지막 공정 실적(현장)과 ERP 생산입고(재고·원가 확정)가 {d:+,.0f} 다름 — 두 실적은 맞아야 하므로 인터페이스 반영(입고 시점·누락)을 확인")
     prov = {"store": "원장 OperationEnd(마지막 공정) + ProductIncoming",
-            "views": {"기본(MES)": "MES 마지막 공정 완공 양품 — OperationEnd ← mes.tb_trk_out, 마지막 공정은 라우팅 RoutingLine.LastOperationIndicator",
-                      "함께(ERP)": "ERP 생산입고 — ProductIncoming ← erp.tb_pp_rcpt(생산입고, MES 실적 인터페이스)"},
-            "rule": "2026-12-03 컨설턴트 결정: 생산량은 MES 마지막 공정 실적이 기본, ERP는 한 줄. 둘은 맞아야 하며 다르면 안내",
+            "views": {"MES 공정실적(현장관리용)": "MES 마지막 공정 완공 양품 — OperationEnd ← mes.tb_trk_out, 마지막 공정은 라우팅 RoutingLine.LastOperationIndicator",
+                      "ERP 생산입고(재고·원가 확정용)": "ProductIncoming ← erp.tb_pp_rcpt(생산입고, MES 실적 인터페이스)"},
+            "rule": "컨설턴트 결정: 생산 수량은 용도로 기준을 고른다 — 현장 생산량은 MES 마지막 공정 실적, 재고·원가 확정은 ERP 생산입고(2026-12-04). 용도가 드러나지 않으면 MES 기본·ERP 한 줄(2026-12-03 (나)). 둘은 맞아야 하며 다르면 안내",
             "item": itemID, "from": kw.get("from"), "to": kw.get("to")}
     return result(rows, prov, ctx.scope.describe(), False)
 

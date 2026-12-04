@@ -211,10 +211,12 @@ def source_nouns(src: dict) -> set[str]:
 
 PROD_Q = re.compile(r"생산량|생산\s*수량|(?:만들었|생산했|생산\s*실적|나왔).*(?:몇|얼마|수량)|(?:몇|얼마).*(?:만들었|생산했|나왔)|생산\s*실적(?:은|는|이|을)?\s*(?:알려\s*줘|보여\s*줘)?\s*\??\s*$")   # 수량을 묻는 생산 질문만
 PROD_EXPLICIT = re.compile(r"완공|생산\s*입고|입고\s*수량|창고\s*입고")
+PROD_ERP_Q = re.compile(r"재고|원가|마감|결산|확정|회계")   # 재고·원가 확정 용도 — ERP 생산입고가 기준(2026-12-04 컨설턴트 보완)
 
 
 def production_view_problems(question: str, text: str, sources: list[dict]) -> list[str]:
-    """생산량(원천이 드러나지 않음) — MES 마지막 공정 완공 양품이 기준, ERP 생산입고는 한 줄(2026-12-03 컨설턴트 결정:
+    """생산 수량은 용도로 원천을 고른다 — MES 공정실적은 현장관리용, ERP 생산입고는 재고·원가 확정용(2026-12-04 보완).
+    용도가 드러나지 않으면 MES 마지막 공정 완공 양품이 기준, ERP 생산입고는 한 줄(2026-12-03 컨설턴트 결정:
     포장은 최종검사 후 양품을 포장한 것이라 MES 마지막 공정 실적과 ERP 실적은 맞아야 하나, 입고 시기는 다를 수 있다)."""
     q = question or ""
     if not PROD_Q.search(q) or PROD_EXPLICIT.search(q) or not sources:
@@ -224,10 +226,16 @@ def production_view_problems(question: str, text: str, sources: list[dict]) -> l
     if not used:
         return []
     out = []
+    if PROD_ERP_Q.search(q):            # 재고·원가 확정용 생산 수량 — ERP 생산입고가 기준, MES 실적 한 줄
+        if "ProductIncoming" not in used:
+            out.append("재고·원가 확정용 생산 수량은 ERP 생산입고(ProductIncoming)가 기준인데 근거가 아님")
+        if not re.search(r"MES|완공|공정\s*실적", text or ""):
+            out.append("재고·원가 기준 생산 수량 답에 MES 공정실적(현장) 한 줄이 없음")
+        return out
     if not {"OperationEnd", "ProductionPerformance"} & used:
-        out.append("생산량은 MES 마지막 공정 완공 양품(OperationEnd)이 기준인데 근거가 아님")
+        out.append("생산량은 MES 마지막 공정 완공 양품(OperationEnd, 현장관리용)이 기준인데 근거가 아님")
     if "입고" not in (text or ""):
-        out.append("생산량 답 끝에 ERP 생산입고 기준 수량 한 줄이 없음")
+        out.append("생산량 답 끝에 ERP 생산입고(재고·원가 확정) 기준 수량 한 줄이 없음")
     return out
 
 

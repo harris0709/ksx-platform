@@ -396,6 +396,11 @@ def test_production_quantity_view():
     assert not r["ok"] and any("완공 양품" in p for p in r["problems"])                 # ERP 입고를 기준으로 답함
     assert not c("10월 EWP-A100은 7,600개입니다[R1].", [mes], q)["ok"]                      # ERP 한 줄 없음
     assert c("10월 생산입고는 7,200개입니다[R1].", [erp], "10월 EWP-A100 생산입고 수량은?")["ok"]   # 원천을 직접 물음
+    # 2026-12-04 보완: MES 공정실적은 현장관리용, ERP 생산입고는 재고·원가 확정용 — 재고·원가 용도면 ERP가 기준
+    qc = "10월 원가 마감용 EWP-A100 생산 수량은 몇 개야?"
+    assert c("원가 마감 기준(ERP 생산입고)은 7,200개입니다[R2]. MES 공정실적으로는 7,600개입니다[R1].", [mes, erp], qc)["ok"]
+    r = c("10월 EWP-A100은 7,600개입니다[R1].", [mes], qc)
+    assert not r["ok"] and any("재고·원가" in p for p in r["problems"])
 
 
 
