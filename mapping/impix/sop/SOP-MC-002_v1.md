@@ -5,6 +5,7 @@ status: 현행
 title: CNC 가공 작업표준
 effective: 2024-03-04
 owner: D110
+standard: STD-WI-MC
 nouns: [Operation, Equipment, TraceParameter, OperationEquipment]
 links: [Operation:P200, Equipment:CNC-01, Equipment:CNC-02, Equipment:CNC-03, Equipment:CNC-04, Equipment:CNC-05, Equipment:CNC-06, ItemMaster:HSG-A100]
 ---

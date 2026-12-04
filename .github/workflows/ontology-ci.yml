@@ -47,6 +47,8 @@ jobs:
         run: python tests/coverage/test_ksxmcp.py
       - name: ksxchat 회귀 시험(S9 ④ 답변 검사·토큰 검증·도구 이름·시스템 지시)
         run: pip install "PyJWT[crypto]>=2.8" "mcp>=1.9,<3" "jsonschema>=4.20" && python tests/coverage/test_ksxchat.py
+      - name: 산업 표준 SOP·기업 적용본 (sopkit check — 원본 유효성·적용본 최신·S1 차이 보고서)
+        run: PYTHONPATH=tools/sopkit python -m sopkit check --company mapping/impix && python tests/coverage/test_sopkit.py
       - name: S2 표준 매핑 완료 기준·최신 여부 (automap check)
         run: PYTHONPATH=tools/automap python -m automap check --plan mapping/impix/s2_plan.yaml
       - name: automap 회귀 시험

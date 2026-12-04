@@ -312,7 +312,8 @@ def test_s8_plan_and_documents():
         m, body = S.front_matter(open(f, encoding="utf-8").read())
         docs.setdefault(m["doc_id"], []).append((str(m["version"]), m["status"]))
         assert all(len(t) <= 800 for _, t in S.chunks(body, 500, 800))
-    assert sorted(docs["SOP-DC-001"]) == [("2", "폐기"), ("3", "현행")] and len(docs) == 10
+    assert sorted(docs["SOP-DC-001"]) == [("2", "폐기"), ("3", "현행")] and len(docs) == 36       # 산업 표준 SOP 체계 적용(2026-12-04)
+    assert sorted(docs["SOP-EQ-010"]) == [("1", "폐기"), ("2", "현행")]
     for c in by["documents"]:
         assert set(c["expected"]) <= set(docs)
         for mn in c.get("must_not") or []:

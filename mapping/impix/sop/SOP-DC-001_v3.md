@@ -5,6 +5,7 @@ status: 현행
 title: 다이캐스팅 작업표준
 effective: 2026-07-01
 owner: D110
+standard: STD-WI-DC
 nouns: [Operation, Equipment, TraceParameter, Lot, Alarm]
 links: [Operation:P100, Equipment:DCM-01, Equipment:DCM-02, Equipment:DCM-03, Equipment:DCM-04, ItemMaster:HSG-A100, ItemMaster:HSG-B200, ItemMaster:ALDC12, Department:D110]
 ---

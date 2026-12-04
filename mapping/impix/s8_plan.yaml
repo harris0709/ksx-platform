@@ -275,7 +275,26 @@ search_eval:
     - {id: D08, collection: documents, query: "CNC 스핀들 진동 관리 한계", expected: ["SOP-MC-002"]}
     - {id: D09, collection: documents, query: "세척수 온도 조건", expected: ["SOP-WS-003"]}
     - {id: D10, collection: documents, query: "조립 체결토크 규격", expected: ["SOP-AS-004"]}
-    - {id: D11, collection: documents, query: "설비 알람 A등급 대응", expected: ["SOP-EQ-010"]}
+    - {id: D11, collection: documents, query: "설비 HIGH 알람이 나면 어떻게 대응하나", expected: ["SOP-EQ-010"]}
     - {id: D12, collection: documents, query: "조립할 때 부품 LOT 기록 방법", expected: ["SOP-AS-004"]}
     - {id: D13, collection: documents, query: "누설 불량이 몰릴 때 원인 조사", expected: ["SOP-LT-005"]}
     - {id: D14, collection: documents, query: "폐기된 다이캐스팅 구판 작업표준", expected: ["SOP-DC-001"], must_not: ["SOP-DC-001@3"], filter: {"status": "폐기"}}
+    # 산업 표준 SOP 체계 적용본(2026-12-04) — 표준 원본(standards/sop)을 IMPIX 값으로 적용한 문서
+    - {id: D15, collection: documents, query: "계획보전은 언제 몇 시간 하나", expected: ["SOP-EQ-033"]}
+    - {id: D16, collection: documents, query: "MES 마지막 공정 완공 양품과 ERP 생산입고 대사", expected: ["SOP-PR-023"]}
+    - {id: D17, collection: documents, query: "보류 LOT을 ERP에 수기 입고한 예외 처리", expected: ["SOP-QA-006", "SOP-PR-023"], must_not: ["SOP-QA-006@1"]}
+    - {id: D18, collection: documents, query: "양품 잔량과 재고는 어떻게 다른가", expected: ["SOP-IM-019"]}
+    - {id: D19, collection: documents, query: "장기 체화 재고 판단 기준", expected: ["SOP-IM-022"]}
+    - {id: D20, collection: documents, query: "재고 실사 차이 조정 승인", expected: ["SOP-IM-021"]}
+    - {id: D21, collection: documents, query: "표준원가 개정 주기", expected: ["SOP-CO-030"]}
+    - {id: D22, collection: documents, query: "원가차이 분석 가격 차이 수량 차이 능률 차이", expected: ["SOP-CO-031"]}
+    - {id: D23, collection: documents, query: "공정 단계 원가로 불량 손실 금액 계산", expected: ["SOP-CO-032"]}
+    - {id: D24, collection: documents, query: "수요예측 정확도와 판매계획 S&OP", expected: ["SOP-SC-013"]}
+    - {id: D25, collection: documents, query: "착수 전 자재 가용성 점검 MRP", expected: ["SOP-SC-014"]}
+    - {id: D26, collection: documents, query: "단일 공급원 자재의 비상 계획", expected: ["SOP-SC-015"]}
+    - {id: D27, collection: documents, query: "직행률과 LOT 추적 수율의 차이", expected: ["SOP-QA-027"]}
+    - {id: D28, collection: documents, query: "불량코드 유형 기록이 없는 불량 유형 미상", expected: ["SOP-QA-026"]}
+    - {id: D29, collection: documents, query: "4M 변경 후 초품 검사", expected: ["SOP-PR-025"]}
+    - {id: D30, collection: documents, query: "원천 공장 코드를 표준 공장 ID로 대응", expected: ["SOP-DM-035"]}
+    - {id: D31, collection: documents, query: "최종검사 합격품 포장과 라벨 확인", expected: ["SOP-WI-036"]}
+    - {id: D32, collection: documents, query: "8D 시정조치 봉쇄 조치 기한", expected: ["SOP-QA-028"]}

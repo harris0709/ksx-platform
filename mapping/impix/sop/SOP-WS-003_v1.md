@@ -5,6 +5,7 @@ status: 현행
 title: 세척·외관검사 작업표준
 effective: 2024-03-04
 owner: D110
+standard: STD-WI-WS
 nouns: [Operation, Equipment, ProductionPerformanceQuality]
 links: [Operation:P300, Equipment:WSH-01]
 ---

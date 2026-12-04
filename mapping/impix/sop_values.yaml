@@ -1,0 +1,224 @@
+# IMPIX SOP 적용 값 — 산업 표준 SOP(standards/sop) 원본에 IMPIX 값을 넣어 적용본(mapping/impix/sop)을 만든다.
+#   python -m sopkit render --company mapping/impix      값 파일 → 적용본(generated: sopkit)
+#   python -m sopkit check  --company mapping/impix --write   S1 차이 보고서(S1_SOP적용현황.md)
+# 신규 기업: 이 파일을 복사해 문서 번호·부서·연결 개체·파라미터·고유 조항을 채운다. 이미 사내 문서가 있으면 mode: authored로 두고
+# 그 문서 머리말에 standard: STD-…를 단다. 값을 적지 않은 파라미터는 업계 권장값이 들어가고 차이 보고서에 표시된다.
+company: IMPIX
+effective: 2026-12-04
+owner: D300
+links: [Department:D300]
+
+# 표준 원본의 역할 이름 → IMPIX 부서(가상 기업 조직: 영업·구매·자재·원가·기준정보 기능을 생산관리팀이 겸한다 — 2026-12-04 가정)
+roles:
+  영업 부서: 생산관리팀(D300, 영업 겸임)
+  SCM 부서: 생산관리팀(D300)
+  SCM(생산관리) 부서: 생산관리팀(D300)
+  생산관리 부서: 생산관리팀(D300)
+  구매 부서: 생산관리팀(D300, 구매 겸임)
+  자재·물류 부서: 생산관리팀(D300, 자재·물류 겸임)
+  물류 부서: 생산관리팀(D300, 물류 겸임)
+  원가 부서: 생산관리팀(D300, 원가 겸임)
+  기준정보 관리 부서: 생산관리팀(D300)
+  자재·원가 부서: 생산관리팀(D300, 자재·원가 겸임)
+  자재·SCM 부서: 생산관리팀(D300)
+  생산관리(SCM) 부서: 생산관리팀(D300)
+  생산·품질 부서: 생산팀(D110·D120)과 품질경영팀(D200)
+  생산·설비 부서: 생산팀(D110·D120)과 설비보전팀(D130)
+  생산·구매 부서: 생산팀(D110·D120)과 생산관리팀(D300)
+  보전 부서: 설비보전팀(D130)
+  생산 작업자: 생산팀(D110·D120) 작업자
+  정보시스템 부서: 생산관리팀(D300)
+  기술(개발) 부서: 생산관리팀(D300, 기술 겸임)
+  문서 관리 부서: 품질경영팀(D200)
+  품질보증 부서: 품질보증파트(D210)
+  품질 부서: 품질경영팀(D200)
+  설비보전 부서: 설비보전팀(D130)
+  생산 부서: 주조가공팀(D110)·조립팀(D120)
+  주조 작업자: 주조가공팀(D110) 작업자
+  가공 작업자: 주조가공팀(D110) 작업자
+  세척 작업자: 주조가공팀(D110) 작업자
+  조립 작업자: 조립팀(D120) 작업자
+  시험 작업자: 조립팀(D120) 작업자
+  검사 작업자: 조립팀(D120) 작업자
+  포장 작업자: 조립팀(D120) 작업자
+
+docs:
+  # 사내 작성(기존 문서, 머리말 standard:로 연결)
+  STD-WI-DC: {mode: authored}     # SOP-DC-001 v3
+  STD-WI-MC: {mode: authored}     # SOP-MC-002
+  STD-WI-WS: {mode: authored}     # SOP-WS-003
+  STD-WI-AS: {mode: authored}     # SOP-AS-004 v2
+  STD-WI-LT: {mode: authored}     # SOP-LT-005 v2
+  STD-QA-02: {mode: authored}     # SOP-QA-006 v2(2026-12-04 개정)
+  STD-SD-02: {mode: authored}     # SOP-QA-007
+  STD-MM-02: {mode: authored}     # SOP-QA-008
+  STD-SC-03: {mode: authored}     # SOP-SC-009
+  STD-EQ-01: {mode: authored}     # SOP-EQ-010 v2(2026-12-04 개정)
+
+  # 표준 적용(생성)
+  STD-QM-01:
+    doc_id: SOP-QM-011
+    owner: D200
+    links: [Department:D200, Department:D300, Department:D110, Department:D120, Department:D130, Department:D210]
+    extra: |
+      IMPIX 조직: 본사(HQ) 아래 1공장(P1 — 주조 P100·CNC 가공 P200·세척 P300, 펌프하우징 HSG-A100·HSG-B200)과 2공장(P2 — 조립 A100·누설시험 A200·최종검사 A300·포장 A400, 전동식 워터펌프 EWP-A100·EWP-B200). 부서: 생산본부 아래 주조가공팀(D110)·조립팀(D120)·설비보전팀(D130), 품질경영팀(D200)과 품질보증파트(D210), 생산관리팀(D300).
+
+      IMPIX는 영업·구매·자재·원가·기준정보 기능을 생산관리팀(D300)이 겸한다(가상 기업 조직 가정). 시스템: ERP(기준정보·영업·구매·재고·원가), MES(LOT·착완공·설비·알람), QMS(클레임·수입검사·시정조치).
+
+  STD-SD-01:
+    doc_id: SOP-SD-012
+    links: [Department:D300, CustomerPartyMaster:C001, CustomerPartyMaster:C002, CustomerPartyMaster:C003]
+    params: {otd_target: 98}
+    extra: |
+      IMPIX 고객은 완성차·전장 1차 협력사 C001~C003이다. 수주는 ERP 수주 헤더·라인(tb_sd_so_h·tb_sd_so_d), 출하는 LOT 단위 출고(tb_sd_dlv)로 남는다. 수주 라인의 납품 누계 칸(dlv_qty)은 원장에 옮기지 않고 납품 라인 합계로 계산한다(S2 결정).
+
+  STD-SC-01:
+    doc_id: SOP-SC-013
+    params: {horizon_months: 3, forecast_target: 90, plan_band: "95~105"}
+    extra: |
+      IMPIX 판매계획은 ERP 판매계획(tb_sd_plan — 계획 연월, 계획 구분, 판)으로 관리하며 사업장 공통(HQ)이다. 일 생산계획 기준은 A100 라인 400EA, B200 라인 200EA이다(KPI PR01 목표).
+
+  STD-SC-02:
+    doc_id: SOP-SC-014
+    params: {mrp_cycle: "일 1회(06:00 착수 전 자재 점검 배치)", safety_days: 3, fill_target: 98}
+    extra: |
+      IMPIX는 제조오더 착수 전 06:00 배치가 자재 가용성을 점검한다(tb_pp_mat_chk — 소요, 가용, 부족 수량). 가용 = 전일 마감 재고 + 당일 오전 입고 − 격리분이다.
+
+  STD-SC-04:
+    doc_id: SOP-SC-015
+    links: [Department:D300, VendorPartyMaster:V001, VendorPartyMaster:V003]
+    extra: |
+      IMPIX 핵심 공정(다이캐스팅 P100)은 1공장에만 있고 설비 DCM-01~04로 대체한다. 부품(임펠러·모터·PCB·커넥터)은 공급사별 수입검사 실적과 CAR 이력으로 위험 등급을 정한다(SOP-QA-008).
+
+  STD-PP-01:
+    doc_id: SOP-PP-016
+    links: [Department:D300, Department:D110, Department:D120]
+    params: {plan_target: 95}
+    extra: |
+      IMPIX 1공장(P1)은 ERP 생산지시 없이 생산계획(라인 ML01)의 일별 품목·수량으로 선행 생산하며, 하우징 LOT의 지시번호는 완제품 지시를 가리킨다(페깅, 2026-11-07 결정). 2공장(P2)은 생산지시 기반이다. 토요일 선행 생산은 정상 운영이다.
+
+  STD-PP-02:
+    doc_id: SOP-PP-017
+    links: [Department:D300, ItemMaster:EWP-A100, ItemMaster:EWP-B200, ItemMaster:HSG-A100, ItemMaster:HSG-B200]
+    extra: |
+      IMPIX 라우팅 마지막 공정: 완제품(EWP) 포장 A400, 하우징(HSG) 세척 P300. EWP-A100 BOM은 개정 1에서 2로 바뀌며 자품목 BOX-EWP·CON-3P가 추가되었다(ERP BOM 판, 시행일 기준).
+
+  STD-MM-01:
+    doc_id: SOP-MM-018
+    links: [Department:D300, VendorPartyMaster:V001, VendorPartyMaster:V003]
+
+  STD-IM-01:
+    doc_id: SOP-IM-019
+    params: {inventory_basis: "ERP LOT 재고(tb_mm_stock_lot)", stock_days_fg: 3, stock_days_rm: 5}
+    extra: |
+      IMPIX MES LOT의 cur_qty(원장 Lot 생산수량)는 공정 완공 때 lot_qty − ng_qty로 갱신되는 양품수량이며 출고가 빠지지 않는다(S2 명세 "현재 양품 잔량"을 2026-12-04 정정). 예: E261016B1 양품 195, 10/20 C002 출고 71 → 양품 잔량 124 = ERP LOT 재고 124.
+
+      재고·출하 가능 수량·재고 금액은 ERP LOT 재고(tb_mm_stock_lot, 창고·LOT별 현재고)와 품목 일별 재고(tb_mm_stock_day)가 기준이다.
+
+  STD-IM-02:
+    doc_id: SOP-IM-020
+    params: {hold_warehouse: "불량·보류창고(W900)", fifo_rule: "선입선출"}
+    extra: |
+      IMPIX 창고: W100 1공장 자재·반제품창고(P1), W200 2공장 부품창고, W300 제품창고, W900 불량·보류창고(P2). ERP 생산입고(tb_pp_rcpt)의 출처는 MES 연계·MES 도입 전 이력·수기 입력(예외)으로 구분한다(SOP-PR-023).
+
+  STD-IM-03:
+    doc_id: SOP-IM-021
+    params: {accuracy_target: 98}
+    extra: |
+      IMPIX 실사는 ERP 재고실사(tb_mm_cnt — 장부·실사 수량)로 기록하고, 조정은 표준 재고거래 유형의 실사 조정(증가·감소)으로 남긴다.
+
+  STD-IM-04:
+    doc_id: SOP-IM-022
+    params: {aging_target: 2, turnover_fg: 100}
+
+  STD-PR-01:
+    doc_id: SOP-PR-023
+    links: [Department:D300, Department:D120, Operation:A400, Operation:P300]
+    params: {sync_cycle: "포장(A400) 완공 시", recon_cycle: "일 1회"}
+    extra: |
+      IMPIX 마지막 공정: 완제품 포장 A400(최종검사 A300 뒤 양품을 포장), 하우징 세척 P300. ERP 생산입고(tb_pp_rcpt)는 MES 실적 인터페이스이며 출처 src를 원장 출처 유형으로 옮긴다: MES → MES(연계), HIST → LEGACY(MES 도입 전 이력), MAN → MANUAL(수기 입력, 예외처리) — 2026-12-04 컨설턴트 결정(S2 제외 판정 정정).
+
+      사례: 2026년 10월 EWP-A100 MES A400 완공 양품 5,630개 = ERP 생산입고 MES 연계분 5,630개, 차이 179개는 수기 입력 1건(PR261008SP1, 보류 LOT E261003A1 — SOP-QA-006 위반 사례). 9월 이전의 큰 차이는 MES 도입 전 이력이다.
+
+  STD-PR-02:
+    doc_id: SOP-PR-024
+    links: [Department:D300, Department:D110, Department:D120]
+    params: {lot_rule: "구분(H 하우징·E 완제품)·일자(YYMMDD)·라인·순번(예: H261003A1, E261003A1)"}
+    extra: |
+      IMPIX 계보: 하우징 LOT(H…)은 조립 A100에서 완제품 LOT(E…)에 투입된다(MES tb_lot_link CONSUME → 생산실적 투입품목). 하우징 LOT 하나가 완제품 LOT 하나로 이어진다(1:1).
+
+  STD-PR-03:
+    doc_id: SOP-PR-025
+    links: [Department:D200, Department:D130]
+
+  STD-QA-01:
+    doc_id: SOP-QA-026
+    links: [Department:D200, Department:D110, Department:D120]
+    params: {ppm_target: 3000}
+    extra: |
+      IMPIX 불량코드는 공통코드 확정본(S2 4-1)을 따른다 — 발견 위치로 나눈다: 공정 불량(외관 APP·치수 DIM·기능 FUNC·재질 MAT·조립 ASSY), 수입검사(IQC), 고객 클레임(CLM), 주조(CST). 원천에 미달이 없어도 치수는 초과·미달로 나눠 둔다.
+
+      2026년 10월 조립 A100(8개)·주조 P100(45개)은 완공 불량은 있으나 불량코드 유형 기록이 없다 — 유형 미상으로 보고한다(2026-12-04 결정).
+
+  STD-QA-03:
+    doc_id: SOP-QA-027
+    links: [Department:D200, Operation:P100, Operation:A400]
+    params: {fpy_target: 97, op_yield_target: 99.5}
+    extra: |
+      IMPIX LOT 추적 수율: 하우징 LOT의 주조(P100) 투입 수량 → 계보(생산실적 투입품목) → 완제품 LOT의 포장(A400) 완공 양품. 2026-10-20 기준 포장까지 끝난 71개 LOT의 평균은 97.1%이다(2026-12-04 컨설턴트 승인).
+
+  STD-QA-04:
+    doc_id: SOP-QA-028
+    links: [Department:D200, Department:D210]
+
+  STD-QA-05:
+    doc_id: SOP-QA-029
+    links: [Department:D200, Department:D300]
+    params: {qcost_target: 3, loss_target: "월 500만원"}
+
+  STD-CO-01:
+    doc_id: SOP-CO-030
+    extra: |
+      IMPIX 표준원가는 ERP 원가 모듈(tb_co_std_cost)의 품목·원가 기간별 금액이다. 공정 단계 원가는 품목 표준원가의 배부(SOP-CO-032)로 구한다.
+
+  STD-CO-02:
+    doc_id: SOP-CO-031
+    params: {close_day: 5, variance_alert_pct: 3}
+
+  STD-CO-03:
+    doc_id: SOP-CO-032
+    links: [Department:D300, Department:D200]
+    params: {allocation_basis: "품목 표준원가의 공정 순서 누적 배부(②)"}
+    extra: |
+      IMPIX 공정 단계 원가는 품목 표준원가를 공정 순서로 배부해 구한다(2026-11-30 컨설턴트 결정 ②). 주조·조립 유형별 불량은 유형 기록이 없어 '미상(가)'으로 집계한다. 2026년 10월 불량금액 1위 공정은 누설시험 A200이었다.
+
+  STD-EQ-02:
+    doc_id: SOP-EQ-033
+    owner: D130
+    links: [Department:D130, Equipment:DCM-01, Equipment:DCM-02, Equipment:CNC-03, Equipment:LKT-01]
+    params: {pm_slot: "매주 토요일 19:00", pm_hours: 2, pm_compliance: 95}
+    extra: |
+      IMPIX 계획보전은 매주 토요일 19:00~21:00(2시간)에 하며, MES 설비 상태 4(계획보전) → 원장 EquipmentState PM으로 기록한다. 고장 정지(DOWN)와 섞지 않는다.
+
+  STD-EQ-03:
+    doc_id: SOP-EQ-034
+    owner: D130
+    links: [Department:D130, Equipment:DCM-01, Equipment:CNC-01, Equipment:ASM-01, Equipment:LKT-01]
+    params: {oee_target: 85}
+    extra: |
+      IMPIX 다이캐스팅기는 DCM-01~04(P100 배정), CNC는 CNC-01~06(P200)이다. 설비 기준정보의 도입일은 원장 '취득일(AcquisitionDate)'이다.
+
+  STD-DM-01:
+    doc_id: SOP-DM-035
+    params: {code_review_cycle: "반기 1회", source_tag: "필수(ERP 생산입고 src 등)"}
+    extra: |
+      IMPIX 공통코드 확정본은 S2 4-1단계 결과(2026-12-02)이다. 원천 공장·창고 코드 대응: ERP 1100·MES IMP1 → P1, ERP 1200·MES IMP2 → P2, 창고 W100 → P1, W200·W300·W900 → P2.
+
+      원천 코드는 그룹마다 뜻이 다르다 — MES 알람 코드 A101(금형온도 상한 초과 → EQ-003-01)과 표준 재고거래 유형 A101(실사 조정 감소)은 다른 코드다. ERP 생산입고 출처 src는 2026-12-04 업무 데이터로 정정해 원장에 옮겼다.
+
+  STD-WI-FI:
+    doc_id: SOP-WI-036
+    owner: D120
+    links: [Department:D120, Operation:A300, Operation:A400, Equipment:VIS-01, Equipment:PKG-01]
+    extra: |
+      IMPIX 최종검사는 A300(비전검사기 VIS-01), 포장은 A400(포장기 PKG-01)이다. A400 포장 완공 양품이 현장 생산량과 ERP 생산입고(MES 연계)의 기준이다.

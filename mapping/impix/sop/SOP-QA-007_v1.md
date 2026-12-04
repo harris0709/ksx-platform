@@ -5,6 +5,7 @@ status: 현행
 title: 고객 클레임 처리 절차
 effective: 2024-03-04
 owner: D210
+standard: STD-SD-02
 nouns: [CustomerComplaint, Lot, Operation, QualityCost]
 links: [CustomerPartyMaster:C001, CustomerPartyMaster:C002, CustomerPartyMaster:C003, Department:D210]
 ---

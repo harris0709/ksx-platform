@@ -5,6 +5,7 @@ status: 현행
 title: 납기 리스크 대응 절차
 effective: 2024-03-04
 owner: D300
+standard: STD-SC-03
 nouns: [SalesOrder, ProductionOrder, ProductionPerformance, Lot]
 links: [Department:D300]
 ---
