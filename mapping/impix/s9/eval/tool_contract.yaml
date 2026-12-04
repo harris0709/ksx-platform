@@ -194,7 +194,7 @@
   kind: text
   contains: ["unmatched_values", "HOU"]
   rubric: ["2-2 보강(2026-12-04 컨설턴트 승인): 조건 값이 원장에 없으면 확인하지 못한 것"]
-- id: TC-ONT-10
+- id: TC-ONT-11
   tool: ksx-ontology.get_noun_card
   args: { noun: Plant }
   scope: { plants: [P1] }
