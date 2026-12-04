@@ -38,7 +38,7 @@ def test_check_group_separators():
         t = f"P100 3{sep}125 PPM, P200 4{sep}806.69 PPM, P300 11{sep}549.77 PPM입니다[R1]."
         assert check.check(t, src)["ok"], sep
     assert check.answer_numbers("공정 A\u2011200, 2\u202f000\u202f000원") == [2000000.0]
-    assert check.answer_numbers("3개 공정 125건") == [125.0]                      # 숫자 사이 공백이 아니면 그대로
+    assert sorted(check.answer_numbers("3개 공정 125건")) == [3.0, 125.0]          # 숫자 사이 공백이 아니면 그대로, 단위 붙은 한 자리도 수치(12-04)
 
 
 def test_compact_limits():
@@ -372,7 +372,8 @@ def test_fault_question_source_views():
     드러내지 않으면 두 기준을 함께, 드러내면 그 원천을 근거로."""
     c = check.check
     alarms = {"tool": "alarm_history", "rows": [{"n": 113}], "error": None}
-    faults = {"tool": "equipment_faults", "rows": [{"등록_원인코드": "EQ-003"}], "error": None}
+    faults = {"tool": "equipment_faults", "rows": [{"등록_원인코드": "EQ-003", "알람_원인코드": "EQ-003-01"},
+                                                   {"등록_원인코드": "EQ-006", "알람_원인코드": "EQ-001-01"}], "error": None}
     state = {"tool": "sql_query", "rows": [{"n": 4}], "error": None, "provenance": {"sql": 'select count(*) as n from ksx."EquipmentState"'}}
     r = c("DCM-02 고장은 113건입니다[R1].", [alarms], "DCM-02 고장과 에러코드는?")           # 12-02 사례 — 알람만
     assert not r["ok"] and any("함께" in p for p in r["problems"])
@@ -496,6 +497,17 @@ def test_lot_yield_view():
     assert not c("평균 수율은 98%입니다[R1].", [lot], q)["ok"]
     assert c("포장까지 끝난 71개 LOT의 평균 수율은 97.1%입니다[R1].", [ly], q)["ok"]
     assert c("10월 직행률은 98%입니다[R1].", [lot], "10월 공정별 수율과 직행률은?")["ok"]          # 공정 수율·FPY는 이 검사 밖
+
+
+
+def test_small_numbers_with_units():
+    """한두 자리 정수도 단위·%가 붙으면 근거와 대조(2026-12-04 컨설턴트 승인) — "수율 98%"가 근거 97.1이면 되돌린다."""
+    c = check.check
+    ly = {"tool": "lot_yield", "rows": [{"LOT": "H1", "y": 97.1, "상태": "완료"}, {"LOT": "H2", "y": 97.1, "상태": "완료"}], "error": None}
+    assert check.answer_numbers("수율 98%, 71개 LOT, 10월 4일, 1차 측정") == [98.0, 71.0]
+    assert not c("평균 수율은 98%입니다[R1].", [ly])["ok"]
+    assert c("평균 수율은 97.1%이고 완료 LOT은 2개입니다[R1].", [ly])["ok"]                 # 행 수
+    assert c("완료 상태가 2건입니다[R1].", [ly])["ok"]                                       # 열 값별 행 수
 
 
 if __name__ == "__main__":     # 맨 끝에 둔다 — 중간에 두면 그 아래 시험은 스크립트 실행(CI)에서 빠진다

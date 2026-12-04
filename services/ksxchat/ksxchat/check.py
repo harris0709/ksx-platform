@@ -15,6 +15,8 @@ NUM = re.compile(r"(?<![0-9A-Za-z_.\-/])(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+\.\d+|\
 CITE = re.compile(r"\[R(\d+)\]")
 # gpt-oss 등은 천 단위 구분에 좁은 공백(U+202F)·NBSP·얇은 공백을 쓴다 → 쉼표로 바꿔 한 수로 읽는다
 GROUPSEP = re.compile(r"(?<=\d)[\u00a0\u2007\u2009\u202f\u066c\u2019'](?=\d{3}(?!\d))")
+# 한두 자리 정수 + 단위·% — "98%", "71개 LOT", "3개 공정"은 수치로 본다. 단위 없는 작은 수("1차", "A100의 2번")와 월·일·시(날짜)는 제외
+SMALL = re.compile(r"(?<![0-9A-Za-z_.,\-/])(\d{1,2})(?![0-9.,])\s*(?:%|퍼센트|개(?!월)|건|회|분|초|시간|명|대(?!비)|EA\b|ea\b|LOT\b|lot\b|로트|ppm|PPM|원|배)")
 DATEISH = re.compile(r"(?<!\d)(19|20)\d{2}[-./년]\s?\d{1,2}(?:[-./월]\s?\d{1,2})?|(?<!\d)\d{1,2}[:시]\d{2}(?!\d)|(?<![\d,])(19|20)\d{2}(?=\s?년)")
 
 
@@ -60,7 +62,7 @@ def _num(v) -> float | None:
 
 
 def derived_numbers(rows) -> set[float]:
-    """도구 결과에서 바로 셀 수 있는 값 — 행 수, 열 합계·평균·구성비(%).
+    """도구 결과에서 바로 셀 수 있는 값 — 행 수, 열마다 값이 있는 행 수, 열 값별 행 수, 열 합계·평균·구성비(%).
     한 행 안의 열끼리 더하고 빼는 값은 인정하지 않는다: 실측(MO261005001)에서 이미 양품수량(총생산 − 불량)인 생산수량에서
     불량을 또 뺀 틀린 값(열 뜻 오해)이 그 규칙으로는 통과된다. 열끼리의 계산은 SQL로 해 결과로 받게 한다."""
     out: set[float] = set()
@@ -68,11 +70,18 @@ def derived_numbers(rows) -> set[float]:
         return out
     out.add(float(len(rows)))
     cols: dict[str, list[float]] = {}
+    filled: dict[str, int] = {}
+    kinds: dict[tuple, int] = {}
     for r in rows:
         for k, v in r.items():
+            if v is not None and v != "":
+                filled[k] = filled.get(k, 0) + 1                      # 열마다 값이 있는 행 수 — "등록 기준 4건"
+            if isinstance(v, str) and len(v) <= 60:
+                kinds[(k, v)] = kinds.get((k, v), 0) + 1              # 열 값별 행 수 — "HOLD 5건", "원인 같음 3건"
             x = _num(v)
             if x is not None:
                 cols.setdefault(k, []).append(x)
+    out |= {float(n) for n in filled.values()} | {float(n) for n in kinds.values()}
     for vals in cols.values():
         tot = sum(vals)
         out |= {tot, tot / len(vals)}
@@ -129,6 +138,10 @@ def answer_numbers(text: str) -> list[float]:
             out.append(float(m.group(1).replace(",", "")))
         except ValueError:
             pass
+    for m in SMALL.finditer(clean):          # 한두 자리 정수도 단위·%가 붙으면 수치 — "수율 98%", "71개 LOT"(2026-12-04 컨설턴트 승인)
+        v = float(m.group(1))
+        if v:                                # 0은 '없음' 검사(absence_problems)가 맡는다
+            out.append(v)
     return out
 
 
