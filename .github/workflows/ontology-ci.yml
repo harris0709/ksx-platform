@@ -34,7 +34,7 @@ jobs:
           PGPASSWORD=ci psql -h localhost -p 5434 -U postgres -v ON_ERROR_STOP=1 -q -c "CREATE EXTENSION IF NOT EXISTS age"
           for n in 1 2; do PGPASSWORD=ci psql -h localhost -p 5434 -U postgres -v ON_ERROR_STOP=1 -q -o /dev/null -f ontologies/graph/age_schema.sql; done
           PGPASSWORD=ci psql -h localhost -p 5434 -U postgres -At -c "select kind, count(*) from ag_catalog.ag_label l join ag_catalog.ag_graph g on l.graph = g.graphid where g.name = 'ksx_graph' group by 1 order by 1" | tee age.txt
-          grep -q "^v|86$" age.txt && grep -q "^e|97$" age.txt   # 노드 81 + 추론 4 · 관계 70 + 추론 26 + AGE 기본 라벨 각 1
+          grep -q "^v|89$" age.txt && grep -q "^e|99$" age.txt   # 노드 81 + 추론 7 · 관계 70 + 추론 28 + AGE 기본 라벨 각 1(2026-12-04 R-021·R-022·R-031)
       - name: OPA 정책 시험(회사·사업장·공장 경계, S9 D-5)
         run: docker run --rm -v "$PWD/infra/docker-compose/opa/policies:/policies:ro" openpolicyagent/opa:1.0.0 test /policies -v
       - name: 웹 콘솔 데이터 최신 여부

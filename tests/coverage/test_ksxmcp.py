@@ -317,6 +317,18 @@ def test_lot_yield_and_id_map():
     assert {"원천시스템": "MES", "원천코드": "IMP1", "표준ID": "P1", "설명": None, "구분": None} in m["Plant"]
 
 
+
+def test_rule_basis_resolves_company_sop():
+    """규칙 근거 조항(2026-12-04): 산업 표준 SOP 번호·절 → IMPIX 현행 SOP 조항(사내 문서는 sop_values clauses로 절을 옮긴다)."""
+    ctx = _ctx(["P1"])
+    b = {x["standard"]: x for x in ontology.rule_basis(ctx, "R-021")}
+    assert b["STD-WI-DC"]["doc_id"] == "SOP-DC-001" and b["STD-WI-DC"]["clause"] == "3" and "3회 이상" in b["STD-WI-DC"]["text"]
+    b = ontology.rule_basis(ctx, "R-031")
+    assert b[0]["doc_id"] == "SOP-QA-006" and b[0]["version"] == 2 and "수기" in b[0]["text"]
+    assert ontology.rule_basis(ctx, "R-100")[0]["doc_id"] == "SOP-SC-009"
+    assert ontology.rule_basis(ctx, "A-001") == []
+
+
 if __name__ == "__main__":     # 맨 끝에 둔다 — 중간에 두면 그 아래 시험은 스크립트 실행(CI)에서 빠진다
     for name, fn in list(globals().items()):
         if name.startswith("test_"):

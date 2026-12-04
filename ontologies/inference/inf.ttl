@@ -87,27 +87,67 @@ inf:SpecOutLotEvent a owl:Class ;
 
 inf:onLot a owl:ObjectProperty ;
     rdfs:label "대상 LOT"@ko , "lot"@en ;
-    skos:definition "스펙아웃 중 가공된 LOT."@ko ;
-    rdfs:domain inf:SpecOutLotEvent ; rdfs:range ksx:Lot ;
+    skos:definition "이벤트의 대상 LOT(R-020 스펙아웃 중 가공, R-022 누설 불량 보류 대상, R-031 보류 LOT 거래)."@ko ;
+    rdfs:domain inf:InferenceEvent ; rdfs:range ksx:Lot ;
     inf:producedBy "R-020" .
 
 inf:onEquipment a owl:ObjectProperty ;
     rdfs:label "대상 설비"@ko , "equipment"@en ;
-    skos:definition "규격을 벗어난 설비."@ko ;
-    rdfs:domain inf:SpecOutLotEvent ; rdfs:range ksx:Equipment ;
+    skos:definition "이벤트의 대상 설비(규격을 벗어난 설비 — R-020·R-021)."@ko ;
+    rdfs:domain inf:InferenceEvent ; rdfs:range ksx:Equipment ;
     inf:producedBy "R-020" .
 
 inf:onParameter a owl:ObjectProperty ;
     rdfs:label "대상 파라미터"@ko , "parameter"@en ;
     skos:definition "규격을 벗어난 설비 파라미터(예: 금형온도)."@ko ;
-    rdfs:domain inf:SpecOutLotEvent ; rdfs:range ksx:EquipmentParameter ;
+    rdfs:domain inf:InferenceEvent ; rdfs:range ksx:EquipmentParameter ;
     inf:producedBy "R-020" .
 
 inf:specOutCount a owl:DatatypeProperty ;
     rdfs:label "이탈 건수"@ko , "spec-out count"@en ;
-    skos:definition "가공 시간 안에 규격을 벗어난 파라미터 수집값 건수."@ko ;
-    rdfs:domain inf:SpecOutLotEvent ; rdfs:range xsd:integer ;
+    skos:definition "규격을 벗어난 파라미터 수집값 건수(R-020 가공 시간 안, R-021 이탈 구간 시작 뒤 반복 판단 창 안)."@ko ;
+    rdfs:domain inf:InferenceEvent ; rdfs:range xsd:integer ;
     inf:producedBy "R-020" .
+
+# ── R-021 스펙아웃 반복(SOP 기준 — 설비보전 호출 대상)
+
+inf:SpecOutBurstEvent a owl:Class ;
+    rdfs:subClassOf inf:InferenceEvent ;
+    rdfs:label "스펙아웃 반복 이벤트"@ko , "spec-out burst event"@en ;
+    skos:definition "같은 설비·파라미터의 규격 이탈 구간이 시작된 뒤 판단 창(burst_minutes) 안에 이탈이 기준(specout_call) 이상인 구간. 구간 시작마다 하나 — 근거 STD-WI-DC 5절."@ko ;
+    inf:producedBy "R-021" .
+
+inf:startTime a owl:DatatypeProperty ;
+    rdfs:label "구간 시작 시각"@ko , "start time"@en ;
+    skos:definition "스펙아웃 반복 구간의 첫 이탈 시각."@ko ;
+    rdfs:domain inf:SpecOutBurstEvent ; rdfs:range xsd:dateTime ;
+    inf:producedBy "R-021" .
+
+# ── R-022 누설 불량 LOT 보류 대상(SOP 기준)
+
+inf:LeakHoldEvent a owl:Class ;
+    rdfs:subClassOf inf:InferenceEvent ;
+    rdfs:label "누설 불량 보류 대상 이벤트"@ko , "leak hold event"@en ;
+    skos:definition "누설시험 공정(leak_operation)의 LOT 불량률이 기준(leak_hold_rate)을 넘어 LOT 전체 보류 대상인 것. LOT마다 하나 — 근거 STD-WI-LT 4절."@ko ;
+    inf:producedBy "R-022" .
+
+inf:onOperation a owl:ObjectProperty ;
+    rdfs:label "대상 공정"@ko , "operation"@en ;
+    skos:definition "이벤트가 판단한 공정."@ko ;
+    rdfs:domain inf:InferenceEvent ; rdfs:range ksx:Operation ;
+    inf:producedBy "R-022" .
+
+inf:leakDefectRate a owl:DatatypeProperty ;
+    rdfs:label "누설 불량률"@ko , "leak defect rate"@en ;
+    skos:definition "누설시험 불량 ÷ (양품 + 불량), 0~1."@ko ;
+    rdfs:domain inf:LeakHoldEvent ; rdfs:range xsd:decimal ;
+    inf:producedBy "R-022" .
+
+inf:lotHeld a owl:DatatypeProperty ;
+    rdfs:label "보류 여부"@ko , "lot held"@en ;
+    skos:definition "판단 시점에 LOT이 보류(holdIndicator = true)되어 있는가 — false면 보류 누락 후보."@ko ;
+    rdfs:domain inf:LeakHoldEvent ; rdfs:range xsd:boolean ;
+    inf:producedBy "R-022" .
 
 # ── R-030 보류 LOT
 
@@ -116,6 +156,26 @@ inf:hasHeldLot a owl:ObjectProperty ;
     skos:definition "생산지시에 속한 LOT 중 보류(holdIndicator = true)된 LOT."@ko ;
     rdfs:domain ksx:ProductionOrder ; rdfs:range ksx:Lot ;
     inf:producedBy "R-030" .
+
+# ── R-031 보류 LOT의 출하·수기 입고(SOP 위반 후보)
+
+inf:HeldLotTransactionEvent a owl:Class ;
+    rdfs:subClassOf inf:InferenceEvent ;
+    rdfs:label "보류 LOT 거래 이벤트"@ko , "held lot transaction event"@en ;
+    skos:definition "보류 LOT에 출하(LOT 출고)나 수기(MANUAL) 생산입고가 있는 것 — 보류 LOT 거래 금지(STD-QA-02 4절) 위반 후보. 거래마다 하나."@ko ;
+    inf:producedBy "R-031" .
+
+inf:transaction a owl:ObjectProperty ;
+    rdfs:label "거래"@ko , "transaction"@en ;
+    skos:definition "보류 LOT에 대해 일어난 거래(출고 ProductRelease 또는 생산입고 ProductIncoming)."@ko ;
+    rdfs:domain inf:HeldLotTransactionEvent ;
+    inf:producedBy "R-031" .
+
+inf:transactionKind a owl:DatatypeProperty ;
+    rdfs:label "거래 종류"@ko , "transaction kind"@en ;
+    skos:definition "출하 / 수기 입고."@ko ;
+    rdfs:domain inf:HeldLotTransactionEvent ; rdfs:range xsd:string ;
+    inf:producedBy "R-031" .
 
 # ── R-100 납기 리스크(이벤트·원인)
 

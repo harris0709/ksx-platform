@@ -1,0 +1,27 @@
+PREFIX ksx: <https://ontology.impix.co.kr/ksx9101/1.0/>
+PREFIX inf: <https://ontology.impix.co.kr/inference/>
+PREFIX ksxq: <https://ontology.impix.co.kr/quality/>
+PREFIX impix: <https://ontology.impix.co.kr/ext/impix/1.0/>
+PREFIX xsd: <http://www.w3.org/2001/XMLSchema#>
+# R-031 보류 LOT의 출하·수기 입고(이벤트, SOP 위반 후보): 보류(holdIndicator = true) LOT에
+#   ① LOT 출고(출하)가 있거나 ② 그 LOT 생산지시에 출처가 수기(MANUAL)인 생산입고가 있으면 거래마다 이벤트 하나
+#   (근거: 산업 표준 STD-QA-02 4절·STD-IM-02 4절 → IMPIX SOP-QA-006 4절 "보류 LOT은 판정 전 생산입고·출하하지 않는다 —
+#   수기 거래로도 우회하지 않는다"). 출처 구분은 생산입고 확장 속성(2026-12-04 컨설턴트 결정).
+CONSTRUCT {
+  ?evt a inf:HeldLotTransactionEvent ; inf:onLot ?lot ; inf:transaction ?doc ; inf:transactionKind ?kind ;
+       inf:ruleId "R-031" .
+}
+WHERE {
+  ?lot a ksx:Lot ; ksx:holdIndicator true .
+  FILTER NOT EXISTS { ?lot ksxq:violates ?v }
+  {
+    ?doc a ksx:ProductRelease ; ksx:refLot ?lot .
+    BIND ("출하" AS ?kind)
+  } UNION {
+    ?lot ksx:refProductionOrder ?po .
+    ?doc a ksx:ProductIncoming ; ksx:refProductionOrder ?po ; impix:productIncomingOriginType ?o .
+    FILTER (STRENDS(STR(?o), "/MANUAL"))
+    BIND ("수기 입고" AS ?kind)
+  }
+  BIND (IRI(CONCAT(STR(?lot), "/held-tx/", MD5(STR(?doc)))) AS ?evt)
+}

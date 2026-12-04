@@ -18,7 +18,8 @@ nouns:
 kpis:
 - SC08
 - CS01
-rules: []
+rules:
+- R-031
 params:
 - name: fifo_rule
   default: 선입선출
@@ -60,7 +61,7 @@ required: 필수
 
 ## 7. 관련 KPI·규칙·문서
 
-KPI: 재고정확도(SC08), 납기이행율(CS01). 관련 문서: STD-IM-01 재고·LOT 수량 관리, STD-QA-02 부적합·보류 LOT 처리, STD-PR-01 생산실적과 MES·ERP 연계.
+KPI: 재고정확도(SC08), 납기이행율(CS01). 추론 규칙: R-031 보류 LOT의 출하·수기 입고. 관련 문서: STD-IM-01 재고·LOT 수량 관리, STD-QA-02 부적합·보류 LOT 처리, STD-PR-01 생산실적과 MES·ERP 연계.
 
 ## 개정 이력
 

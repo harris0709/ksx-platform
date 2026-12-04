@@ -40,7 +40,7 @@ links: [Department:D200, Department:D210, Department:D300, Operation:A400]
 
 ## 7. 관련 KPI·규칙·문서
 
-KPI: 공정 불량률(QM05), 공정별 불량금액(PR04). 추론 규칙: R-030 보류 LOT 생산지시, R-020 스펙아웃 LOT. 관련 문서: SOP-SC-009 납기 리스크, SOP-IM-020 입출고·창고 관리, SOP-PR-023 생산실적과 MES·ERP 연계, SOP-QA-029 품질비용.
+KPI: 공정 불량률(QM05), 공정별 불량금액(PR04). 추론 규칙: R-030 보류 LOT 생산지시, R-031 보류 LOT의 출하·수기 입고(이 문서 4절 위반 후보), R-020 스펙아웃 LOT, R-022 누설 불량 LOT 보류 대상. 관련 문서: SOP-SC-009 납기 리스크, SOP-IM-020 입출고·창고 관리, SOP-PR-023 생산실적과 MES·ERP 연계, SOP-QA-029 품질비용.
 
 ## 개정 이력
 

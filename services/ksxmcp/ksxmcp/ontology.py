@@ -434,9 +434,53 @@ def explain_inference(ctx: Context, subject: str, predicate: str | None = None) 
             run = []
         rows.append({"rule_id": rid, "facts": [{"predicate": f["p"], "object": f["o"]} for f in fs[:20]], "n": len(fs),
                      "graph": fs[0]["g"], "rule_query": os.path.relpath(path[0], ctx.repo) if path else None,
-                     "explanation": head, "last_run": run[0] if run else None})
+                     "explanation": head, "last_run": run[0] if run else None, "basis": rule_basis(ctx, rid)})
+    cite = [f"{b['doc_id']} v{b['version']} {b['clause']}절 {b['clause_title']}" for r in rows for b in r["basis"] if b.get("doc_id")]
     return result(rows, {"store": "지식 그래프 — 추론 그래프 graph/inferred/{범위}/{규칙 ID}(S7)", "subject": subject,
-                         "rules": sorted(rules)}, ctx.scope.describe(), False)
+                         "rules": sorted(rules), "basis": cite or None}, ctx.scope.describe(), False)
+
+
+def rule_basis(ctx: Context, rid: str) -> list[dict]:
+    """규칙 → 근거 조항(2026-12-04): ontologies/rules/basis.yaml의 산업 표준 SOP 번호·절을 기업 현행 SOP(머리말 standard:)의
+    조항으로 찾아 본문을 붙인다. 사내 문서의 절 구성이 원본과 다르면 sop_values.yaml의 clauses로 옮긴다."""
+    if "sop_index" not in ctx.cache:
+        import yaml as _y
+        try:
+            basis = _y.safe_load(open(ctx.path("ontologies/rules/basis.yaml"), encoding="utf-8")) or {}
+        except OSError:
+            basis = {}
+        comp = ctx.path((ctx.mcp or {}).get("sop_company", f"mapping/{ctx.cfg.ent.lower()}"))
+        try:
+            vals = (_y.safe_load(open(os.path.join(comp, "sop_values.yaml"), encoding="utf-8")) or {}).get("docs") or {}
+        except OSError:
+            vals = {}
+        docs = {}
+        for f in sorted(glob.glob(os.path.join(comp, "sop", "*.md"))):
+            t = open(f, encoding="utf-8").read()
+            if not t.startswith("---\n"):
+                continue
+            end = t.index("\n---\n", 4)
+            m = _y.safe_load(t[4:end]) or {}
+            if m.get("standard") and m.get("status") == "현행":
+                secs = {}
+                for sm in re.finditer(r"^## (\d+)\. ([^\n]+)\n(.*?)(?=^## |\Z)", t[end + 5:], re.M | re.S):
+                    secs[sm.group(1)] = (sm.group(2).strip(), sm.group(3).strip())
+                docs[m["standard"]] = {"doc_id": m["doc_id"], "version": m.get("version"), "title": m.get("title"), "secs": secs}
+        ctx.cache["sop_index"] = (basis, vals, docs)
+    basis, vals, docs = ctx.cache["sop_index"]
+    out = []
+    for b in basis.get(rid) or []:
+        sid, sec = b["standard"], str(b["section"])
+        d = docs.get(sid)
+        clause = str(((vals.get(sid) or {}).get("clauses") or {}).get(sec, sec))
+        e = {"standard": sid, "standard_section": sec}
+        if d and clause in d["secs"]:
+            e.update({"doc_id": d["doc_id"], "version": d["version"], "title": d["title"], "clause": clause,
+                      "clause_title": d["secs"][clause][0], "text": d["secs"][clause][1][:900]})
+        else:
+            e["note"] = "기업 SOP에 이 원본의 현행 문서·조항이 없음(S1 SOP 적용 현황 확인)"
+        out.append(e)
+    return out
 
 
 # ------------------------------------------------------------------ 속성 그래프 경로(AGE)

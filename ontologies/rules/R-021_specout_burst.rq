@@ -1,0 +1,30 @@
+PREFIX ksx: <https://ontology.impix.co.kr/ksx9101/1.0/>
+PREFIX inf: <https://ontology.impix.co.kr/inference/>
+PREFIX ksxq: <https://ontology.impix.co.kr/quality/>
+PREFIX xsd: <http://www.w3.org/2001/XMLSchema#>
+# R-021 스펙아웃 반복(이벤트, SOP 기준): 같은 설비·파라미터의 규격 이탈 구간이 시작된 뒤 ${burst_minutes}분 안에
+#   이탈이 ${specout_call}회 이상이면, 구간 시작마다 이벤트 하나 — 설비보전 호출 대상(근거: 산업 표준 STD-WI-DC 5절,
+#   STD-EQ-01 5절 → IMPIX SOP-DC-001 3절 "같은 설비에서 1시간 안에 스펙아웃이 3회 이상이면 설비보전팀 호출").
+#   구간 시작 = 앞선 ${burst_minutes}분 안에 같은 설비·파라미터의 이탈이 없는 이탈.
+CONSTRUCT {
+  ?evt a inf:SpecOutBurstEvent ; inf:onEquipment ?eq ; inf:onParameter ?par ; inf:startTime ?t1 ;
+       inf:specOutCount ?n ; inf:ruleId "R-021" .
+}
+WHERE {
+  { SELECT ?eq ?par ?t1 (COUNT(DISTINCT ?tp2) AS ?n) WHERE {
+      ?tp1 a ksx:TraceParameter ; ksx:refEquipment ?eq ; ksx:refParameter ?par ; ksx:eventDateTime ?t1 ;
+           ksx:validationResultCode ?c1 .
+      FILTER (!STRENDS(STR(?c1), "/NORMAL"))
+      FILTER NOT EXISTS { ?tp1 ksxq:violates ?v1 }
+      FILTER NOT EXISTS {
+        ?tp0 a ksx:TraceParameter ; ksx:refEquipment ?eq ; ksx:refParameter ?par ; ksx:eventDateTime ?t0 ;
+             ksx:validationResultCode ?c0 .
+        FILTER (!STRENDS(STR(?c0), "/NORMAL") && ?t0 < ?t1 && ?t0 >= ?t1 - "PT${burst_minutes}M"^^xsd:dayTimeDuration)
+      }
+      ?tp2 a ksx:TraceParameter ; ksx:refEquipment ?eq ; ksx:refParameter ?par ; ksx:eventDateTime ?t2 ;
+           ksx:validationResultCode ?c2 .
+      FILTER (!STRENDS(STR(?c2), "/NORMAL") && ?t2 >= ?t1 && ?t2 < ?t1 + "PT${burst_minutes}M"^^xsd:dayTimeDuration)
+      FILTER NOT EXISTS { ?tp2 ksxq:violates ?v2 }
+    } GROUP BY ?eq ?par ?t1 HAVING (COUNT(DISTINCT ?tp2) >= ${specout_call}) }
+  BIND (IRI(CONCAT(STR(?eq), "/specout-burst/", MD5(CONCAT(STR(?par), "@", STR(?t1))))) AS ?evt)
+}

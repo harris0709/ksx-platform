@@ -20,6 +20,7 @@ kpis:
 - EQ08
 rules:
 - R-020
+- R-021
 params:
 - name: mold_temp_spec
   default: 180~240
@@ -73,7 +74,7 @@ required: 해당 시
 
 ## 7. 관련 KPI·규칙·문서
 
-KPI: 공정 불량률(QM05), OEE(EQ08). 추론 규칙: R-020 스펙아웃 LOT. 관련 문서: STD-EQ-01 설비 알람·고장 대응, STD-QA-02 부적합·보류 LOT, STD-WI-LT 누설시험.
+KPI: 공정 불량률(QM05), OEE(EQ08). 추론 규칙: R-020 스펙아웃 LOT, R-021 스펙아웃 반복(1시간 안 {specout_call}회 → 보전 호출). 관련 문서: STD-EQ-01 설비 알람·고장 대응, STD-QA-02 부적합·보류 LOT, STD-WI-LT 누설시험.
 
 ## 개정 이력
 

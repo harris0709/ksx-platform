@@ -43,16 +43,17 @@ roles:
   포장 작업자: 조립팀(D120) 작업자
 
 docs:
-  # 사내 작성(기존 문서, 머리말 standard:로 연결)
-  STD-WI-DC: {mode: authored}     # SOP-DC-001 v3
+  # 사내 작성(기존 문서, 머리말 standard:로 연결). clauses: 원본 절 → 사내 문서 절(절 구성이 원본과 다를 때) —
+  # 추론 규칙의 근거 조항(ontologies/rules/basis.yaml)을 사내 문서 조항으로 찾는 데 쓴다
+  STD-WI-DC: {mode: authored, clauses: {"4": "2", "5": "3"}}     # SOP-DC-001 v3
   STD-WI-MC: {mode: authored}     # SOP-MC-002
   STD-WI-WS: {mode: authored}     # SOP-WS-003
   STD-WI-AS: {mode: authored}     # SOP-AS-004 v2
-  STD-WI-LT: {mode: authored}     # SOP-LT-005 v2
+  STD-WI-LT: {mode: authored, clauses: {"4": "3", "5": "4"}}     # SOP-LT-005 v2
   STD-QA-02: {mode: authored}     # SOP-QA-006 v2(2026-12-04 개정)
   STD-SD-02: {mode: authored}     # SOP-QA-007
   STD-MM-02: {mode: authored}     # SOP-QA-008
-  STD-SC-03: {mode: authored}     # SOP-SC-009
+  STD-SC-03: {mode: authored, clauses: {"4": "1", "3": "2"}}     # SOP-SC-009
   STD-EQ-01: {mode: authored}     # SOP-EQ-010 v2(2026-12-04 개정)
 
   # 표준 적용(생성)

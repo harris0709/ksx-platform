@@ -18,6 +18,7 @@ kpis:
 - QM05
 rules:
 - R-001
+- R-022
 params:
 - name: test_pressure
   default: 190~210
@@ -63,7 +64,7 @@ required: 해당 시
 
 ## 7. 관련 KPI·규칙·문서
 
-KPI: 공정 불량률(QM05). 추론 규칙: R-001 LOT 계보. 관련 문서: STD-QA-02 부적합·보류 LOT, STD-WI-DC 다이캐스팅, STD-PR-02 LOT 식별·추적.
+KPI: 공정 불량률(QM05). 추론 규칙: R-001 LOT 계보, R-022 누설 불량 LOT 보류 대상({hold_rate}% 초과). 관련 문서: STD-QA-02 부적합·보류 LOT, STD-WI-DC 다이캐스팅, STD-PR-02 LOT 식별·추적.
 
 ## 개정 이력
 
