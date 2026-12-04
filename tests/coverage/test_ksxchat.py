@@ -438,6 +438,20 @@ def test_defect_view():
     assert c("A200 누설 166개, P100 45개는 유형 미상입니다[R1].", [db], "10월 불량 유형별로 알려줘")["ok"]
 
 
+
+def test_numbers_from_cited_sources_only():
+    """2026-12-04 컨설턴트 결정 B: 수치는 인용한 근거의 값·행 수·열 합계·평균·구성비만 — 인용하지 않은 결과의 숫자는 근거가 아니다."""
+    c = check.check
+    mes = {"tool": "sql_query", "rows": [{"ItemID": "EWP-A100", "q": 5630}, {"ItemID": "EWP-B200", "q": 3110}], "error": None,
+           "provenance": {"sql": 'select 1 from ksx."OperationEnd"'}}
+    erp = {"tool": "sql_query", "rows": [{"q": 5809}], "error": None, "provenance": {"sql": 'select 1 from ksx."ProductIncoming"'}}
+    r = c("EWP-A100은 5,809개입니다[R1].", [mes, erp])
+    assert not r["ok"] and 5809 in r["unsupported"]                                   # 인용한 R1에 없음(R2에만 있음)
+    assert c("EWP-A100은 5,809개입니다[R2].", [mes, erp])["ok"]
+    assert c("EWP 합계는 8,740개입니다[R1].", [mes, erp])["ok"]                          # 인용한 결과의 열 합계
+    assert not c("EWP 합계는 8,740개입니다[R2].", [mes, erp])["ok"]
+
+
 if __name__ == "__main__":     # 맨 끝에 둔다 — 중간에 두면 그 아래 시험은 스크립트 실행(CI)에서 빠진다
     for name, fn in list(globals().items()):
         if name.startswith("test_"):

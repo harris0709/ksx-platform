@@ -147,12 +147,14 @@ def check(text: str, sources: list[dict], question: str = "") -> dict:
         return {"ok": False, "problems": ["빈 답변"], "numbers": 0, "unsupported": [], "cited": []}
     if not sources and not REFUSE.search(text):
         problems.append("도구를 부르지 않고 답함(근거 없음)")      # 실측: 도구 없이 표·테이블 이름을 지어낸 답이 통과하던 문제
-    pool = evidence_numbers(sources) | set(answer_numbers(question))
+    cited = sorted({int(c) for c in CITE.findall(text)})
+    # 수치의 근거는 답이 [R번호]로 인용한 결과만 — 그 값과 그 결과의 행 수·열 합계·평균·구성비(2026-12-04 컨설턴트 결정 B).
+    # 인용하지 않은 다른 결과에 우연히 같은 숫자가 있어도 근거로 치지 않는다(답의 숫자와 근거의 짝).
+    pool = evidence_numbers([sources[c - 1] for c in cited if 1 <= c <= len(sources)]) | set(answer_numbers(question))
     nums = answer_numbers(text)
     unsupported = sorted({n for n in nums if not _supported(n, pool)})
     if unsupported:
-        problems.append("도구 결과에 없는 수치: " + ", ".join(f"{n:g}" for n in unsupported[:8]))
-    cited = sorted({int(c) for c in CITE.findall(text)})
+        problems.append("인용한 근거에 없는 수치: " + ", ".join(f"{n:g}" for n in unsupported[:8]))
     bad = [c for c in cited if c < 1 or c > len(sources)]
     if bad:
         problems.append(f"없는 근거 번호: {bad}")
