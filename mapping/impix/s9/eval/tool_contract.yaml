@@ -152,6 +152,17 @@
   contains: ["\"마지막공정\": \"A400\"", "MES_완공양품", "ERP_생산입고", "LastOperationIndicator", "수기 입력(예외) 1건 179개"]
   must_not: ["MES 연계분이"]
   rubric: ["2026-12-03 컨설턴트 결정 (나): 포장(A400)이 마지막 공정 — 최종검사 뒤 양품을 포장. ERP 생산입고와 맞아야 하고 다르면 차이를 안내", "2026-12-04: 10월 A100 차이 179는 ERP 수기 입력(예외) 1건 — MES 연계분(5,630)은 MES와 같다"]
+- id: TC-LED-14
+  tool: ksx-ledger.lot_quantity
+  args: { lotID: E261016B1 }
+  scope: { plants: [P2] }
+  expect: ok
+  question: "E261016B1 양품 몇 개 나왔고 잔량·재고는? — 양품수량 = 총생산 − 불량, 잔량 = 양품 − 출고"
+  source: meta
+  kind: text
+  contains: ["양품잔량", "ERP_LOT재고", "양품 잔량 = 양품수량 − 출고수량", "\"출고건수\": 1"]
+  must_not: ["ERP LOT 재고(", "총생산량 − 불량수량("]
+  rubric: ["2026-12-04 컨설턴트 정의: 양품 195 − 10/20 C002 출고 71 = 잔량 124 = ERP LOT 재고 124 — MES 생산수량(195)은 재고가 아니다"]
 - id: TC-LED-02
   tool: ksx-ledger.sql_query
   args: { sql: 'update ksx."Lot" set "Note" = $$x$$ where false' }

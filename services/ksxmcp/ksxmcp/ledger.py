@@ -525,5 +525,54 @@ from mes m full join erp e on e."ItemID" = m."ItemID" order by 1"""
             "item": itemID, "from": kw.get("from"), "to": kw.get("to")}
     return result(rows, prov, ctx.scope.describe(), False)
 
+def lot_quantity(ctx: Context, lotID: str | None = None, itemID: str | None = None, **kw) -> dict:
+    """LOT 수량 — 컨설턴트 정의(2026-12-04): 양품수량 = 총생산량 − 불량수량, 양품 잔량 = 양품수량 − 출고수량.
+    MES LOT(Lot)은 공정 실적으로만 갱신돼 출고가 빠지지 않는다 — 양품수량(ProducedQuantity ← cur_qty)은 MES에서,
+    출고수량은 ERP 출고(ProductRelease ← erp.tb_sd_dlv), 재고는 ERP LOT 재고(LotInventory ← erp.tb_mm_stock_lot)가 기준."""
+    if not lotID and not itemID:
+        raise ToolError("invalid_args", "lotID 또는 itemID 중 하나는 필요")
+    lit = lambda v: "'" + str(v).replace("'", "''") + "'"
+    w = f'k."LotID" = {lit(lotID)}' if lotID else f'k."ItemID" = {lit(itemID)}'
+    sql = f"""
+with rel as (
+  select "LotID",
+         sum("SalesQuantity") filter (where not coalesce("ReturnIndicator", false)) as q_out,
+         count(*) filter (where not coalesce("ReturnIndicator", false)) as n_out,
+         sum("SalesQuantity") filter (where coalesce("ReturnIndicator", false)) as q_rtn
+  from ksx."ProductRelease" group by 1),
+inv as (select "LotID", sum("InventoryQuantity") as q, string_agg(distinct "WarehouseID", ',') as wh from ext."LotInventory" group by 1)
+select k."LotID", k."ItemID", k."LotState" as "상태", k."CurrentOperationID" as "현재공정",
+       k."LotCreatedQuantity" as "총생산량", k."DefectQuantity" as "불량수량", k."ProducedQuantity" as "양품수량",
+       coalesce(r.q_out, 0) as "출고수량", r.n_out as "출고건수", r.q_rtn as "반품수량",
+       k."ProducedQuantity" - coalesce(r.q_out, 0) + coalesce(r.q_rtn, 0) as "양품잔량",
+       i.q as "ERP_LOT재고", i.wh as "ERP_창고"
+from ksx."Lot" k left join rel r on r."LotID" = k."LotID" left join inv i on i."LotID" = k."LotID"
+where {w} order by 1"""
+    try:
+        rows = ledger_rows(ctx, sql)
+    except DbError as e:
+        raise db_error(e)
+    for r in rows:
+        notes = []
+        tot, ng, good = r.get("총생산량"), r.get("불량수량"), r.get("양품수량")
+        if tot is None:
+            notes.append("총생산량(LOT 수량)이 비어 있어 양품수량 = 총생산량 − 불량수량을 확인할 수 없음")
+        elif good is not None and ng is not None and float(tot) - float(ng) != float(good):
+            notes.append(f"총생산량 − 불량수량({float(tot) - float(ng):,.0f})과 양품수량({float(good):,.0f})이 다름")
+        rem, inv = r.get("양품잔량"), r.get("ERP_LOT재고")
+        if inv is not None and rem is not None and float(rem) != float(inv):
+            notes.append(f"양품 잔량({float(rem):,.0f})과 ERP LOT 재고({float(inv):,.0f})가 {float(rem) - float(inv):+,.0f} 다름 — "
+                         "재고는 ERP가 기준, 출고 외 이동(폐기·이관·조정)이나 반영 누락을 확인")
+        r["안내"] = " / ".join(notes) or None
+    prov = {"store": "원장 Lot + ProductRelease + LotInventory",
+            "views": {"양품수량(MES, 현장)": "Lot.ProducedQuantity ← mes.tb_lot.cur_qty = 총생산(lot_qty) − 불량(ng_qty), 출고 미반영",
+                      "출고수량(ERP)": "ProductRelease.SalesQuantity ← erp.tb_sd_dlv(반품 제외, 반품은 되돌림)",
+                      "재고(ERP, 재고·원가 확정)": "LotInventory.InventoryQuantity ← erp.tb_mm_stock_lot(현재고 LOT별)"},
+            "rule": "컨설턴트 정의(2026-12-04): 양품수량 = 총생산량 − 불량수량, 양품 잔량 = 양품수량 − 출고수량. 재고를 물으면 ERP LOT 재고가 기준",
+            "lot": lotID, "item": itemID}
+    return result(rows, prov, ctx.scope.describe(), False)
+
+
 TOOLS = {"sql_query": sql_query, "get_struct": get_struct, "get_bom_tree": get_bom_tree,
-         "get_cleansing_history": get_cleansing_history, "production_output": production_output}
+         "get_cleansing_history": get_cleansing_history, "production_output": production_output,
+         "lot_quantity": lot_quantity}

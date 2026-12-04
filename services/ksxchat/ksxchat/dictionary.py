@@ -37,7 +37,7 @@ class Dictionary:
             s2 = yaml.safe_load(open(os.path.join(repo, code_map), encoding="utf-8")) or {}
         except OSError:
             s2 = {}
-        # S2 매핑 명세의 열 뜻(이 회사에서 그 열에 무엇을 넣었나) — 예: Lot.ProducedQuantity = MES cur_qty "현재 양품 잔량".
+        # S2 매핑 명세의 열 뜻(이 회사에서 그 열에 무엇을 넣었나) — 예: Lot.ProducedQuantity = MES cur_qty 양품수량(총생산 − 불량, 출고 미반영 — 2026-12-04 정정).
         # 표준 이름 '생산수량'만 보면 불량을 다시 빼는 계산을 한다(④ 실측 MO261005001).
         self.notes: dict[str, dict[str, list[str]]] = {}
         comments = {}
@@ -204,6 +204,8 @@ class Dictionary:
             out += self.views.get("_fault_rule") or []
         if {"OperationEnd", "ProductionPerformance", "ProductIncoming", "Lot", "ProductionPerformanceItem"} & set(nouns):
             out += self.views.get("_production_rule") or []
+        if {"Lot", "LotInventory", "Inventory", "ProductRelease"} & set(nouns):
+            out += self.views.get("_inventory_rule") or []
         return out
 
 

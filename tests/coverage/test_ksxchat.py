@@ -274,7 +274,7 @@ def test_dictionary_link_and_render():
     assert 'ksx."Lot": LotID(로트식별자)' in txt and "LotState(로트상태){HOLD 보류 [원천 MES LOT_STAT H] | RELEASE 해제 [원천 MES LOT_STAT W]}" in txt
     assert "LotSequenceNo" not in txt and "ProductionOrderID, ProductionOrderSequence → ProductionOrder" in txt
     lot = d.render("Lot", {"sql_tables": {'ksx."Lot"': ["ProducedQuantity", "DefectQuantity"]}})
-    assert "ProducedQuantity(생산수량)[MES cur_qty: 현재 양품 잔량]" in lot                 # S2 명세의 열 뜻 — 불량을 다시 빼지 않게
+    assert "ProducedQuantity(생산수량)[MES cur_qty: 양품수량" in lot                 # S2 명세의 열 뜻 — 불량을 다시 빼지 않게
 
 
 def test_pipeline_puts_dictionary_in_system():
@@ -409,6 +409,19 @@ def test_production_output_source_counts_as_mes():
     po = {"tool": "production_output", "rows": [{"ItemID": "EWP-A100", "MES_완공양품": 7760, "ERP_생산입고": 7760}], "error": None}
     assert check.source_nouns(po) == {"OperationEnd", "ProductIncoming"}
     assert check.production_view_problems("10월 EWP-A100 몇 개 만들었어?", "MES 마지막 공정(포장) 7,760개, ERP 생산입고 7,760개입니다[R1].", [po]) == []
+
+
+
+def test_inventory_view():
+    """2026-12-04 컨설턴트 결정: 재고는 ERP LOT 재고가 기준 — MES Lot 생산수량(양품수량, 출고 미반영)으로 답하면 되돌린다.
+    양품은 양품수량(= 총생산 − 불량), 잔량은 양품 잔량(= 양품 − 출고)."""
+    c = check.check
+    lot = {"tool": "sql_query", "rows": [{"q": 195}], "error": None, "provenance": {"sql": 'select "ProducedQuantity" as q from ksx."Lot"'}}
+    lq = {"tool": "lot_quantity", "rows": [{"LotID": "E261016B1", "양품수량": 195, "출고수량": 71, "양품잔량": 124, "ERP_LOT재고": 124}], "error": None}
+    r = c("E261016B1 재고는 195개입니다[R1].", [lot], "E261016B1 재고 몇 개 남았어?")
+    assert not r["ok"] and any("ERP LOT 재고" in p for p in r["problems"])
+    assert c("E261016B1 재고는 ERP LOT 재고 기준 124개입니다[R1].", [lq], "E261016B1 재고 몇 개 남았어?")["ok"]
+    assert c("E261016B1 양품은 195개입니다[R1].", [lot], "E261016B1 양품 몇 개 나왔어?")["ok"]          # 양품수량은 MES
 
 
 if __name__ == "__main__":     # 맨 끝에 둔다 — 중간에 두면 그 아래 시험은 스크립트 실행(CI)에서 빠진다

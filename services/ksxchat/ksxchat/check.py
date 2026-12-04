@@ -61,7 +61,7 @@ def _num(v) -> float | None:
 
 def derived_numbers(rows) -> set[float]:
     """도구 결과에서 바로 셀 수 있는 값 — 행 수, 열 합계·평균·구성비(%).
-    한 행 안의 열끼리 더하고 빼는 값은 인정하지 않는다: 실측(MO261005001)에서 '현재 양품 잔량'인 생산수량에서
+    한 행 안의 열끼리 더하고 빼는 값은 인정하지 않는다: 실측(MO261005001)에서 이미 양품수량(총생산 − 불량)인 생산수량에서
     불량을 또 뺀 틀린 값(열 뜻 오해)이 그 규칙으로는 통과된다. 열끼리의 계산은 SQL로 해 결과로 받게 한다."""
     out: set[float] = set()
     if not isinstance(rows, list) or not rows or not all(isinstance(r, dict) for r in rows):
@@ -166,6 +166,7 @@ def check(text: str, sources: list[dict], question: str = "") -> dict:
     problems += absence_problems(text, sources)
     problems += source_view_problems(question, text, sources)
     problems += production_view_problems(question, text, sources)
+    problems += inventory_view_problems(question, text, sources)
     return {"ok": not problems, "problems": problems, "numbers": len(nums), "unsupported": unsupported, "cited": cited}
 
 
@@ -205,12 +206,15 @@ def source_nouns(src: dict) -> set[str]:
         return {"Alarm"}
     if tool == "production_output":
         return {"OperationEnd", "ProductIncoming"}
+    if tool == "lot_quantity":
+        return {"Lot", "ProductRelease", "LotInventory"}
     sql = str((src.get("provenance") or {}).get("sql") or "")
     return set(re.findall(r'(?:ksx|ext)\s*\.\s*"?([A-Za-z]+?)(?:Ext)?"?\b', sql))
 
 
 PROD_Q = re.compile(r"생산량|생산\s*수량|(?:만들었|생산했|생산\s*실적|나왔).*(?:몇|얼마|수량)|(?:몇|얼마).*(?:만들었|생산했|나왔)|생산\s*실적(?:은|는|이|을)?\s*(?:알려\s*줘|보여\s*줘)?\s*\??\s*$")   # 수량을 묻는 생산 질문만
 PROD_EXPLICIT = re.compile(r"완공|생산\s*입고|입고\s*수량|창고\s*입고")
+LOT_Q = re.compile(r"(?i)\blot\b|로트|\b[A-Z]\d{6}[A-Z]\d\b")   # LOT 하나를 묻는 질문 — 품목 생산량이 아니라 LOT 수량(inventory_view_problems·lot_quantity)
 PROD_ERP_Q = re.compile(r"재고|원가|마감|결산|확정|회계")   # 재고·원가 확정 용도 — ERP 생산입고가 기준(2026-12-04 컨설턴트 보완)
 
 
@@ -219,7 +223,7 @@ def production_view_problems(question: str, text: str, sources: list[dict]) -> l
     용도가 드러나지 않으면 MES 마지막 공정 완공 양품이 기준, ERP 생산입고는 한 줄(2026-12-03 컨설턴트 결정:
     포장은 최종검사 후 양품을 포장한 것이라 MES 마지막 공정 실적과 ERP 실적은 맞아야 하나, 입고 시기는 다를 수 있다)."""
     q = question or ""
-    if not PROD_Q.search(q) or PROD_EXPLICIT.search(q) or not sources:
+    if not PROD_Q.search(q) or PROD_EXPLICIT.search(q) or LOT_Q.search(q) or not sources:
         return []
     cited = {int(c) for c in CITE.findall(text or "")}
     used = set().union(*[source_nouns(s) for i, s in enumerate(sources) if i + 1 in cited and not s.get("error")] or [set()])
@@ -238,6 +242,23 @@ def production_view_problems(question: str, text: str, sources: list[dict]) -> l
         out.append("생산량 답 끝에 ERP 생산입고(재고·원가 확정) 기준 수량 한 줄이 없음")
     return out
 
+
+
+INV_Q = re.compile(r"재고|출하\s*가능|남은\s*수량|보유")
+INV_MES = re.compile(r"양품|잔량|현장")
+
+
+def inventory_view_problems(question: str, text: str, sources: list[dict]) -> list[str]:
+    """재고는 ERP LOT 재고(LotInventory)·품목 재고(Inventory)가 기준 — MES Lot 생산수량(양품수량, 출고 미반영)을 재고로
+    답하지 않는다(2026-12-04 컨설턴트 결정). 양품·잔량을 물으면 MES 양품수량·양품 잔량(lot_quantity)."""
+    q = question or ""
+    if not INV_Q.search(q) or INV_MES.search(q) or not sources:
+        return []
+    cited = {int(c) for c in CITE.findall(text or "")}
+    used = set().union(*[source_nouns(s) for i, s in enumerate(sources) if i + 1 in cited and not s.get("error")] or [set()])
+    if used and "Lot" in used and not {"LotInventory", "Inventory"} & used:
+        return ["재고를 MES LOT 생산수량(양품수량, 출고 미반영)으로 답함 — 재고는 ERP LOT 재고가 기준(lot_quantity)"]
+    return []
 
 def source_view_problems(question: str, text: str, sources: list[dict]) -> list[str]:
     """같은 현상을 두 원천이 기록할 때(고장: 등록 기준 EquipmentState · 알람 기준 Alarm) 질문자가 염두에 둔 원천을 따른다

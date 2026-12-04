@@ -13,7 +13,8 @@ attributes:
   LotState: {from: lot_stat, match: normalized, code: LOT_STAT -> LotState, status: approved}
   ProductionOrderID: {from: mo_no, match: normalized, status: approved}
   ProductionOrderSequence: {from: mo_seq, match: normalized, status: approved}
-  ProducedQuantity: {from: cur_qty, match: manual, note: 현재 양품 잔량, status: approved}
+  ProducedQuantity: {from: cur_qty, match: manual, note: '양품수량 — 총생산(lot_qty) − 불량(ng_qty). 출고 미반영(MES는 공정 실적으로만 갱신) — 양품 잔량은 이 값 − 출고(ProductRelease). 2026-12-04
+      컨설턴트 정정(이전 명세: 현재 양품 잔량)', status: approved}
   CurrentOperationID: {from: cur_proc_cd, match: normalized, status: approved}
   LotPriority: {from: prior_no, match: manual, status: approved}
   CreatorID: {from: crt_user, match: normalized, status: approved}

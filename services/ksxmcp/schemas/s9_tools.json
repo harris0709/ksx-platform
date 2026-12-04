@@ -48,6 +48,18 @@
      },
      "additionalProperties": false
     }
+   },
+   {
+    "name": "lot_quantity",
+    "description": "LOT 수량 — LOT별 총생산량·불량수량·양품수량(MES)·출고수량(ERP 출고)·양품 잔량(= 양품수량 − 출고수량)·ERP LOT 재고를 함께. 양품수량 = 총생산량 − 불량수량. '양품 몇 개'는 양품수량, '잔량'은 양품 잔량, '재고'는 ERP LOT 재고가 기준(컨설턴트 정의). 잔량과 ERP 재고가 다르면 안내. 출력은 {rows, provenance(views·rule), scope, truncated}. 회사·사업장·공장은 입력으로 받지 않고 토큰 클레임에서 주입한다(구현안내서 12.2).",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "lotID": {"type": "string", "description": "LOT ID"},
+      "itemID": {"type": "string", "description": "품목 ID(그 품목의 LOT 전체)"}
+     },
+     "additionalProperties": false
+    }
    }  ],
   "ksx-kpi": [
    {

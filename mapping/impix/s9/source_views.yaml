@@ -15,6 +15,14 @@ views:
     - "생산 실적(MES 완공) — OperationEnd와 같은 원천(mes.tb_trk_out). 생산량은 마지막 공정 완공 양품"
   ProductIncoming:
     - "ERP 생산입고(erp.tb_pp_rcpt, MES 실적 인터페이스) — 재고·원가 확정용(창고 입고 시점). MES 마지막 공정 실적과 맞아야 하나 입고 시기는 다를 수 있다. 재고·원가·마감을 묻는 생산 수량은 이 원천이 기준. 출처(ProductIncomingExt.ProductIncomingOriginType ← src): MES 연계(MES 실적과 대조 대상) · MANUAL 수기 입력(예외처리 — MES 실적 없이 ERP에 직접 등록) · LEGACY MES 도입 전 이력(같은 기간 MES 실적 없음)"
+  Lot:
+    - "MES LOT(mes.tb_lot) — 생산수량(ProducedQuantity ← cur_qty)은 이 회사에서 양품수량 = 총생산량(LotCreatedQuantity ← lot_qty) − 불량수량(DefectQuantity ← ng_qty). MES는 공정 실적으로만 갱신해 출고가 빠지지 않는다 — 재고가 아니다"
+  ProductRelease:
+    - "ERP 출고(erp.tb_sd_dlv) — LOT별 출고수량(SalesQuantity, LotID). 양품 잔량 = 양품수량 − 출고수량"
+  LotInventory:
+    - "ERP LOT 재고(erp.tb_mm_stock_lot, 현재고 LOT별) — 재고·원가 확정용, 재고 질문의 기준"
+  _inventory_rule:
+    - "LOT 수량은 묻는 것으로 고른다(2026-12-04 컨설턴트 정의, ksx_ledger__lot_quantity): '양품 몇 개 나왔어' → 양품수량(= 총생산량 − 불량수량, MES), '잔량·남은 양품' → 양품 잔량(= 양품수량 − 출고수량), '재고·출하 가능·재고 금액' → ERP LOT 재고(품목 일별 재고는 Inventory). MES 생산수량(cur_qty)을 재고로 답하지 않는다(출고가 빠지지 않음). 잔량과 ERP 재고가 다르면 그 차이를 안내"
   _production_rule:
     - "생산 수량은 용도로 원천을 고른다 — MES 공정실적은 현장관리용, ERP 생산입고는 재고·원가 확정용(표준 역할 분리, 2026-12-04 컨설턴트 보완). 질문이 '생산량·몇 개 만들었어·생산실적'이고 용도가 드러나지 않으면 MES 마지막 공정 완공 양품을 기준으로, 끝에 'ERP 생산입고(재고·원가 확정) 기준으로는 ○개' 한 줄(ksx_ledger__production_output). 재고·원가·마감·확정 수량을 물으면 ERP 생산입고가 기준이고 MES 실적을 한 줄로. 두 실적은 맞아야 하므로 다르면 그 차이를 안내 — 대조는 ERP의 MES 연계분과 하고, 수기 입력(예외)·도입 전 이력은 차이의 원인으로 따로 안내(2026-12-04). '완공'·'생산입고'를 직접 물으면 그 원천(2026-12-03 컨설턴트 결정 (나))"
   _fault_rule:
