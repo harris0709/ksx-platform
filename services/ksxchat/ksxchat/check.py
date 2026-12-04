@@ -170,6 +170,7 @@ def check(text: str, sources: list[dict], question: str = "") -> dict:
     problems += production_view_problems(question, text, sources)
     problems += inventory_view_problems(question, text, sources)
     problems += defect_view_problems(question, text, sources)
+    problems += claim_problems(text, sources)
     return {"ok": not problems, "problems": problems, "numbers": len(nums), "unsupported": unsupported, "cited": cited}
 
 
@@ -285,6 +286,54 @@ def defect_view_problems(question: str, text: str, sources: list[dict]) -> list[
     unknown = any(r.get("불량코드명") == "유형 미상" for s in srcs if s.get("tool") == "defect_breakdown" for r in s.get("rows") or [])
     if DEFECT_TYPE_Q.search(q) and unknown and "미상" not in (text or ""):
         out.append("유형 기록이 없는 불량(유형 미상)을 답에 밝히지 않음")
+    return out
+
+
+# 2-4 근거 없는 원인·대안 서술(2026-12-04 컨설턴트 승인): 원인·조치를 말하는 문장도 근거 번호를 붙이고, 그 근거가
+# 원인·조치를 담은 결과여야 한다. 숫자가 없는 문장이라 수치 검사로는 잡히지 않던 서술을 검사로 강제한다.
+CAUSE = re.compile(r"원인|때문|탓|기인|(?:로|으로)\s*인(?:해|한)|영향으로|발생\s*요인")
+ADVICE = re.compile(r"권장|권고|좋겠|바랍니다|필요합니다|해야\s*합니다|하십시오|조치(?:가|를|로|는|해|하)|개선(?:이|을|하|해)|대책|점검(?:을|이)?\s*(?:하|권|필요)")
+NO_CLAIM = re.compile(r"확인(?:된|되지)[^.。]*(?:원인|조치|대안)[^.。]*없|(?:원인|조치|대안)[^.。]*확인되지\s*않|(?:원인|조치|대안)[^.。]*알\s*수\s*없|근거가\s*없|다음과\s*같|아래와\s*같|아래\s*표|:\s*$")   # 단정하지 않거나 뒤의 근거 있는 항목을 이끄는 문장
+REASON_TOOLS = {"search_docs", "get_clause", "explain_inference", "equipment_faults", "alarm_history", "get_lot_genealogy",
+                "find_affected_orders", "production_output", "lot_quantity", "defect_breakdown", "get_cleansing_history",
+                "spec_out_windows"}
+ADVICE_TOOLS = {"search_docs", "get_clause", "explain_inference"}          # 조치·대안: 작업표준·조치 문서, 추론 근거
+REASON_COL = re.compile(r"(?i)cause|reason|error|defect|claim|원인|사유|비고|note|안내|유형|코드")
+
+
+def _reason_source(s: dict, advice: bool) -> bool:
+    if s.get("error"):
+        return False
+    tool = s.get("tool") or ""
+    if tool in (ADVICE_TOOLS if advice else REASON_TOOLS):
+        return True
+    rows = [r for r in (s.get("rows") or []) if isinstance(r, dict)]
+    if advice:      # 도구가 결과에 단 안내(예: '인터페이스 반영을 확인')는 조치의 근거
+        return any(r.get("안내") for r in rows)
+    return any(REASON_COL.search(str(k)) for r in rows[:1] for k in r)
+
+
+def claim_problems(text: str, sources: list[dict]) -> list[str]:
+    """원인·대안·조치 문장 — 근거 번호가 있고, 인용한 결과가 원인(원인 코드·불량 유형·이력·문서·추론) 또는
+    조치(작업표준·조치 문서·추론 근거·도구 안내)를 담고 있어야 한다. "확인된 원인은 없습니다"처럼 단정하지 않는 문장은 제외."""
+    out = []
+    for sent in [x for x in re.split(r"(?<=[.!?。])\s+|\n", text or "") if x.strip()]:
+        body = CITE.sub("", sent)
+        if NO_CLAIM.search(body):
+            continue
+        advice, cause = bool(ADVICE.search(body)), bool(CAUSE.search(body))
+        if not (advice or cause):
+            continue
+        cited = [int(c) for c in CITE.findall(sent) if 1 <= int(c) <= len(sources)]
+        short = body.strip()[:40]
+        if not cited:
+            out.append(f"원인·조치 문장에 근거 번호 없음: \"{short}\"")
+            continue
+        srcs = [sources[c - 1] for c in cited]
+        if cause and not any(_reason_source(s, False) for s in srcs):
+            out.append(f"원인 서술의 근거가 원인을 담은 결과가 아님: \"{short}\"")
+        elif advice and not cause and not any(_reason_source(s, True) for s in srcs):
+            out.append(f"조치·대안의 근거가 작업표준·조치 문서나 추론 근거가 아님: \"{short}\"")
     return out
 
 def source_view_problems(question: str, text: str, sources: list[dict]) -> list[str]:

@@ -452,6 +452,24 @@ def test_numbers_from_cited_sources_only():
     assert not c("EWP 합계는 8,740개입니다[R2].", [mes, erp])["ok"]
 
 
+
+def test_claims_need_reason_sources():
+    """2-4(2026-12-04 컨설턴트 승인): 원인·조치 문장도 근거 번호, 그 근거가 원인·조치를 담은 결과여야 — 숫자 없는 서술도 검사."""
+    c = check.check
+    ef = {"tool": "equipment_faults", "rows": [{"등록_원인코드": "EQ-003", "등록_정지분": 90}], "error": None}
+    kpi = {"tool": "get_kpi", "rows": [{"KPI": "QM05", "값": 1200}], "error": None}
+    doc = {"tool": "get_clause", "rows": [{"조항": "5.2", "내용": "금형온도 상한 초과 시 냉각수 유량 점검"}], "error": None}
+    q = "DCM-02 정지 원인은?"
+    assert c("DCM-02는 10/4 금형온도 이상(EQ-003)으로 90분 정지했습니다[R1].", [ef], q)["ok"]
+    assert c("DCM-02 정지 원인은 다음과 같습니다.\n- 10/4 금형온도 이상(EQ-003) 90분[R1]", [ef], q)["ok"]
+    r = c("DCM-02는 90분 정지했습니다[R1]. 금형 냉각수 부족 때문으로 보입니다.", [ef], q)
+    assert not r["ok"] and any("근거 번호 없음" in p for p in r["problems"])            # 근거 없는 원인 짐작
+    r = c("10월 PPM은 1,200입니다[R1]. 정기 점검 주기를 줄이는 것이 좋겠습니다[R1].", [kpi], "10월 PPM은?")
+    assert not r["ok"] and any("조치·대안" in p for p in r["problems"])                 # KPI 값으로 대책을 말함
+    assert c("10월 PPM은 1,200입니다[R1]. 작업표준상 금형온도 상한 초과 시 냉각수 유량 점검이 필요합니다[R2].", [kpi, doc], "10월 PPM은?")["ok"]
+    assert c("10월 PPM은 1,200입니다[R1]. 원인은 조회한 데이터로 확인되지 않습니다.", [kpi], "10월 PPM이 왜 올랐어?")["ok"]
+
+
 if __name__ == "__main__":     # 맨 끝에 둔다 — 중간에 두면 그 아래 시험은 스크립트 실행(CI)에서 빠진다
     for name, fn in list(globals().items()):
         if name.startswith("test_"):
