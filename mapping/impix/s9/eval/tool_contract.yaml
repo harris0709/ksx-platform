@@ -104,8 +104,8 @@
   question: "추론 근거 설명"
   source: inferred
   kind: text
-  contains: [R-001]
-  rubric: ["규칙 ID·실행 기록(audit.rule_run)·근거 경로(투입품목 → 생산실적)를 돌려준다"]
+  contains: [R-001, "SOP-PR-024"]
+  rubric: ["규칙 ID·실행 기록(audit.rule_run)·근거 경로(투입품목 → 생산실적)와 근거 SOP 조항(2026-12-04: LOT 계보는 생산실적 투입품목으로 잇는다)을 돌려준다"]
 - id: TC-ONT-10
   tool: ksx-ontology.graph_path
   args: { start: { label: Lot, lotID: H261003A1 }, rel: [consumedLot, derivedFrom], direction: in, max_hops: 3 }
@@ -205,6 +205,16 @@
   contains: ["id_map", "\"원천코드\": \"1100\"", "\"원천코드\": \"IMP1\""]
   must_not: ["\"원천코드\": \"1200\"", "IMP2"]
   rubric: ["2차 Q-SC01-20: 원장에는 표준 공장 ID만 — 대응표를 명사 카드로(2026-12-04 컨설턴트 승인), P1 사용자에게 P2 대응은 보이지 않음"]
+- id: TC-ONT-12
+  tool: ksx-ontology.explain_inference
+  args: { subject: "https://data.impix.co.kr/IMPIX/ProductionOrder/MO261003001_1", predicate: "https://ontology.impix.co.kr/inference/hasHeldLot" }
+  scope: { plants: [P1, P2] }
+  expect: ok
+  question: "보류 LOT이 걸린 생산지시의 추론 근거 — 규칙과 근거 SOP 조항"
+  source: inferred
+  kind: text
+  contains: [R-030, "SOP-QA-006", "보류 LOT이 걸린 생산지시"]
+  rubric: ["2026-12-04: 규칙의 근거 SOP 조항(SOP-QA-006 3절)을 본문과 함께 — AI가 조치를 답할 때 인용"]
 - id: TC-LED-02
   tool: ksx-ledger.sql_query
   args: { sql: 'update ksx."Lot" set "Note" = $$x$$ where false' }

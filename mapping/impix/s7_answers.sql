@@ -30,3 +30,22 @@ select m.mo_no, m.so_no, m.so_seq from erp.tb_pp_mo m
 -- [impix_erp] A06 BOM 직접 구성품(R-002): 기준일 2026-10-20에 유효한 라인, 품목마스터에 있는 자품목만
 select d.prnt_item_cd || '>' || d.chld_item_cd from erp.tb_pp_bom_d d join erp.tb_mm_item i on i.item_cd = d.chld_item_cd
 where d.valid_fr <= '20261020' and coalesce(d.valid_to, '99991231') >= '20261020' order by 1;
+
+-- [impix_mes] A08 스펙아웃 반복(R-021): 이탈 구간 시작(앞선 60분 안 이탈 없음) 뒤 60분 안 이탈 3회 이상
+with o as (select v.eqp_id, v.param_id, v.coll_dtm t from mes.tb_param_val v join mes.tm_param p using (param_id) where v.val > p.usl or v.val < p.lsl),
+     s as (select * from o a where not exists (select 1 from o b where b.eqp_id = a.eqp_id and b.param_id = a.param_id
+                                                 and b.t >= a.t - interval '60 minutes' and b.t < a.t))
+select s.eqp_id || '@' || s.param_id || '@' || extract(month from s.t)::int || '-' || extract(day from s.t)::int || ' '
+       || extract(hour from s.t)::int || ':' || extract(minute from s.t)::int
+from s where (select count(*) from o c where c.eqp_id = s.eqp_id and c.param_id = s.param_id
+              and c.t >= s.t and c.t < s.t + interval '60 minutes') >= 3 order by 1;
+
+-- [impix_mes] A09 누설 불량률 5% 초과 조립 LOT(R-022): 누설시험 A200 완공의 불량 ÷ (양품 + 불량) > 0.05, 보류 여부
+select o.lot_no || ':' || case when l.hold_flag = 'Y' then 'true' else 'false' end
+from mes.tb_trk_out o join mes.tb_lot l using (lot_no) where o.proc_cd = 'A200' and o.ng_qty / (o.good_qty + o.ng_qty) > 0.05 order by 1;
+
+-- [impix_mes → impix_erp] A10 보류 LOT의 출하·수기 입고(R-031): 보류 LOT(hold_flag) → ERP 출고(lot_no) · 그 제조오더의 수기(MAN) 생산입고
+select lot_no, mo_no from mes.tb_lot where hold_flag = 'Y';                                              -- [impix_mes]
+select d.lot_no || '>' || d.dlv_no from erp.tb_sd_dlv d where d.lot_no in ('E261003A1', 'E261005A1', 'E261006A1', 'E261007A1')
+union all
+select 'E261003A1>' || r.rcpt_no from erp.tb_pp_rcpt r where r.src = 'MAN' and r.mo_no = 'MO261003001';   -- [impix_erp] 보류 LOT 제조오더의 MAN

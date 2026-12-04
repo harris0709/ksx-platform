@@ -1,0 +1,24 @@
+PREFIX ksx: <https://ontology.impix.co.kr/ksx9101/1.0/>
+PREFIX inf: <https://ontology.impix.co.kr/inference/>
+PREFIX ksxq: <https://ontology.impix.co.kr/quality/>
+PREFIX xsd: <http://www.w3.org/2001/XMLSchema#>
+# R-022 누설 불량 LOT 보류 대상(이벤트, SOP 기준): 누설시험 공정(${leak_operation})의 LOT 실적에서
+#   불량 ÷ (양품 + 불량) > ${leak_hold_rate}이면 LOT 전체 보류 대상 — 보류 여부(inf:lotHeld)를 함께 둔다
+#   (근거: 산업 표준 STD-WI-LT 4절 → IMPIX SOP-LT-005 3절 "같은 조립 LOT의 누설 불량률이 5%를 넘으면 LOT 전체를 보류").
+CONSTRUCT {
+  ?evt a inf:LeakHoldEvent ; inf:onLot ?lot ; inf:onOperation ?op ; inf:leakDefectRate ?rate ; inf:lotHeld ?held ;
+       inf:ruleId "R-022" .
+}
+WHERE {
+  ?pp a ksx:ProductionPerformance ; ksx:refOperation ?op ; ksx:refLot ?lot ;
+      ksx:producedQuantity ?g ; ksx:defectQuantity ?d .
+  ?op ksx:operationID "${leak_operation}" .
+  FILTER (xsd:decimal(?g) + xsd:decimal(?d) > 0)
+  BIND (xsd:decimal(?d) / (xsd:decimal(?g) + xsd:decimal(?d)) AS ?rate)
+  FILTER (?rate > ${leak_hold_rate})
+  FILTER NOT EXISTS { ?pp ksxq:violates ?v }
+  FILTER NOT EXISTS { ?lot ksxq:violates ?v2 }
+  OPTIONAL { ?lot ksx:holdIndicator ?h }
+  BIND (COALESCE(?h, false) AS ?held)
+  BIND (IRI(CONCAT(STR(?lot), "/leak-hold/R-022")) AS ?evt)
+}

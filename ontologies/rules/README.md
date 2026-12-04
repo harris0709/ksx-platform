@@ -11,8 +11,8 @@
 | A-001~A-999 | 자동 전이(자기 참조 관계의 닫힘) | ksxgen 생성 — 직접 고치지 않는다 | `inf:{관계}Closure` | A-001 상위 부서 |
 | R-001~R-009 | 구조·계보 전개(체인·전이): LOT 계보, BOM, LOT 공정 설비 | 작성 | `inf:` 관계(camelCase) | R-001 계보, R-002·003 BOM, R-005 설비 |
 | R-010~R-019 | 영향 전개(체인): 실적·LOT → 오더·수주·고객 | 작성 | `inf:affected…` | R-010 영향 수주 |
-| R-020~R-029 | 이상·품질 이벤트: 규격 이탈, 불량 집중 등 | 작성 | `inf:…Event` + `inf:ruleId` | R-020 스펙아웃 LOT |
-| R-030~R-039 | 상태 기반 영향: 보류·격리·특채 등 | 작성 | `inf:` 관계 | R-030 보류 LOT 생산지시 |
+| R-020~R-029 | 이상·품질 이벤트: 규격 이탈, 불량 집중 등 | 작성 | `inf:…Event` + `inf:ruleId` | R-020 스펙아웃 LOT, R-021 스펙아웃 반복, R-022 누설 불량 보류 대상 |
+| R-030~R-039 | 상태 기반 영향: 보류·격리·특채 등 | 작성 | `inf:` 관계·이벤트 | R-030 보류 LOT 생산지시, R-031 보류 LOT 거래 |
 | R-040~R-099 | 예비(같은 원칙으로 범위를 정해 쓴다) | — | — | — |
 | R-100~R-199 | 업무 판단·리스크 이벤트 — 임계값 파라미터(`params.yaml`)를 현업이 조정 | 작성 | `inf:…RiskEvent` + `inf:ruleId` | R-100 납기 리스크 |
 | R-200~R-299 | (예약) KPI·집계 파생 | — | — | — |
@@ -32,9 +32,13 @@
 | R-005_lot_equipment.rq | 체인 | `inf:processedOn` — LOT이 거친 설비(생산실적설비 경유) | Q-SC02-06, Q-SC06-03 |
 | R-010_affected_sales_order.rq | 체인 | `inf:affectedSalesOrderLine` · `inf:affectedSalesOrder` — 생산실적 → 생산지시 → 수주 | Q-SC05-06 |
 | R-020_specout_lot.rq | 이벤트 | `inf:SpecOutLotEvent` — 파라미터 규격 이탈 중 가공된 LOT(설비·파라미터·이탈 건수) | Q-SC03-02 |
+| R-021_specout_burst.rq | 이벤트(SOP) | `inf:SpecOutBurstEvent` — 이탈 구간 시작 뒤 `${burst_minutes}`분 안 이탈 `${specout_call}`회 이상(설비보전 호출 대상) | SOP-DC-001 3절 |
+| R-022_leak_hold.rq | 이벤트(SOP) | `inf:LeakHoldEvent` — 누설시험(`${leak_operation}`) LOT 불량률 > `${leak_hold_rate}`(LOT 보류 대상, 보류 여부 `inf:lotHeld`) | SOP-LT-005 3절 |
 | R-030_held_lot_order.rq | 체인 | `inf:hasHeldLot` — 보류 LOT이 걸린 생산지시 | Q-SC05-06, Q-SC02-04 |
+| R-031_held_lot_transaction.rq | 이벤트(SOP) | `inf:HeldLotTransactionEvent` — 보류 LOT의 출하·수기(MANUAL) 생산입고(위반 후보) | Q-SC02-23, SOP-QA-006 4절 |
 | R-100_otd_risk.rq | 업무 규칙 | `inf:OTDRiskEvent` — 불량률·납기 기준 수주라인 납기 리스크(원인 생산실적·생산지시) | Q-SC02-04 |
 
+- **근거 조항(`basis.yaml`, 2026-12-04)**: 규칙마다 산업 표준 SOP(`standards/sop`) 번호·절. 기업 SOP 적용본에서 그 조항을 찾아 `explain_inference`가 본문과 함께 돌려준다(AI 답변의 조치 근거). `sopkit check`가 원본 절·기업 조항이 있는지 본다. 판정 기준이 SOP에서 온 규칙(R-021·R-022·R-031·R-100)은 그 값을 `params.yaml`에 두고 SOP 파라미터와 맞춘다.
 - 파라미터(`${name}`)는 `params.yaml`에서 채웁니다(현업 조정 대상). `today`(기준일)는 실행 계획(`s7_plan.yaml`)이 정하고, `due_limit` = 기준일 + `due_within_days`는 실행기가 계산합니다.
 - 모든 규칙은 `ksxq:violates` 표식이 있는 개체를 제외합니다(S6).
 - 실행: `ksxkg infer`(Fuseki, 결과는 `graph/inferred/{기업}/{사업장}/{규칙 ID}`를 통째로 교체, 기록은 `audit.rule_run`). 시험용 로컬 실행은 `services/rule-runner/runner.py --local`.

@@ -443,7 +443,7 @@ def test_s8_age_schema_labels_and_grants():
     import re
     age = open(os.path.join(ONTO, "graph", "age_schema.sql"), encoding="utf-8").read()
     arrays = [re.findall(r"'(\w+)'", a) for a in re.findall(r"FOREACH x IN ARRAY ARRAY\[(.*?)\] LOOP", age)]
-    assert [len(a) for a in arrays] == [81, 70, 4, 26]
+    assert [len(a) for a in arrays] == [81, 70, 7, 28]                 # + R-021·R-022·R-031 이벤트(2026-12-04)
     assert {"OTDRiskEvent", "SpecOutLotEvent", "RiskCause"} <= set(arrays[2])
     assert {"derivedFrom", "consumedLot", "component", "onLot", "onSalesOrderLine"} <= set(arrays[3])
     vl, iv = derive.inference_labels(open(os.path.join(ONTO, "inference", "inf.ttl"), encoding="utf-8").read())

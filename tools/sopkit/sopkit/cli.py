@@ -182,6 +182,26 @@ def check(std_dir: str, company: str, repo: str, write: bool = False) -> int:
                 warns.append(f"{m['doc_id']}: 원본 {sid}가 v{stds[sid]['meta']['version']}로 개정됨 — 적용본 검토 필요")
         if m.get("status") == "현행" and PARAM.search(d["body"]):
             errs.append(f"{m['doc_id']}: 채우지 않은 파라미터 {sorted(set(PARAM.findall(d['body'])))}")
+    # 추론 규칙의 근거 조항(ontologies/rules/basis.yaml) — 원본 절이 있고, 기업 현행 문서에서 그 조항을 찾을 수 있어야 한다
+    try:
+        basis = yaml.safe_load(open(os.path.join(repo, "ontologies/rules/basis.yaml"), encoding="utf-8")) or {}
+    except OSError:
+        basis = {}
+    sec_re = re.compile(r"^## (\d+)\. ", re.M)
+    for rid, bs in basis.items():
+        if rid not in rules:
+            errs.append(f"basis.yaml: 규칙 {rid}이 ontologies/rules에 없음")
+        for b in bs:
+            sid, sec = b["standard"], str(b["section"])
+            if sid not in stds or sec not in sec_re.findall(stds[sid]["body"]):
+                errs.append(f"basis.yaml {rid}: 원본 {sid} {sec}절 없음")
+                continue
+            if rid not in (stds[sid]["meta"].get("rules") or []):
+                warns.append(f"basis.yaml {rid}: 원본 {sid} 머리말 rules에 {rid}가 없음")
+            cs = cover.get(sid) or []
+            clause = str((((vals.get("docs") or {}).get(sid) or {}).get("clauses") or {}).get(sec, sec))
+            if cs and not any(clause in sec_re.findall(d["body"]) for d in cs):
+                errs.append(f"basis.yaml {rid}: {comp} {cs[0]['meta']['doc_id']}에 {clause}절이 없음(원본 {sid} {sec}절 — sop_values clauses 확인)")
     rendered = render(std_dir, company, write=False)
     for name, (text, _, _) in rendered.items():
         p = os.path.join(company, "sop", name)

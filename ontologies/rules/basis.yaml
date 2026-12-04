@@ -1,0 +1,13 @@
+# 규칙의 근거 조항 — 산업 표준 SOP(standards/sop) 번호와 절. 기업 문서(mapping/<기업>/sop)는 머리말 standard:와
+# sop_values.yaml(사내 문서의 절 대응 clauses)로 찾는다. explain_inference가 규칙마다 기업 SOP 조항 본문을 함께 돌려준다(2026-12-04).
+R-001: [{standard: STD-PR-02, section: "4"}]      # LOT 계보는 생산실적 투입품목으로 잇는다
+R-002: [{standard: STD-PP-02, section: "4"}]      # 기준일에 유효한 BOM 판만 전개
+R-003: [{standard: STD-PP-02, section: "4"}]
+R-005: [{standard: STD-PR-02, section: "3"}]      # 착·완공과 설비를 LOT 단위로 기록
+R-010: [{standard: STD-QA-02, section: "3"}, {standard: STD-SD-01, section: "3"}]   # 보류·클레임 LOT → 생산지시 → 수주·고객
+R-020: [{standard: STD-WI-DC, section: "5"}]      # 이상 구간에 주조한 LOT은 보류·검사
+R-021: [{standard: STD-WI-DC, section: "5"}, {standard: STD-EQ-01, section: "5"}]   # 1시간 안 스펙아웃 3회 → 보전 호출
+R-022: [{standard: STD-WI-LT, section: "4"}]      # 조립 LOT 누설 불량률 5% 초과 → LOT 보류
+R-030: [{standard: STD-QA-02, section: "3"}]      # 보류 LOT이 걸린 생산지시·수주 확인
+R-031: [{standard: STD-QA-02, section: "4"}, {standard: STD-IM-02, section: "4"}]   # 보류 LOT은 입고·출하 금지, 수기 우회 금지
+R-100: [{standard: STD-SC-03, section: "4"}]      # 납기 리스크 판단 기준

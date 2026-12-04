@@ -172,6 +172,25 @@ evaluate:
       desc: "금형온도 규격 이탈 중 주조된 하우징 LOT"
       select: "?e a inf:SpecOutLotEvent ; inf:onLot ?l . ?l ksx:lotID ?x"
       expected: ["H261003A1", "H261005A1", "H261006A1", "H261007A1"]
+    - id: E17
+      rule: R-021
+      question: "SOP-DC-001 3절(STD-WI-DC 5절)"
+      desc: "스펙아웃 반복 구간(설비@파라미터@월-일 시:분) — 구간 시작 뒤 60분 안 이탈 3회 이상(원천 수집값 직접 계산, s7_answers.sql A08)"
+      select: "?e a inf:SpecOutBurstEvent ; inf:onEquipment ?q ; inf:onParameter ?p ; inf:startTime ?t . ?q ksx:equipmentID ?a . ?p ksx:parameterID ?b . BIND(CONCAT(?a, '@', ?b, '@', STR(MONTH(?t)), '-', STR(DAY(?t)), ' ', STR(HOURS(?t)), ':', STR(MINUTES(?t))) AS ?x)"
+      expected: ["DCM-02@DCM-02_MOLD_TEMP@10-2 7:40", "DCM-02@DCM-02_MOLD_TEMP@10-2 9:50", "DCM-02@DCM-02_MOLD_TEMP@10-2 12:10",
+                 "LKT-02@LKT-02_LEAK_RATE@10-11 9:0"]
+    - id: E18
+      rule: R-022
+      question: "SOP-LT-005 3절(STD-WI-LT 4절)"
+      desc: "누설 불량률 5% 초과 조립 LOT(LOT:보류 여부) — 4건 모두 보류됨(s7_answers.sql A09)"
+      select: "?e a inf:LeakHoldEvent ; inf:onLot ?l ; inf:lotHeld ?h . ?l ksx:lotID ?a . BIND(CONCAT(?a, ':', STR(?h)) AS ?x)"
+      expected: ["E261003A1:true", "E261005A1:true", "E261006A1:true", "E261007A1:true"]
+    - id: E19
+      rule: R-031
+      question: "Q-SC02-23, SOP-QA-006 4절(STD-QA-02 4절)"
+      desc: "보류 LOT의 출하·수기 입고(LOT>거래 번호) — E261003A1 10-08 수기 입고 후 같은 날 C001 출하(s7_answers.sql A10)"
+      select: "?e a inf:HeldLotTransactionEvent ; inf:onLot ?l ; inf:transaction ?d . ?l ksx:lotID ?a . OPTIONAL { ?d ksx:productReleaseID ?r } OPTIONAL { ?d ksx:productIncomingID ?i } BIND(CONCAT(?a, '>', COALESCE(?r, ?i)) AS ?x)"
+      expected: ["E261003A1>DL2610080247", "E261003A1>PR261008SP1"]
     - id: E06
       rule: R-030
       question: "Q-SC05-06"

@@ -21,6 +21,7 @@ kpis:
 - EQ08
 rules:
 - R-020
+- R-021
 params:
 - name: arrive_minutes
   default: 30
@@ -66,7 +67,7 @@ required: 필수
 
 ## 7. 관련 KPI·규칙·문서
 
-KPI: MTBF(EQ04), MTTR(EQ05), 시간가동율(EQ06), OEE(EQ08). 추론 규칙: R-020 스펙아웃 LOT. 관련 문서: STD-EQ-02 계획보전, STD-EQ-03 설비 기준정보·OEE, 공정별 작업표준(STD-WI).
+KPI: MTBF(EQ04), MTTR(EQ05), 시간가동율(EQ06), OEE(EQ08). 추론 규칙: R-020 스펙아웃 LOT, R-021 스펙아웃 반복. 관련 문서: STD-EQ-02 계획보전, STD-EQ-03 설비 기준정보·OEE, 공정별 작업표준(STD-WI).
 
 ## 개정 이력
 

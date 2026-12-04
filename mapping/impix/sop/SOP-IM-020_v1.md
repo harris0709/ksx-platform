@@ -49,7 +49,7 @@ links:
 
 ## 7. 관련 KPI·규칙·문서
 
-KPI: 재고정확도(SC08), 납기이행율(CS01). 관련 문서: SOP-IM-019 재고·LOT 수량 관리, SOP-QA-006 부적합·보류 LOT 처리, SOP-PR-023 생산실적과 MES·ERP 연계.
+KPI: 재고정확도(SC08), 납기이행율(CS01). 추론 규칙: R-031 보류 LOT의 출하·수기 입고. 관련 문서: SOP-IM-019 재고·LOT 수량 관리, SOP-QA-006 부적합·보류 LOT 처리, SOP-PR-023 생산실적과 MES·ERP 연계.
 
 ## 8. IMPIX 적용
 
