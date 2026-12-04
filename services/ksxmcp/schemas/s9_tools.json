@@ -35,7 +35,61 @@
      "additionalProperties": false
     }
    }
-  ],
+,
+   {
+    "name": "production_output",
+    "description": "생산량 — 품목별로 MES 마지막 공정(라우팅의 마지막 공정, EWP는 포장) 완공 양품(현장관리용)과 ERP 생산입고(재고·원가 확정용, MES 실적 인터페이스)를 함께. ERP는 출처(MES 연계·수기 입력 예외·MES 도입 전 이력)로 나눠 MES 연계분과 대조하고, 수기 입력·도입 전 이력은 따로 안내. 생산 수량을 물을 때 쓴다 — 현장 생산량은 MES, 재고·원가·마감은 ERP가 기준(공정별 완공·생산입고를 따로 물으면 sql_query). 출력은 {rows, provenance(views·rule), scope, truncated}. 회사·사업장·공장은 입력으로 받지 않고 토큰 클레임에서 주입한다(구현안내서 12.2).",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "itemID": {"type": "string", "description": "품목 ID(없으면 범위 안 전체)"},
+      "from": {"type": "string", "description": "시작일 YYYY-MM-DD(포함)"},
+      "to": {"type": "string", "description": "끝일 YYYY-MM-DD(제외)"}
+     },
+     "additionalProperties": false
+    }
+   },
+   {
+    "name": "lot_quantity",
+    "description": "LOT 수량 — LOT별 총생산량·불량수량·양품수량(MES)·출고수량(ERP 출고)·양품 잔량(= 양품수량 − 출고수량)·ERP LOT 재고를 함께. 양품수량 = 총생산량 − 불량수량. '양품 몇 개'는 양품수량, '잔량'은 양품 잔량, '재고'는 ERP LOT 재고가 기준(컨설턴트 정의). 잔량과 ERP 재고가 다르면 안내. 출력은 {rows, provenance(views·rule), scope, truncated}. 회사·사업장·공장은 입력으로 받지 않고 토큰 클레임에서 주입한다(구현안내서 12.2).",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "lotID": {"type": "string", "description": "LOT ID"},
+      "itemID": {"type": "string", "description": "품목 ID(그 품목의 LOT 전체)"}
+     },
+     "additionalProperties": false
+    }
+   },
+   {
+    "name": "defect_breakdown",
+    "description": "불량 — 공정별 완공 불량 총계와 불량코드 유형별 수량(불량유형·불량코드와 이름)을 함께. 유형 기록이 총계보다 적으면 나머지를 '유형 미상' 행으로 안내. 불량 수량 총계는 완공 불량, 유형별로 물으면 불량코드 유형별이 기준(컨설턴트 결정). 출력은 {rows, provenance(views·rule), scope, truncated}. 회사·사업장·공장은 입력으로 받지 않고 토큰 클레임에서 주입한다(구현안내서 12.2).",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "operationID": {"type": "string", "description": "공정 ID(예: A200)"},
+      "itemID": {"type": "string", "description": "품목 ID"},
+      "lotID": {"type": "string", "description": "LOT ID"},
+      "from": {"type": "string", "description": "시작일 YYYY-MM-DD(포함, 완공 시각 기준)"},
+      "to": {"type": "string", "description": "끝일 YYYY-MM-DD(제외)"}
+     },
+     "additionalProperties": false
+    }
+   },
+   {
+    "name": "lot_yield",
+    "description": "LOT 추적 수율 — 투입 LOT(하우징)을 계보로 완제품 LOT까지 따라가 최종 공정(포장) 양품 ÷ 첫 공정(주조) 투입. LOT별 수율·단계(공정별 양품)·불량합·미기록 손실과 요약(완료 LOT 평균 수율, 단계별 누적 수율). 'LOT이 ~까지 가는 수율', '투입 대비 최종 양품'에 쓴다 — 공정 양품율·직행률(FPY)은 get_kpi PR03. 출력은 {rows, provenance(rule·summary·notes), scope, truncated}. 회사·사업장·공장은 입력으로 받지 않고 토큰 클레임에서 주입한다(구현안내서 12.2).",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "lotID": {"type": "string", "description": "투입 LOT(하우징) 또는 완제품 LOT ID"},
+      "itemID": {"type": "string", "description": "투입 품목(예: HSG-A100) 또는 완제품 품목(예: EWP-A100)"},
+      "from": {"type": "string", "description": "최종 공정 완공 시작일 YYYY-MM-DD(포함)"},
+      "to": {"type": "string", "description": "최종 공정 완공 끝일 YYYY-MM-DD(제외)"}
+     },
+     "additionalProperties": false
+    }
+   }  ],
   "ksx-kpi": [
    {
     "name": "get_kpi",
@@ -72,7 +126,7 @@
     "inputSchema": {
      "type": "object",
      "properties": {
-      "parameterID": {"type": "string", "description": "파라미터 ID '설비ID_항목'(예: DCM-02_MOLD_TEMP) — 틀리면 오류(not_found)의 suggest에 범위 안 후보가 온다"},
+      "parameterID": {"type": "string", "description": "파라미터 — 설비 ID + 항목 이름(예: \"DCM-02 금형온도\") 또는 원장 ID(DCM-02_MOLD_TEMP). 도구가 원장 ID로 해석한다"},
       "from": {"type": "string", "description": "시작(포함) YYYY-MM-DD[THH:MM]"},
       "to": {"type": "string", "description": "끝(제외) YYYY-MM-DD[THH:MM]"}
      },
@@ -86,7 +140,7 @@
     "inputSchema": {
      "type": "object",
      "properties": {
-      "parameterID": {"type": "string", "description": "파라미터 ID '설비ID_항목' — 틀리면 오류(not_found)의 suggest에 범위 안 후보가 온다"},
+      "parameterID": {"type": "string", "description": "파라미터 — 설비 ID + 항목 이름(예: \"DCM-02 금형온도\") 또는 원장 ID. 도구가 원장 ID로 해석한다"},
       "limit": {"type": "string", "enum": ["spec", "control"], "default": "spec"},
       "merge_gap_minutes": {"type": "integer", "minimum": 1, "maximum": 10080, "default": 60},
       "with_lots": {"type": "boolean", "default": false, "description": "true면 이탈 구간 대신, 이탈 측정이 그 설비의 LOT 착공~완공 사이에 있던 LOT 목록을 행으로(구간은 provenance.windows)"},
@@ -99,18 +153,34 @@
    },
    {
     "name": "alarm_history",
-    "description": "설비 알람 이력(설비 ID 또는 알람 오류 코드로) — 발생 시각·오류 코드·해제 시각, open_only면 기준 시각까지 해제되지 않은 알람만. 출력은 {rows, provenance, scope, truncated}. 회사·사업장·공장은 입력으로 받지 않고 토큰 클레임에서 주입한다(구현안내서 12.2).",
+    "description": "설비 알람 이력 — MES 알람(장비 자동). 설비 ID 또는 알람 오류 코드로 — 발생 시각·등급·오류 코드·해제 시각, open_only면 기준 시각까지 해제되지 않은 알람만. 출력은 {rows, provenance, scope, truncated}. 회사·사업장·공장은 입력으로 받지 않고 토큰 클레임에서 주입한다(구현안내서 12.2).",
     "inputSchema": {
      "type": "object",
      "properties": {
       "equipmentID": {"type": "string", "description": "설비 ID"},
       "errorCode": {"type": "string", "description": "알람 오류 코드 — 원장 표준 코드(예: EQ-003-01 금형온도 상한 초과). 원천 코드(A101)·상위 코드(EQ-003 온도 이상 → 하위 포함)도 받음. 설비 없이 코드로도 조회"},
+      "severity": {"type": "string", "enum": ["HIGH", "MEDIUM", "LOW"], "description": "알람 등급 — HIGH=고장 연동(장비 정지), MEDIUM·LOW=경보. 고장을 알람 기준으로 셀 때는 HIGH"},
       "open_only": {"type": "boolean", "default": false},
       "as_of": {"type": "string", "description": "기준 시각(기본: 현재)"},
       "from": {"type": "string"},
       "to": {"type": "string"}
      },
      "anyOf": [{"required": ["equipmentID"]}, {"required": ["errorCode"]}],
+     "additionalProperties": false
+    }
+   },
+   {
+    "name": "equipment_faults",
+    "description": "장비 고장 — 두 원천을 함께: 등록 기준(현장이 장비를 정지한 뒤 등록한 고장 구간·원인, 원장 EquipmentState DOWN ← MES 설비 상태 이력)과 알람 기준(장비 자동 고장 연동 알람, 원장 Alarm 등급 HIGH ← MES 알람 이력). 같은 장비·정지 시작 ±match_minutes로 짝지어 두 원인 코드를 나란히 보이고, 다르면 '원인 코드가 다름'으로 안내. 질문이 고장·에러코드인데 어느 원천인지 드러나지 않을 때 쓴다. 출력은 {rows, provenance(views·summary), scope, truncated}. 회사·사업장·공장은 입력으로 받지 않고 토큰 클레임에서 주입한다(구현안내서 12.2).",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "equipmentID": {"type": "string", "description": "설비 ID(없으면 범위 안 전체)"},
+      "from": {"type": "string"},
+      "to": {"type": "string"},
+      "as_of": {"type": "string", "description": "기준 시각(기본: 현재)"},
+      "match_minutes": {"type": "integer", "default": 10, "minimum": 0, "maximum": 240, "description": "등록 정지 시작과 알람 발생을 같은 고장으로 볼 시간 차(분)"}
+     },
      "additionalProperties": false
     }
    }

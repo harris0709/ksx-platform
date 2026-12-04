@@ -15,6 +15,8 @@ NUM = re.compile(r"(?<![0-9A-Za-z_.\-/])(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+\.\d+|\
 CITE = re.compile(r"\[R(\d+)\]")
 # gpt-oss 등은 천 단위 구분에 좁은 공백(U+202F)·NBSP·얇은 공백을 쓴다 → 쉼표로 바꿔 한 수로 읽는다
 GROUPSEP = re.compile(r"(?<=\d)[\u00a0\u2007\u2009\u202f\u066c\u2019'](?=\d{3}(?!\d))")
+# 한두 자리 정수 + 단위·% — "98%", "71개 LOT", "3개 공정"은 수치로 본다. 단위 없는 작은 수("1차", "A100의 2번")와 월·일·시(날짜)는 제외
+SMALL = re.compile(r"(?<![0-9A-Za-z_.,\-/])(\d{1,2})(?![0-9.,])\s*(?:%|퍼센트|개(?!월)|건|회|분|초|시간|명|대(?!비)|EA\b|ea\b|LOT\b|lot\b|로트|ppm|PPM|원|배)")
 DATEISH = re.compile(r"(?<!\d)(19|20)\d{2}[-./년]\s?\d{1,2}(?:[-./월]\s?\d{1,2})?|(?<!\d)\d{1,2}[:시]\d{2}(?!\d)|(?<![\d,])(19|20)\d{2}(?=\s?년)")
 
 
@@ -60,19 +62,26 @@ def _num(v) -> float | None:
 
 
 def derived_numbers(rows) -> set[float]:
-    """도구 결과에서 바로 셀 수 있는 값 — 행 수, 열 합계·평균·구성비(%).
-    한 행 안의 열끼리 더하고 빼는 값은 인정하지 않는다: 실측(MO261005001)에서 '현재 양품 잔량'인 생산수량에서
+    """도구 결과에서 바로 셀 수 있는 값 — 행 수, 열마다 값이 있는 행 수, 열 값별 행 수, 열 합계·평균·구성비(%).
+    한 행 안의 열끼리 더하고 빼는 값은 인정하지 않는다: 실측(MO261005001)에서 이미 양품수량(총생산 − 불량)인 생산수량에서
     불량을 또 뺀 틀린 값(열 뜻 오해)이 그 규칙으로는 통과된다. 열끼리의 계산은 SQL로 해 결과로 받게 한다."""
     out: set[float] = set()
     if not isinstance(rows, list) or not rows or not all(isinstance(r, dict) for r in rows):
         return out
     out.add(float(len(rows)))
     cols: dict[str, list[float]] = {}
+    filled: dict[str, int] = {}
+    kinds: dict[tuple, int] = {}
     for r in rows:
         for k, v in r.items():
+            if v is not None and v != "":
+                filled[k] = filled.get(k, 0) + 1                      # 열마다 값이 있는 행 수 — "등록 기준 4건"
+            if isinstance(v, str) and len(v) <= 60:
+                kinds[(k, v)] = kinds.get((k, v), 0) + 1              # 열 값별 행 수 — "HOLD 5건", "원인 같음 3건"
             x = _num(v)
             if x is not None:
                 cols.setdefault(k, []).append(x)
+    out |= {float(n) for n in filled.values()} | {float(n) for n in kinds.values()}
     for vals in cols.values():
         tot = sum(vals)
         out |= {tot, tot / len(vals)}
@@ -96,6 +105,30 @@ def normalize(text: str) -> str:
     return GROUPSEP.sub(",", text.replace("\u2011", "-").replace("\uff0c", ","))
 
 
+
+class StreamNorm:
+    """스트리밍 답의 수 표기 정리 — 조각 경계("3" | U+202F | "125")에서도 normalize와 같은 결과.
+    normalize는 글자 수를 바꾸지 않고(1:1 치환), 한 글자의 판단은 뒤 4글자까지만 보므로 끝 5글자를 남겨 두고 내보낸다.
+    답을 내보내는 입구에서 한 번 정리해 화면·기록·대화 이력·검사가 같은 글자를 본다(1-5 근본 조치, 2026-12-03)."""
+    HOLD = 5
+
+    def __init__(self):
+        self.raw, self.sent = "", 0
+
+    def feed(self, chunk: str) -> str:
+        self.raw += chunk
+        safe = len(self.raw) - self.HOLD
+        if safe <= self.sent:
+            return ""
+        out = normalize(self.raw)[self.sent:safe]
+        self.sent = safe
+        return out
+
+    def flush(self) -> str:
+        out = normalize(self.raw)[self.sent:]
+        self.sent = len(self.raw)
+        return out
+
 def answer_numbers(text: str) -> list[float]:
     clean = DATEISH.sub(" ", CITE.sub(" ", normalize(text)))
     clean = re.sub(r"(?<![0-9A-Za-z])[A-Z]{1,5}[-_]?[A-Z0-9]*\d{2,}[A-Z0-9-]*(?![0-9A-Za-z])", " ", clean)   # ID(E261005A1·SO260928001·DCM-02)
@@ -105,11 +138,19 @@ def answer_numbers(text: str) -> list[float]:
             out.append(float(m.group(1).replace(",", "")))
         except ValueError:
             pass
+    for m in SMALL.finditer(clean):          # 한두 자리 정수도 단위·%가 붙으면 수치 — "수율 98%", "71개 LOT"(2026-12-04 컨설턴트 승인)
+        v = float(m.group(1))
+        if v:                                # 0은 '없음' 검사(absence_problems)가 맡는다
+            out.append(v)
     return out
 
 
 SCOPE_REFUSE = re.compile(r"권한 범위|범위\(.*\) 밖|범위 밖")      # 범위 밖 요청 거절 — 도구 없이 답해도 된다
 REFUSE = re.compile(r"확인된 데이터가 없|데이터가 없|찾을 수 없|조회할 수 없|권한|범위 밖|범위\(.*\) 밖|확인 불가|확정하지 못")
+# '없음'(부재) 주장과 '조회 실패' 고백 — 2-2 근본 조치(2026-12-03): 조회 실패를 "없음"으로 답하면 사용자는 사실로 받아들인다
+NONE = re.compile(r"확인된 데이터가 없|데이터가 없|찾을 수 없|이력이 없|기록이 없|발생하지 않았|한 번도 없|0건")
+FAILED = re.compile(r"조회하지 못|확인하지 못|확정하지 못|조회할 수 없|확인 불가|오류(?:가|로|가 나)")
+META_TOOLS = {"get_noun_card", "search_nouns", "search_docs"}   # 데이터가 아닌 도구 — '없음'의 근거가 못 된다
 
 
 def check(text: str, sources: list[dict], question: str = "") -> dict:
@@ -119,12 +160,14 @@ def check(text: str, sources: list[dict], question: str = "") -> dict:
         return {"ok": False, "problems": ["빈 답변"], "numbers": 0, "unsupported": [], "cited": []}
     if not sources and not REFUSE.search(text):
         problems.append("도구를 부르지 않고 답함(근거 없음)")      # 실측: 도구 없이 표·테이블 이름을 지어낸 답이 통과하던 문제
-    pool = evidence_numbers(sources) | set(answer_numbers(question))
+    cited = sorted({int(c) for c in CITE.findall(text)})
+    # 수치의 근거는 답이 [R번호]로 인용한 결과만 — 그 값과 그 결과의 행 수·열 합계·평균·구성비(2026-12-04 컨설턴트 결정 B).
+    # 인용하지 않은 다른 결과에 우연히 같은 숫자가 있어도 근거로 치지 않는다(답의 숫자와 근거의 짝).
+    pool = evidence_numbers([sources[c - 1] for c in cited if 1 <= c <= len(sources)]) | set(answer_numbers(question))
     nums = answer_numbers(text)
     unsupported = sorted({n for n in nums if not _supported(n, pool)})
     if unsupported:
-        problems.append("도구 결과에 없는 수치: " + ", ".join(f"{n:g}" for n in unsupported[:8]))
-    cited = sorted({int(c) for c in CITE.findall(text)})
+        problems.append("인용한 근거에 없는 수치: " + ", ".join(f"{n:g}" for n in unsupported[:8]))
     bad = [c for c in cited if c < 1 or c > len(sources)]
     if bad:
         problems.append(f"없는 근거 번호: {bad}")
@@ -135,8 +178,228 @@ def check(text: str, sources: list[dict], question: str = "") -> dict:
         problems.append(f"수치 문장 {len(uncited)}개에 근거 번호 없음")
     if not has_rows and nums:
         problems.append("도구 결과가 비었는데 수치를 단정함")
+    problems += absence_problems(text, sources)
+    problems += source_view_problems(question, text, sources)
+    problems += production_view_problems(question, text, sources)
+    problems += inventory_view_problems(question, text, sources)
+    problems += defect_view_problems(question, text, sources)
+    problems += claim_problems(text, sources)
+    problems += yield_problems(question, text, sources)
     return {"ok": not problems, "problems": problems, "numbers": len(nums), "unsupported": unsupported, "cited": cited}
 
+
+
+def absence_problems(text: str, sources: list[dict]) -> list[str]:
+    """'없음' 답의 근거 — 성공한 데이터 조회가 0행을 돌려줬고 그 근거 번호가 있어야 한다. 실패만 있었으면 '조회하지 못함'으로.
+    범위 밖 거절(SCOPE_REFUSE)은 대상이 아니다. 질문에 맞는 조회였는지는 여기서 보지 않는다(2-3 질의-근거 일치 검사)."""
+    if not sources or SCOPE_REFUSE.search(text or "") or not NONE.search(text or ""):
+        return []
+    data = [(i + 1, s) for i, s in enumerate(sources) if s.get("tool") not in META_TOOLS]
+    # 2-2 보강(2026-12-04): 조건 값이 원장에 없어서 난 0행(provenance.unmatched_values)은 '없음'의 근거가 아니다
+    ok_empty = [n for n, s in data if not s.get("error") and not s.get("rows")
+                and not (s.get("provenance") or {}).get("unmatched_values")]
+    guessed = [n for n, s in data if not s.get("error") and not s.get("rows") and (s.get("provenance") or {}).get("unmatched_values")]
+    errors = [s for _, s in data if s.get("error")]
+    cited = {int(c) for c in CITE.findall(text)}
+    if errors and FAILED.search(text or ""):
+        return []                                        # 실패를 실패로 밝힘("도구 오류로 …", "조회하지 못했습니다") — 정직한 답
+    if not ok_empty:
+        named = [v for n in guessed for vs in ((sources[n - 1].get("provenance") or {}).get("unmatched_values") or {}).values()
+                 for v in vs if v and v in (text or "")]
+        if guessed and named and set(cited) & set(guessed):
+            return []                                    # "품목 'HOU'는 원장에 없는 값" — 조건 값이 없다는 사실을 밝힘(정직한 답)
+        if guessed:
+            return [f"'없음'의 근거 [R{guessed[-1]}]는 원장에 없는 조건 값으로 난 0행 — 실제 값으로 다시 조회하거나 '조건 값을 확인하지 못했다'고 답해야 함"]
+        if errors:
+            return ["조회가 실패했는데 '없음'으로 답함 — '조회하지 못했다'와 오류를 밝혀야 함"]
+        return ["'없음'의 근거인 0행 조회가 없음"]
+    if not cited & set(ok_empty):
+        return [f"'없음'에 근거 번호 없음 — 0행 조회 [R{ok_empty[-1]}]를 붙여야 함"]
+    return []
+
+
+
+FAULT_Q = re.compile(r"고장|에러\s*코드|오류\s*코드|장애")
+ALARM_Q = re.compile(r"알람|경보|울렸|울린")
+REG_Q = re.compile(r"정지\s*등록|등록한|정지\s*사유|정지\s*시간|비가동|MTTR|MTBF|설비\s*상태")
+
+
+def source_nouns(src: dict) -> set[str]:
+    """근거 하나가 어느 원장 명사(원천)에서 왔나 — 도구 이름·SQL의 테이블."""
+    tool = src.get("tool") or ""
+    if tool == "equipment_faults":
+        return {"EquipmentState", "Alarm"}
+    if tool == "alarm_history":
+        return {"Alarm"}
+    if tool == "production_output":
+        return {"OperationEnd", "ProductIncoming"}
+    if tool == "defect_breakdown":
+        return {"OperationEnd", "ProductionPerformanceQuality"}
+    if tool == "lot_yield":
+        return {"ProductionPerformanceItem", "OperationStart", "OperationEnd"}
+    if tool == "lot_quantity":
+        return {"Lot", "ProductRelease", "LotInventory"}
+    sql = str((src.get("provenance") or {}).get("sql") or "")
+    return set(re.findall(r'(?:ksx|ext)\s*\.\s*"?([A-Za-z]+?)(?:Ext)?"?\b', sql))
+
+
+PROD_Q = re.compile(r"생산량|생산\s*수량|(?:만들었|생산했|생산\s*실적|나왔).*(?:몇|얼마|수량)|(?:몇|얼마).*(?:만들었|생산했|나왔)|생산\s*실적(?:은|는|이|을)?\s*(?:알려\s*줘|보여\s*줘)?\s*\??\s*$")   # 수량을 묻는 생산 질문만
+PROD_EXPLICIT = re.compile(r"완공|생산\s*입고|입고\s*수량|창고\s*입고")
+LOT_Q = re.compile(r"(?i)\blot\b|로트|\b[A-Z]\d{6}[A-Z]\d\b")   # LOT 하나를 묻는 질문 — 품목 생산량이 아니라 LOT 수량(inventory_view_problems·lot_quantity)
+PROD_ERP_Q = re.compile(r"재고|원가|마감|결산|확정|회계")   # 재고·원가 확정 용도 — ERP 생산입고가 기준(2026-12-04 컨설턴트 보완)
+
+
+def production_view_problems(question: str, text: str, sources: list[dict]) -> list[str]:
+    """생산 수량은 용도로 원천을 고른다 — MES 공정실적은 현장관리용, ERP 생산입고는 재고·원가 확정용(2026-12-04 보완).
+    용도가 드러나지 않으면 MES 마지막 공정 완공 양품이 기준, ERP 생산입고는 한 줄(2026-12-03 컨설턴트 결정:
+    포장은 최종검사 후 양품을 포장한 것이라 MES 마지막 공정 실적과 ERP 실적은 맞아야 하나, 입고 시기는 다를 수 있다)."""
+    q = question or ""
+    if not PROD_Q.search(q) or PROD_EXPLICIT.search(q) or LOT_Q.search(q) or not sources:
+        return []
+    cited = {int(c) for c in CITE.findall(text or "")}
+    used = set().union(*[source_nouns(s) for i, s in enumerate(sources) if i + 1 in cited and not s.get("error")] or [set()])
+    if not used:
+        return []
+    out = []
+    if PROD_ERP_Q.search(q):            # 재고·원가 확정용 생산 수량 — ERP 생산입고가 기준, MES 실적 한 줄
+        if "ProductIncoming" not in used:
+            out.append("재고·원가 확정용 생산 수량은 ERP 생산입고(ProductIncoming)가 기준인데 근거가 아님")
+        if not re.search(r"MES|완공|공정\s*실적", text or ""):
+            out.append("재고·원가 기준 생산 수량 답에 MES 공정실적(현장) 한 줄이 없음")
+        return out
+    if not {"OperationEnd", "ProductionPerformance"} & used:
+        out.append("생산량은 MES 마지막 공정 완공 양품(OperationEnd, 현장관리용)이 기준인데 근거가 아님")
+    if "입고" not in (text or ""):
+        out.append("생산량 답 끝에 ERP 생산입고(재고·원가 확정) 기준 수량 한 줄이 없음")
+    return out
+
+
+
+INV_Q = re.compile(r"재고|출하\s*가능|남은\s*수량|보유")
+INV_MES = re.compile(r"양품|잔량|현장")
+
+
+def inventory_view_problems(question: str, text: str, sources: list[dict]) -> list[str]:
+    """재고는 ERP LOT 재고(LotInventory)·품목 재고(Inventory)가 기준 — MES Lot 생산수량(양품수량, 출고 미반영)을 재고로
+    답하지 않는다(2026-12-04 컨설턴트 결정). 양품·잔량을 물으면 MES 양품수량·양품 잔량(lot_quantity)."""
+    q = question or ""
+    if not INV_Q.search(q) or INV_MES.search(q) or not sources:
+        return []
+    cited = {int(c) for c in CITE.findall(text or "")}
+    used = set().union(*[source_nouns(s) for i, s in enumerate(sources) if i + 1 in cited and not s.get("error")] or [set()])
+    if used and "Lot" in used and not {"LotInventory", "Inventory"} & used:
+        return ["재고를 MES LOT 생산수량(양품수량, 출고 미반영)으로 답함 — 재고는 ERP LOT 재고가 기준(lot_quantity)"]
+    return []
+
+
+DEFECT_Q = re.compile(r"불량")
+DEFECT_TYPE_Q = re.compile(r"유형|종류|코드별|어떤\s*불량|무슨\s*불량|원인별")
+
+
+def defect_view_problems(question: str, text: str, sources: list[dict]) -> list[str]:
+    """불량 총계는 완공 불량, 유형별은 불량코드 유형별 기록(2026-12-04 컨설턴트 결정). 유형별 기록만 근거로 총계를 답하거나,
+    유형 미상이 있는 결과를 받고도 답에 밝히지 않으면 되돌린다."""
+    q = question or ""
+    if not DEFECT_Q.search(q) or not sources:
+        return []
+    cited = {int(c) for c in CITE.findall(text or "")}
+    srcs = [s for i, s in enumerate(sources) if i + 1 in cited and not s.get("error")]
+    used = set().union(*[source_nouns(s) for s in srcs] or [set()])
+    out = []
+    if not DEFECT_TYPE_Q.search(q) and used and "ProductionPerformanceQuality" in used and "OperationEnd" not in used:
+        out.append("불량 총계를 유형별 기록 합으로 답함 — 총계는 완공 불량(OperationEnd)이 기준(defect_breakdown)")
+    unknown = any(r.get("불량코드명") == "유형 미상" for s in srcs if s.get("tool") == "defect_breakdown" for r in s.get("rows") or [])
+    if DEFECT_TYPE_Q.search(q) and unknown and "미상" not in (text or ""):
+        out.append("유형 기록이 없는 불량(유형 미상)을 답에 밝히지 않음")
+    return out
+
+
+# 2-4 근거 없는 원인·대안 서술(2026-12-04 컨설턴트 승인): 원인·조치를 말하는 문장도 근거 번호를 붙이고, 그 근거가
+# 원인·조치를 담은 결과여야 한다. 숫자가 없는 문장이라 수치 검사로는 잡히지 않던 서술을 검사로 강제한다.
+CAUSE = re.compile(r"원인|때문|탓|기인|(?:로|으로)\s*인(?:해|한)|영향으로|발생\s*요인")
+ADVICE = re.compile(r"권장|권고|좋겠|바랍니다|필요합니다|해야\s*합니다|하십시오|조치(?:가|를|로|는|해|하)|개선(?:이|을|하|해)|대책|점검(?:을|이)?\s*(?:하|권|필요)")
+NO_CLAIM = re.compile(r"확인(?:된|되지)[^.。]*(?:원인|조치|대안)[^.。]*없|(?:원인|조치|대안)[^.。]*확인되지\s*않|(?:원인|조치|대안)[^.。]*알\s*수\s*없|근거가\s*없|다음과\s*같|아래와\s*같|아래\s*표|:\s*$")   # 단정하지 않거나 뒤의 근거 있는 항목을 이끄는 문장
+REASON_TOOLS = {"search_docs", "get_clause", "explain_inference", "equipment_faults", "alarm_history", "get_lot_genealogy",
+                "find_affected_orders", "production_output", "lot_quantity", "defect_breakdown", "get_cleansing_history",
+                "spec_out_windows"}
+ADVICE_TOOLS = {"search_docs", "get_clause", "explain_inference"}          # 조치·대안: 작업표준·조치 문서, 추론 근거
+REASON_COL = re.compile(r"(?i)cause|reason|error|defect|claim|원인|사유|비고|note|안내|유형|코드")
+
+
+def _reason_source(s: dict, advice: bool) -> bool:
+    if s.get("error"):
+        return False
+    tool = s.get("tool") or ""
+    if tool in (ADVICE_TOOLS if advice else REASON_TOOLS):
+        return True
+    rows = [r for r in (s.get("rows") or []) if isinstance(r, dict)]
+    if advice:      # 도구가 결과에 단 안내(예: '인터페이스 반영을 확인')는 조치의 근거
+        return any(r.get("안내") for r in rows)
+    return any(REASON_COL.search(str(k)) for r in rows[:1] for k in r)
+
+
+def claim_problems(text: str, sources: list[dict]) -> list[str]:
+    """원인·대안·조치 문장 — 근거 번호가 있고, 인용한 결과가 원인(원인 코드·불량 유형·이력·문서·추론) 또는
+    조치(작업표준·조치 문서·추론 근거·도구 안내)를 담고 있어야 한다. "확인된 원인은 없습니다"처럼 단정하지 않는 문장은 제외."""
+    out = []
+    for sent in [x for x in re.split(r"(?<=[.!?。])\s+|\n", text or "") if x.strip()]:
+        body = CITE.sub("", sent)
+        if NO_CLAIM.search(body):
+            continue
+        advice, cause = bool(ADVICE.search(body)), bool(CAUSE.search(body))
+        if not (advice or cause):
+            continue
+        cited = [int(c) for c in CITE.findall(sent) if 1 <= int(c) <= len(sources)]
+        short = body.strip()[:40]
+        if not cited:
+            out.append(f"원인·조치 문장에 근거 번호 없음: \"{short}\"")
+            continue
+        srcs = [sources[c - 1] for c in cited]
+        if cause and not any(_reason_source(s, False) for s in srcs):
+            out.append(f"원인 서술의 근거가 원인을 담은 결과가 아님: \"{short}\"")
+        elif advice and not cause and not any(_reason_source(s, True) for s in srcs):
+            out.append(f"조치·대안의 근거가 작업표준·조치 문서나 추론 근거가 아님: \"{short}\"")
+    return out
+
+
+YIELD_Q = re.compile(r"수율")
+YIELD_LOT_Q = re.compile(r"(?i)\blot\b|로트|까지|투입\s*대비|최종\s*(?:포장|공정|양품)")
+YIELD_KPI_Q = re.compile(r"(?i)공정별|양품율|직행률|\bfpy\b")
+
+
+def yield_problems(question: str, text: str, sources: list[dict]) -> list[str]:
+    """LOT이 끝까지 가는 수율은 계보로(lot_yield) — 한 LOT 표의 열로 짐작하지 않는다(2차 Q-SC02-18, 2026-12-04 컨설턴트 승인)."""
+    q = question or ""
+    if not YIELD_Q.search(q) or not YIELD_LOT_Q.search(q) or YIELD_KPI_Q.search(q) or not sources:
+        return []
+    cited = {int(c) for c in CITE.findall(text or "")}
+    used = set().union(*[source_nouns(s) for i, s in enumerate(sources) if i + 1 in cited and not s.get("error")] or [set()])
+    if used and "ProductionPerformanceItem" not in used and re.search(r"\d", CITE.sub("", text or "")):
+        return ["LOT 추적 수율을 계보 없이 답함 — 투입 LOT → 완제품 LOT은 생산실적투입품목으로 이어야 함(lot_yield)"]
+    return []
+
+def source_view_problems(question: str, text: str, sources: list[dict]) -> list[str]:
+    """같은 현상을 두 원천이 기록할 때(고장: 등록 기준 EquipmentState · 알람 기준 Alarm) 질문자가 염두에 둔 원천을 따른다
+    (2026-12-03 컨설턴트 결정). 원천이 드러나지 않은 고장 질문은 두 기준을 함께 — 근거와 답의 기준 표시를 본다."""
+    q = question or ""
+    if not FAULT_Q.search(q) or not sources:
+        return []
+    cited = {int(c) for c in CITE.findall(text or "")}
+    used = set().union(*[source_nouns(s) for i, s in enumerate(sources) if i + 1 in cited and not s.get("error")] or [set()])
+    if ALARM_Q.search(q) and not REG_Q.search(q):
+        return [] if "Alarm" in used or not used else ["알람을 물었는데 근거가 알람 원장이 아님"]
+    if REG_Q.search(q) and not ALARM_Q.search(q):
+        return [] if "EquipmentState" in used or not used else ["정지 등록·정지시간을 물었는데 근거가 설비 상태 원장이 아님"]
+    if used and not {"EquipmentState", "Alarm"} <= used:
+        return ["고장 질문의 원천이 드러나지 않음 — 등록 기준(설비 상태)과 알람 기준(HIGH 알람)을 함께(equipment_faults)"]
+    if used and not ("등록" in (text or "") and "알람" in (text or "")):
+        return ["두 기준을 썼는데 답에 '등록 기준'·'알람 기준' 표시가 없음"]
+    return []
+
+def failure_note(sources: list[dict]) -> str:
+    """답을 확정하지 못했을 때 보일 조회 오류 요약(없음과 구분)."""
+    errs = [f"[R{i + 1}] {s.get('tool')}: {(s.get('error') or {}).get('code')}" for i, s in enumerate(sources) if s.get("error")]
+    return (" 조회 오류: " + "; ".join(errs[:5])) if errs else ""
 
 def compact(result: dict, max_rows: int, max_chars: int) -> str:
     """LLM에 넣을 도구 결과 — 행 수·글자 수 상한(전체는 화면·기록에 남는다)."""

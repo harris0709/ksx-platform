@@ -219,6 +219,7 @@ impixs:GoodsIssueExtShape a sh:NodeShape ; sh:targetClass ksx:GoodsIssue ;
 impixs:ProductIncomingExtShape a sh:NodeShape ; sh:targetClass ksx:ProductIncoming ;
     sh:property [ sh:path ksx:productionOrderID ; sh:maxCount 1 ; sh:datatype xsd:string ] ;
     sh:property [ sh:path ksx:productionOrderSequence ; sh:maxCount 1 ; sh:datatype xsd:integer ] ;
+    sh:property [ sh:path impix:productIncomingOriginType ; sh:maxCount 1 ; sh:class skos:Concept ] ;
     sh:property [ sh:path ksx:refProductionOrder ; sh:class ksx:ProductionOrder ] .
 
 impixs:TraceParameterExtShape a sh:NodeShape ; sh:targetClass ksx:TraceParameter ;

@@ -415,8 +415,8 @@ target		d:{enterpriseid}/GoodsIssue/{goodsissueid} ksx:inventoryTransactionDate 
 source		SELECT "EnterpriseID" AS enterpriseid, "GoodsIssueID" AS goodsissueid, "InventoryTransactionDate" AS inventorytransactiondate, "ProductionOrderID" AS productionorderid, "ProductionOrderSequence" AS productionordersequence FROM ext."GoodsIssueExt"
 
 mappingId	IMPIX_ProductIncomingExt
-target		d:{enterpriseid}/ProductIncoming/{productincomingid}_{productincomingsequence} ksx:productionOrderID {productionorderid} ; ksx:productionOrderSequence {productionordersequence}^^xsd:integer ; ksx:refProductionOrder d:{enterpriseid}/ProductionOrder/{productionorderid}_{productionordersequence} .
-source		SELECT "EnterpriseID" AS enterpriseid, "ProductIncomingID" AS productincomingid, "ProductIncomingSequence" AS productincomingsequence, "ProductionOrderID" AS productionorderid, "ProductionOrderSequence" AS productionordersequence FROM ext."ProductIncomingExt"
+target		d:{enterpriseid}/ProductIncoming/{productincomingid}_{productincomingsequence} ksx:productionOrderID {productionorderid} ; ksx:productionOrderSequence {productionordersequence}^^xsd:integer ; impix:productIncomingOriginType d:codelist/ProductIncomingOriginType/{productincomingorigintype} ; ksx:refProductionOrder d:{enterpriseid}/ProductionOrder/{productionorderid}_{productionordersequence} .
+source		SELECT "EnterpriseID" AS enterpriseid, "ProductIncomingID" AS productincomingid, "ProductIncomingSequence" AS productincomingsequence, "ProductionOrderID" AS productionorderid, "ProductionOrderSequence" AS productionordersequence, "ProductIncomingOriginType" AS productincomingorigintype FROM ext."ProductIncomingExt"
 
 mappingId	IMPIX_TraceParameterExt
 target		d:{enterpriseid}/TraceParameter/{traceparameterid} ksx:lotID {lotid} ; ksx:refLot d:{enterpriseid}/Lot/{lotid} .

@@ -59,7 +59,7 @@ def decide(messages: list[dict]) -> dict:
         return {"text": f"도구 오류로 확인된 데이터가 없습니다({js['error']['code']})."}
     rows = js.get("rows") or []
     if not rows:
-        return {"text": "확인된 데이터가 없습니다."}
+        return {"text": f"확인된 데이터가 없습니다[R{n}]."}      # 성공한 0행 — 그 근거 번호(2-2)
     parts = []
     for r in rows[:3]:
         label = next((str(v) for k, v in r.items() if isinstance(v, str) and k not in ("text", "note", "decision")), "")

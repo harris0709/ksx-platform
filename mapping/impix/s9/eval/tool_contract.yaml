@@ -130,6 +130,81 @@
   kind: table
   key: [n]
   sql: select count(*) as n from ksx."Lot"
+- id: TC-LED-12
+  tool: ksx-ledger.sql_query
+  args: { sql: 'select count(l."lotId") as n from KSX.lot l' }
+  scope: { plants: [P1] }
+  expect: ok
+  question: "LOT 수 — 이름 표기를 틀리게 써도(따옴표 없음·대소문자·잘못 따옴표 친 이름)"
+  source: ledger
+  kind: table
+  key: [n]
+  note: "1-3 근본 조치(이름 해석 계층, 2026-12-03): KSX.lot → ksx.\"Lot\", l.\"lotId\" → l.\"LotID\"(키라 count = 전체 LOT 수)"
+  sql: select count(*) as n from ksx."Lot"
+- id: TC-LED-13
+  tool: ksx-ledger.production_output
+  args: { itemID: EWP-A100, from: "2026-10-01", to: "2026-11-01" }
+  scope: { plants: [P2] }
+  expect: ok
+  question: "10월 EWP-A100 몇 개 만들었어 — MES 마지막 공정 기본 + ERP 생산입고"
+  source: meta
+  kind: text
+  contains: ["\"마지막공정\": \"A400\"", "MES_완공양품", "ERP_생산입고", "LastOperationIndicator", "수기 입력(예외) 1건 179개"]
+  must_not: ["MES 연계분이"]
+  rubric: ["2026-12-03 컨설턴트 결정 (나): 포장(A400)이 마지막 공정 — 최종검사 뒤 양품을 포장. ERP 생산입고와 맞아야 하고 다르면 차이를 안내", "2026-12-04: 10월 A100 차이 179는 ERP 수기 입력(예외) 1건 — MES 연계분(5,630)은 MES와 같다"]
+- id: TC-LED-14
+  tool: ksx-ledger.lot_quantity
+  args: { lotID: E261016B1 }
+  scope: { plants: [P2] }
+  expect: ok
+  question: "E261016B1 양품 몇 개 나왔고 잔량·재고는? — 양품수량 = 총생산 − 불량, 잔량 = 양품 − 출고"
+  source: meta
+  kind: text
+  contains: ["양품잔량", "ERP_LOT재고", "양품 잔량 = 양품수량 − 출고수량", "\"출고건수\": 1"]
+  must_not: ["ERP LOT 재고(", "총생산량 − 불량수량("]
+  rubric: ["2026-12-04 컨설턴트 정의: 양품 195 − 10/20 C002 출고 71 = 잔량 124 = ERP LOT 재고 124 — MES 생산수량(195)은 재고가 아니다"]
+- id: TC-LED-15
+  tool: ksx-ledger.defect_breakdown
+  args: { from: "2026-10-01", to: "2026-11-01" }
+  scope: { plants: [P1, P2] }
+  expect: ok
+  question: "10월 공정별 불량 — 총계는 완공 불량, 유형별은 불량코드, 유형 기록이 없으면 유형 미상"
+  source: meta
+  kind: text
+  contains: ["유형 미상", "\"공정\": \"P100\"", "\"공정\": \"A100\"", "불량코드명", "완공 불량"]
+  must_not: ["보다 많음"]
+  rubric: ["2026-12-04 컨설턴트 결정: 유형별로 물으면 불량코드 유형별 — A100·P100은 유형 기록이 없어 유형 미상"]
+- id: TC-LED-16
+  tool: ksx-ledger.lot_yield
+  args: {}
+  scope: { plants: [P1, P2] }
+  expect: ok
+  question: "하우징 LOT 200EA가 최종 포장까지 가는 평균 수율 — 계보(생산실적투입품목)로 LOT 추적"
+  source: meta
+  kind: text
+  contains: ["\"완료LOT수\": 71", "\"평균수율(%)\": 97.1", "\"투입공정\": \"P100\"", "\"최종공정\": \"A400\""]
+  rubric: ["2차 Q-SC02-18 정답(71 LOT, 97.1%)과 같아야 — 포장 양품 ÷ 주조 투입, 포장까지 끝난 LOT 평균(2026-12-04 컨설턴트 승인)"]
+- id: TC-LED-17
+  tool: ksx-ledger.sql_query
+  args: { sql: "select \"LotID\" from ksx.\"Lot\" where \"ItemID\" = 'HOU'" }
+  scope: { plants: [P1] }
+  expect: ok
+  question: "원장에 없는 조건 값(품목 HOU)으로 난 0행 — '없음'의 근거가 아님을 표시"
+  source: meta
+  kind: text
+  contains: ["unmatched_values", "HOU"]
+  rubric: ["2-2 보강(2026-12-04 컨설턴트 승인): 조건 값이 원장에 없으면 확인하지 못한 것"]
+- id: TC-ONT-11
+  tool: ksx-ontology.get_noun_card
+  args: { noun: Plant }
+  scope: { plants: [P1] }
+  expect: ok
+  question: "ERP·MES 공장 코드를 표준 공장 ID로 — S2 대응표(원장 밖), 사용자 범위의 공장만"
+  source: meta
+  kind: text
+  contains: ["id_map", "\"원천코드\": \"1100\"", "\"원천코드\": \"IMP1\""]
+  must_not: ["\"원천코드\": \"1200\"", "IMP2"]
+  rubric: ["2차 Q-SC01-20: 원장에는 표준 공장 ID만 — 대응표를 명사 카드로(2026-12-04 컨설턴트 승인), P1 사용자에게 P2 대응은 보이지 않음"]
 - id: TC-LED-02
   tool: ksx-ledger.sql_query
   args: { sql: 'update ksx."Lot" set "Note" = $$x$$ where false' }
@@ -356,6 +431,61 @@
       where t."ParameterID" = 'DCM-02_MOLD_TEMP' and t."ParameterValue" > p."USL"),
     g as (select *, sum(brk) over (order by t) as grp from o)
     select min(t) as start, max(t) as "end", count(*) as n, round(max(v), 1) as max from g group by grp order by 1
+- id: TC-TS-08
+  tool: ksx-timeseries.trace_parameter_summary
+  args: { parameterID: "DCM-02 금형온도", from: "2026-10-02", to: "2026-10-07" }
+  scope: { plants: [P1] }
+  expect: ok
+  question: "파라미터 요약 — 설비 + 한글 항목 이름으로"
+  note: "1-4 근본 조치(이름 해석, 2026-12-03): DCM-02 금형온도 → DCM-02_MOLD_TEMP — TC-TS-01과 같은 답"
+  source: ledger
+  kind: table
+  key: [parameterID]
+  tol: 0.1
+  sql: |
+    select t."ParameterID" as "parameterID", count(t."ParameterValue") as n, round(avg(t."ParameterValue"), 1) as avg, round(min(t."ParameterValue"), 1) as min,
+           round(max(t."ParameterValue"), 1) as max, count(*) filter (where t."ParameterValue" > p."USL" or t."ParameterValue" < p."LSL") as out_of_spec
+    from ksx."TraceParameter" t join ksx."EquipmentParameter" p using ("ParameterID")
+    where t."ParameterID" = 'DCM-02_MOLD_TEMP' and t."EventDateTime" >= '2026-10-02' and t."EventDateTime" < '2026-10-07' group by 1
+- id: TC-TS-09
+  tool: ksx-timeseries.spec_out_windows
+  args: { parameterID: "dcm-02 mold temp", limit: spec, merge_gap_minutes: 360 }
+  scope: { plants: [P1] }
+  expect: ok
+  question: "규격 이탈 구간 — 표기가 다른 ID로(이전: 받은 글자로 SQL을 만든 뒤 확인)"
+  source: ledger
+  kind: table
+  key: [start]
+  tol: 0.05
+  note: "1-4 근본 조치: dcm-02 mold temp → DCM-02_MOLD_TEMP — TC-TS-02와 같은 답"
+  sql: |
+    with o as (
+      select t."EventDateTime" as t, t."ParameterValue" as v,
+             case when t."EventDateTime" - lag(t."EventDateTime") over (order by t."EventDateTime") <= interval '360 minutes' then 0 else 1 end as brk
+      from ksx."TraceParameter" t join ksx."EquipmentParameter" p using ("ParameterID")
+      where t."ParameterID" = 'DCM-02_MOLD_TEMP' and t."ParameterValue" > p."USL"),
+    g as (select *, sum(brk) over (order by t) as grp from o)
+    select min(t) as start, max(t) as "end", count(*) as n, round(max(v), 1) as max from g group by grp order by 1
+- id: TC-TS-10
+  tool: ksx-timeseries.trace_parameter_summary
+  args: { parameterID: "금형온도" }
+  scope: { plants: [P1] }
+  expect: error
+  code: invalid_args
+  question: "설비 없이 항목만 — 여러 설비에 있음"
+  source: meta
+  kind: text
+  rubric: ["금형온도는 DCM 여러 대에 있다 — 하나로 정하지 않고 설비를 정하라는 오류 + 후보(범위 안)"]
+- id: TC-TS-11
+  tool: ksx-timeseries.trace_parameter_summary
+  args: { parameterID: "DCM-02 금형온도" }
+  scope: { plants: [P2] }
+  expect: error
+  code: not_found
+  question: "범위 밖 설비를 이름으로"
+  source: meta
+  kind: text
+  rubric: ["P2 사용자 — P1 설비 DCM-02는 없는 것과 똑같이 not_found. 다른 설비의 금형온도로 바꾸지 않는다"]
 - id: TC-TS-03
   tool: ksx-timeseries.spec_out_windows
   args: { parameterID: CNC-03_VIB, limit: control, merge_gap_minutes: 360 }
@@ -395,7 +525,7 @@
   question: "원천 알람 코드로 — DCM-02 금형온도 상한 초과(A101)"
   source: meta
   kind: text
-  contains: ["EQ-003-01", "원천 코드 A101 → 원장 표준 코드 EQ-003-01"]
+  contains: ["EQ-003-01", "원천 코드 A101(MES ALM_CD) → 원장 표준 코드 EQ-003-01"]
   must_not: ['"ErrorCode": "EQ-008"']
   rubric: ["원천 코드 A101을 S2 대응표로 원장 표준 코드 EQ-003-01로 바꿔 찾는다 — 건수는 Q-SC04-08이 본다"]
   note: "④ 실측 보완(2026-12-03): 전에는 A101 그대로 찾아 0행 → 모델이 '한 번도 발생 안 함'으로 답함"
@@ -409,6 +539,39 @@
   source: meta
   kind: text
   rubric: ["행 0('발생 안 함') 대신 not_found + 원장 코드 목록 — 모델이 코드를 고쳐 부르게"]
+- id: TC-TS-12
+  tool: ksx-timeseries.equipment_faults
+  args: { equipmentID: DCM-02, as_of: "2026-10-20T17:00:00" }
+  scope: { plants: [P1] }
+  expect: ok
+  question: "DCM-02 고장과 에러코드 — 두 원천(등록 기준·알람 기준)을 함께"
+  source: meta
+  kind: text
+  contains: ["\"등록_원인코드\": \"EQ-003\"", "\"알람_원인코드\": \"EQ-003-01\"", "원인 같음", "등록 기준", "알람 기준"]
+  must_not: ["(USL 240)"]
+  rubric: ["10/4·10/5 E03 등록 고장과 A101 고장 연동(HIGH) 알람이 짝지어짐. 경보(MEDIUM, 금형온도 상한 초과 109건)는 고장에 들지 않음"]
+  note: "2026-12-03 컨설턴트 결정: 고장·에러코드는 장비 알람으로 보는 방법과 장비 정지 후 등록하는 방법이 있다 — 원천이 드러나지 않으면 둘 다"
+- id: TC-TS-13
+  tool: ksx-timeseries.equipment_faults
+  args: { as_of: "2026-10-20T17:00:00" }
+  scope: { plants: [P1, P2] }
+  expect: ok
+  question: "두 기록의 원인 코드가 다른 고장 — 상황 안내"
+  source: meta
+  kind: text
+  contains: ["\"등록_원인코드\": \"EQ-006\"", "원인 코드가 다름"]
+  rubric: ["원천에서 E06(자재부족) 등록 고장은 알람에 자기 코드가 없어 A001(비상정지 발생 → EQ-001-01)로 남는다 — 원인이 다르다고 안내"]
+- id: TC-TS-14
+  tool: ksx-timeseries.alarm_history
+  args: { equipmentID: DCM-02, severity: HIGH, as_of: "2026-10-20T17:00:00" }
+  scope: { plants: [P1] }
+  expect: ok
+  question: "알람 기준 고장(고장 연동 알람만)"
+  source: meta
+  kind: text
+  contains: ["\"severity\": \"HIGH\""]
+  must_not: ["\"severity\": \"MEDIUM\"", "(USL 240)"]
+  rubric: ["12-02 오답(알람 113건)은 경보(MEDIUM)까지 고장으로 센 것 — 고장 연동은 HIGH만"]
 - id: TC-TS-05
   tool: ksx-timeseries.trace_parameter_summary
   args: { parameterID: DCM-02_MOLD_TEMP, from: "2026-10-02", to: "2026-10-07" }

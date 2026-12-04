@@ -1,4 +1,4 @@
-"""도구 목록 — 서버 5개 · 도구 17종(S9 D-4·D-9). 스키마: S4 생성분(ontology·ledger) + S9 작성분(schemas/s9_tools.json).
+"""도구 목록 — 서버 5개 · 도구 22종(S9 D-4·D-9). 스키마: S4 생성분(ontology·ledger) + S9 작성분(schemas/s9_tools.json).
 
 call(ctx, "ksx-ledger.sql_query", args) — 인자 검증(JSON Schema) → 도구 실행 → {rows, provenance, scope, truncated}
 오류는 {"error": {code, message, …}} — code는 계약 오류 코드(invalid_args·unknown_kpi·scope_denied·write_denied·not_found·unavailable).

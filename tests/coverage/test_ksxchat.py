@@ -23,7 +23,7 @@ def test_check_numbers_and_citations():
     assert not bad["ok"] and bad["unsupported"] == [7200000.0]
     assert not check.check("A200 불량금액은 6,837,719원입니다.", SRC)["ok"]              # 근거 번호 없음
     assert not check.check("6,837,719원입니다[R3].", SRC)["ok"]                         # 없는 근거 번호
-    assert check.check("확인된 데이터가 없습니다.", [{"rows": []}])["ok"]
+    assert check.check("확인된 데이터가 없습니다[R1].", [{"rows": []}])["ok"]          # '없음'은 성공한 0행 + 근거 번호(2-2)
     assert not check.check("불량은 1,234건입니다[R1].", [{"rows": []}])["ok"]          # 결과 없이 단정
     # 날짜·시각·ID는 수치로 보지 않는다
     assert check.answer_numbers("2026-10-20 17:00 기준 E261005A1·SO260928001·DCM-02 설비, 2026년 10월") == []
@@ -38,7 +38,7 @@ def test_check_group_separators():
         t = f"P100 3{sep}125 PPM, P200 4{sep}806.69 PPM, P300 11{sep}549.77 PPM입니다[R1]."
         assert check.check(t, src)["ok"], sep
     assert check.answer_numbers("공정 A\u2011200, 2\u202f000\u202f000원") == [2000000.0]
-    assert check.answer_numbers("3개 공정 125건") == [125.0]                      # 숫자 사이 공백이 아니면 그대로
+    assert sorted(check.answer_numbers("3개 공정 125건")) == [3.0, 125.0]          # 숫자 사이 공백이 아니면 그대로, 단위 붙은 한 자리도 수치(12-04)
 
 
 def test_compact_limits():
@@ -228,7 +228,8 @@ def test_pipeline_retry_after_error_or_rows():
     fin = asyncio.run(go())[-1]
     users = [m["content"] for m in llm.seen[-1][0] if m["role"] == "user"]
     assert any("오류였습니다" in u for u in users)                                     # 첫 번째 되돌림(오류)
-    assert fin["answer"].startswith("확인된 데이터가 없습니다")                         # 되돌림은 한 번만 — 두 번째 '없음'은 그대로
+    # 되돌림은 한 번만이지만, 두 번째 '없음'은 성공한 0행 근거가 없어(R2는 1행) 검사가 막고 다시 답하게 한다(2-2 근본 조치)
+    assert fin["verified"] and fin["answer"].startswith("P100 PPM은 3,125")
     llm2 = _LLM([("ksx_kpi__get_kpi", {"kpi": "QM05"}), "확인된 데이터가 없습니다.", "P100 PPM은 3,125입니다[R1]."])
     p2 = Pipeline(llm2, Err(), {"enterprise": "IMPIX", "site": "HQ", "plants": ["P1"]}, "2026-10-20 17:00",
                   Settings(hints=False, log_dir="/tmp/ksxchat-test"), ROOT)
@@ -269,11 +270,11 @@ def test_dictionary_link_and_render():
     assert d.link("DCM-02 고장의 원인 코드와 정지시간은?")[0] == "EquipmentState"     # 코드 이름(SKOS): DOWN 정지(고장) — 알람이 아니라 설비상태
     assert d.link("사용 중인 다이캐스팅기 목록과 제조사·도입일은?") == ["Equipment"]     # 원천 코드명(S1): MES EQP_GRP DCM 다이캐스팅기
     txt = d.render("Lot", {"sql_tables": {'ksx."Lot"': ["LotSequenceNo", "EnterpriseID", "LotID", "LotState", "ProducedQuantity"]},
-                           "code_values": {"LotState": ["HOLD ← MES H", "RELEASE ← MES W"]}})
-    assert 'ksx."Lot": LotID(로트식별자)' in txt and "LotState(로트상태){HOLD ← MES H | RELEASE ← MES W}" in txt
+                           "code_values": {"LotState": ["HOLD 보류 [원천 MES LOT_STAT H]", "RELEASE 해제 [원천 MES LOT_STAT W]"]}})
+    assert 'ksx."Lot": LotID(로트식별자)' in txt and "LotState(로트상태){HOLD 보류 [원천 MES LOT_STAT H] | RELEASE 해제 [원천 MES LOT_STAT W]}" in txt
     assert "LotSequenceNo" not in txt and "ProductionOrderID, ProductionOrderSequence → ProductionOrder" in txt
     lot = d.render("Lot", {"sql_tables": {'ksx."Lot"': ["ProducedQuantity", "DefectQuantity"]}})
-    assert "ProducedQuantity(생산수량)[MES cur_qty: 현재 양품 잔량]" in lot                 # S2 명세의 열 뜻 — 불량을 다시 빼지 않게
+    assert "ProducedQuantity(생산수량)[MES cur_qty: 양품수량" in lot                 # S2 명세의 열 뜻 — 불량을 다시 빼지 않게
 
 
 def test_pipeline_puts_dictionary_in_system():
@@ -284,7 +285,7 @@ def test_pipeline_puts_dictionary_in_system():
             self.calls.append((srv, tool, args))
             if tool == "get_noun_card":
                 return {"rows": [{"noun": args["noun"]}], "provenance": {"sql_tables": {'ksx."Lot"': ["LotID", "LotState"]},
-                                                                         "code_values": {"LotState": ["HOLD ← MES H"]}}}
+                                                                         "code_values": {"LotState": ["HOLD 보류 [원천 MES LOT_STAT H]"]}}}
             return await super().call(srv, tool, args)
     import asyncio
 
@@ -297,7 +298,7 @@ def test_pipeline_puts_dictionary_in_system():
         return [ev async for ev in p.run("MES 보류(H) LOT은?")]
     evs = asyncio.run(go())
     sysmsg = llm.seen[0][0][0]["content"]
-    assert "[데이터 사전" in sysmsg and "LotState(로트상태){HOLD ← MES H}" in sysmsg
+    assert "[데이터 사전" in sysmsg and "LotState(로트상태){HOLD 보류 [원천 MES LOT_STAT H]}" in sysmsg
     assert next(e for e in evs if e["type"] == "hints")["dictionary"][0] == "Lot"
     assert all(c[1] == "get_noun_card" for c in hub.calls)                     # 사전 조회는 근거([R])로 세지 않는다
 
@@ -327,6 +328,186 @@ def test_stdio_hub_closes_from_another_task():
         assert not h.alive
         assert (await h.call("ksx-ontology", "x", {}))["error"]["code"] == "unavailable"   # 닫힌 허브는 오류로 답한다(멈추지 않음)
     asyncio.run(go())
+
+
+
+def test_stream_norm_across_chunks():
+    """답을 내보내는 입구에서 수 표기 정리 — 조각 경계에 걸려도 normalize(전체)와 같고, 글자를 잃지 않는다(1-5 근본 조치)."""
+    import random
+    text = "DCM\u201102 알람은 3\u202f125건, 합계 1\u202f234\u202f567원[R1]. 연 2026년 12\u202f3개 ASM\u201101."
+    want = check.normalize(text)
+    assert "3,125" in want and "1,234,567" in want and "ASM-01" in want and "12\u202f3" in want   # 3자리 아닌 묶음은 그대로
+    rnd = random.Random(7)
+    for _ in range(200):
+        sn, out, i = check.StreamNorm(), "", 0
+        while i < len(text):
+            k = rnd.randint(1, 4)
+            out += sn.feed(text[i:i + k]); i += k
+        out += sn.flush()
+        assert out == want
+
+
+
+def test_absence_needs_successful_empty_query():
+    """2-2 근본 조치(2026-12-03): 조회 실패를 '없음'으로 답하면 통과시키지 않는다 — '없음'은 성공한 0행 조회 + 그 근거 번호."""
+    err = {"tool": "sql_query", "rows": [], "error": {"code": "invalid_args", "message": "column does not exist"}}
+    empty = {"tool": "sql_query", "rows": [], "error": None}
+    card = {"tool": "get_noun_card", "rows": [{"noun": "Lot"}], "error": None}
+    c = check.check
+    r = c("해당 LOT의 불량 이력은 확인된 데이터가 없습니다.", [card, err])
+    assert not r["ok"] and any("조회가 실패했는데" in p for p in r["problems"])
+    assert c("조회하지 못했습니다(열 이름 오류)[R2].", [card, err])["ok"]                       # 실패를 실패로 — 통과
+    assert c("도구 오류로 확인된 데이터가 없습니다(invalid_args).", [card, err])["ok"]            # 오류였다고 밝힌 '없음'도 통과
+    r = c("해당 LOT의 불량 이력은 확인된 데이터가 없습니다.", [card, empty])
+    assert not r["ok"] and any("근거 번호 없음" in p for p in r["problems"])
+    assert c("해당 LOT의 불량 이력은 확인된 데이터가 없습니다[R2].", [card, empty])["ok"]       # 성공한 0행 + 근거 — 통과
+    assert c("없거나 사용자 권한 제한(공장 P1) 범위 밖입니다.", [err])["ok"]                     # 범위 거절(D-12 B)은 대상 아님
+    assert c("확인된 데이터가 없습니다.", [card])["problems"] == ["'없음'의 근거인 0행 조회가 없음"]  # 명사 카드는 데이터 근거가 아님
+    assert "조회 오류: [R2] sql_query: invalid_args" in check.failure_note([card, err])
+
+
+
+def test_fault_question_source_views():
+    """2026-12-03 컨설턴트 결정: 고장·에러코드는 장비 알람(알람 기준)과 정지 후 등록(등록 기준) 두 원천 — 질문이 원천을
+    드러내지 않으면 두 기준을 함께, 드러내면 그 원천을 근거로."""
+    c = check.check
+    alarms = {"tool": "alarm_history", "rows": [{"n": 113}], "error": None}
+    faults = {"tool": "equipment_faults", "rows": [{"등록_원인코드": "EQ-003", "알람_원인코드": "EQ-003-01"},
+                                                   {"등록_원인코드": "EQ-006", "알람_원인코드": "EQ-001-01"}], "error": None}
+    state = {"tool": "sql_query", "rows": [{"n": 4}], "error": None, "provenance": {"sql": 'select count(*) as n from ksx."EquipmentState"'}}
+    r = c("DCM-02 고장은 113건입니다[R1].", [alarms], "DCM-02 고장과 에러코드는?")           # 12-02 사례 — 알람만
+    assert not r["ok"] and any("함께" in p for p in r["problems"])
+    assert c("등록 기준 2건, 알람 기준 2건입니다[R1].", [faults], "DCM-02 고장과 에러코드는?")["ok"]
+    assert not c("고장 2건입니다[R1].", [faults], "DCM-02 고장과 에러코드는?")["ok"]            # 기준 표시 없음
+    assert c("고장 연동 알람은 113건입니다[R1].", [alarms], "DCM-02 고장 알람은 몇 번 울렸어?")["ok"]   # 알람을 물음
+    assert c("정지 등록은 4건입니다[R1].", [state], "DCM-02 고장 정지시간은?")["ok"]           # 등록 기준을 물음
+    assert not c("고장은 113건입니다[R1].", [alarms], "DCM-02 고장 정지시간은?")["ok"]
+    assert c("10월 PPM은 3,125입니다[R1].", [{"tool": "get_kpi", "rows": [{"v": 3125}]}], "10월 PPM은?")["ok"]   # 고장 질문 아님
+
+
+
+def test_production_quantity_view():
+    """2026-12-03 컨설턴트 결정: 생산량은 MES 마지막 공정 완공 양품 기준, ERP 생산입고는 한 줄(입고 시기 차이 가능)."""
+    c = check.check
+    mes = {"tool": "sql_query", "rows": [{"q": 7600}], "provenance": {"sql": 'select sum("ProducedQuantity") as q from ksx."OperationEnd"'}}
+    erp = {"tool": "sql_query", "rows": [{"q": 7200}], "provenance": {"sql": 'select sum("ItemUnitQuantity") as q from ksx."ProductIncoming"'}}
+    q = "10월 EWP-A100 몇 개 만들었어?"
+    assert c("10월 EWP-A100은 7,600개입니다[R1]. ERP 생산입고 기준으로는 7,200개입니다[R2].", [mes, erp], q)["ok"]
+    r = c("10월 EWP-A100은 7,200개입니다[R1].", [erp], q)
+    assert not r["ok"] and any("완공 양품" in p for p in r["problems"])                 # ERP 입고를 기준으로 답함
+    assert not c("10월 EWP-A100은 7,600개입니다[R1].", [mes], q)["ok"]                      # ERP 한 줄 없음
+    assert c("10월 생산입고는 7,200개입니다[R1].", [erp], "10월 EWP-A100 생산입고 수량은?")["ok"]   # 원천을 직접 물음
+    # 2026-12-04 보완: MES 공정실적은 현장관리용, ERP 생산입고는 재고·원가 확정용 — 재고·원가 용도면 ERP가 기준
+    qc = "10월 원가 마감용 EWP-A100 생산 수량은 몇 개야?"
+    assert c("원가 마감 기준(ERP 생산입고)은 7,200개입니다[R2]. MES 공정실적으로는 7,600개입니다[R1].", [mes, erp], qc)["ok"]
+    r = c("10월 EWP-A100은 7,600개입니다[R1].", [mes], qc)
+    assert not r["ok"] and any("재고·원가" in p for p in r["problems"])
+
+
+
+def test_production_output_source_counts_as_mes():
+    """production_output 근거는 MES 마지막 공정 + ERP 생산입고 — 생산량 검사가 기준 원천으로 본다."""
+    po = {"tool": "production_output", "rows": [{"ItemID": "EWP-A100", "MES_완공양품": 7760, "ERP_생산입고": 7760}], "error": None}
+    assert check.source_nouns(po) == {"OperationEnd", "ProductIncoming"}
+    assert check.production_view_problems("10월 EWP-A100 몇 개 만들었어?", "MES 마지막 공정(포장) 7,760개, ERP 생산입고 7,760개입니다[R1].", [po]) == []
+
+
+
+def test_inventory_view():
+    """2026-12-04 컨설턴트 결정: 재고는 ERP LOT 재고가 기준 — MES Lot 생산수량(양품수량, 출고 미반영)으로 답하면 되돌린다.
+    양품은 양품수량(= 총생산 − 불량), 잔량은 양품 잔량(= 양품 − 출고)."""
+    c = check.check
+    lot = {"tool": "sql_query", "rows": [{"q": 195}], "error": None, "provenance": {"sql": 'select "ProducedQuantity" as q from ksx."Lot"'}}
+    lq = {"tool": "lot_quantity", "rows": [{"LotID": "E261016B1", "양품수량": 195, "출고수량": 71, "양품잔량": 124, "ERP_LOT재고": 124}], "error": None}
+    r = c("E261016B1 재고는 195개입니다[R1].", [lot], "E261016B1 재고 몇 개 남았어?")
+    assert not r["ok"] and any("ERP LOT 재고" in p for p in r["problems"])
+    assert c("E261016B1 재고는 ERP LOT 재고 기준 124개입니다[R1].", [lq], "E261016B1 재고 몇 개 남았어?")["ok"]
+    assert c("E261016B1 양품은 195개입니다[R1].", [lot], "E261016B1 양품 몇 개 나왔어?")["ok"]          # 양품수량은 MES
+
+
+
+def test_defect_view():
+    """2026-12-04 컨설턴트 결정: 불량 총계는 완공 불량, 유형별은 불량코드 유형별 — 유형 미상은 밝힌다."""
+    c = check.check
+    typ = {"tool": "sql_query", "rows": [{"q": 166}], "error": None,
+           "provenance": {"sql": 'select sum("DefectTypeQuantity") as q from ksx."ProductionPerformanceQuality"'}}
+    r = c("10월 불량은 166개입니다[R1].", [typ], "10월 불량 몇 개야?")
+    assert not r["ok"] and any("완공 불량" in p for p in r["problems"])
+    db = {"tool": "defect_breakdown", "error": None, "rows": [
+        {"공정": "A200", "불량코드명": "누설", "수량": 166}, {"공정": "P100", "불량코드명": "유형 미상", "수량": 45}]}
+    assert not c("A200 누설 166개입니다[R1].", [db], "10월 불량 유형별로 알려줘")["ok"]
+    assert c("A200 누설 166개, P100 45개는 유형 미상입니다[R1].", [db], "10월 불량 유형별로 알려줘")["ok"]
+
+
+
+def test_numbers_from_cited_sources_only():
+    """2026-12-04 컨설턴트 결정 B: 수치는 인용한 근거의 값·행 수·열 합계·평균·구성비만 — 인용하지 않은 결과의 숫자는 근거가 아니다."""
+    c = check.check
+    mes = {"tool": "sql_query", "rows": [{"ItemID": "EWP-A100", "q": 5630}, {"ItemID": "EWP-B200", "q": 3110}], "error": None,
+           "provenance": {"sql": 'select 1 from ksx."OperationEnd"'}}
+    erp = {"tool": "sql_query", "rows": [{"q": 5809}], "error": None, "provenance": {"sql": 'select 1 from ksx."ProductIncoming"'}}
+    r = c("EWP-A100은 5,809개입니다[R1].", [mes, erp])
+    assert not r["ok"] and 5809 in r["unsupported"]                                   # 인용한 R1에 없음(R2에만 있음)
+    assert c("EWP-A100은 5,809개입니다[R2].", [mes, erp])["ok"]
+    assert c("EWP 합계는 8,740개입니다[R1].", [mes, erp])["ok"]                          # 인용한 결과의 열 합계
+    assert not c("EWP 합계는 8,740개입니다[R2].", [mes, erp])["ok"]
+
+
+
+def test_claims_need_reason_sources():
+    """2-4(2026-12-04 컨설턴트 승인): 원인·조치 문장도 근거 번호, 그 근거가 원인·조치를 담은 결과여야 — 숫자 없는 서술도 검사."""
+    c = check.check
+    ef = {"tool": "equipment_faults", "rows": [{"등록_원인코드": "EQ-003", "등록_정지분": 90}], "error": None}
+    kpi = {"tool": "get_kpi", "rows": [{"KPI": "QM05", "값": 1200}], "error": None}
+    doc = {"tool": "get_clause", "rows": [{"조항": "5.2", "내용": "금형온도 상한 초과 시 냉각수 유량 점검"}], "error": None}
+    q = "DCM-02 정지 원인은?"
+    assert c("DCM-02는 10/4 금형온도 이상(EQ-003)으로 90분 정지했습니다[R1].", [ef], q)["ok"]
+    assert c("DCM-02 정지 원인은 다음과 같습니다.\n- 10/4 금형온도 이상(EQ-003) 90분[R1]", [ef], q)["ok"]
+    r = c("DCM-02는 90분 정지했습니다[R1]. 금형 냉각수 부족 때문으로 보입니다.", [ef], q)
+    assert not r["ok"] and any("근거 번호 없음" in p for p in r["problems"])            # 근거 없는 원인 짐작
+    r = c("10월 PPM은 1,200입니다[R1]. 정기 점검 주기를 줄이는 것이 좋겠습니다[R1].", [kpi], "10월 PPM은?")
+    assert not r["ok"] and any("조치·대안" in p for p in r["problems"])                 # KPI 값으로 대책을 말함
+    assert c("10월 PPM은 1,200입니다[R1]. 작업표준상 금형온도 상한 초과 시 냉각수 유량 점검이 필요합니다[R2].", [kpi, doc], "10월 PPM은?")["ok"]
+    assert c("10월 PPM은 1,200입니다[R1]. 원인은 조회한 데이터로 확인되지 않습니다.", [kpi], "10월 PPM이 왜 올랐어?")["ok"]
+
+
+
+def test_absence_from_unmatched_values():
+    """2-2 보강(2026-12-04 컨설턴트 승인): 원장에 없는 조건 값으로 난 0행은 '없음'의 근거가 아니다 — 진짜 없음은 값이 다 있는데 0행."""
+    c = check.check
+    guess = {"tool": "sql_query", "rows": [], "error": None,
+             "provenance": {"sql": 'select 1 from ksx."Lot" where "ItemID" = \'HOU\'', "unmatched_values": {"ItemID": ["HOU"]},
+                            "filter_values": {"ItemID": ["HSG-A100", "HSG-B200"]}}}
+    real = {"tool": "sql_query", "rows": [], "error": None, "provenance": {"sql": 'select 1 from ksx."Lot" where "ItemID" = \'HSG-A100\''}}
+    r = c("확인된 데이터가 없습니다[R1].", [guess], "하우징 LOT 수율은?")
+    assert not r["ok"] and any("원장에 없는 조건 값" in p for p in r["problems"])
+    assert c("확인된 데이터가 없습니다[R1].", [real], "하우징 LOT 수율은?")["ok"]
+    assert c("품목 'HOU'는 원장에 없는 값이라 찾을 수 없습니다[R1].", [guess], "하우징 LOT 수율은?")["ok"]     # 값이 없다는 사실을 밝힘
+    assert c("조건 값을 확인하지 못했습니다[R1].", [guess], "하우징 LOT 수율은?")["ok"]
+
+
+
+def test_lot_yield_view():
+    """LOT 추적 수율은 계보로(2026-12-04 컨설턴트 승인) — LOT 표 하나로 짐작한 수율은 되돌린다. 공정별 수율·FPY는 KPI."""
+    c = check.check
+    lot = {"tool": "sql_query", "rows": [{"y": 98.0}], "error": None, "provenance": {"sql": 'select 1 from ksx."Lot"'}}
+    ly = {"tool": "lot_yield", "rows": [{"투입LOT": "H261003A1", "LOT수율(%)": 97.1}], "error": None,
+          "provenance": {"summary": {"완료LOT수": 71, "평균수율(%)": 97.1}}}
+    q = "하우징 LOT 200EA가 최종 포장까지 가는 평균 수율은?"
+    assert not c("평균 수율은 98%입니다[R1].", [lot], q)["ok"]
+    assert c("포장까지 끝난 71개 LOT의 평균 수율은 97.1%입니다[R1].", [ly], q)["ok"]
+    assert c("10월 직행률은 98%입니다[R1].", [lot], "10월 공정별 수율과 직행률은?")["ok"]          # 공정 수율·FPY는 이 검사 밖
+
+
+
+def test_small_numbers_with_units():
+    """한두 자리 정수도 단위·%가 붙으면 근거와 대조(2026-12-04 컨설턴트 승인) — "수율 98%"가 근거 97.1이면 되돌린다."""
+    c = check.check
+    ly = {"tool": "lot_yield", "rows": [{"LOT": "H1", "y": 97.1, "상태": "완료"}, {"LOT": "H2", "y": 97.1, "상태": "완료"}], "error": None}
+    assert check.answer_numbers("수율 98%, 71개 LOT, 10월 4일, 1차 측정") == [98.0, 71.0]
+    assert not c("평균 수율은 98%입니다[R1].", [ly])["ok"]
+    assert c("평균 수율은 97.1%이고 완료 LOT은 2개입니다[R1].", [ly])["ok"]                 # 행 수
+    assert c("완료 상태가 2건입니다[R1].", [ly])["ok"]                                       # 열 값별 행 수
 
 
 if __name__ == "__main__":     # 맨 끝에 둔다 — 중간에 두면 그 아래 시험은 스크립트 실행(CI)에서 빠진다

@@ -3,12 +3,12 @@
 | 항목 | 값 |
 |---|---|
 | 매핑 명세 / 대상 명사 | 60 / 55 |
-| 매핑 속성(컬럼 1개) / 파생(여러 컬럼) | 437 / 21 |
-| 결정론 해소율 | 71.9% (목표 70% 이상) |
+| 매핑 속성(컬럼 1개) / 파생(여러 컬럼) | 438 / 21 |
+| 결정론 해소율 | 71.7% (목표 70% 이상) |
 | 검토자 수정 비율 | 3.1% (목표 20% 미만) |
 | 필수 속성 매핑 | 100.0% (285/285) |
 | 대상 컬럼 판정 | 100.0% (452/452) |
-| 판정 분포 | 매핑 320, 미판정 0, 식별 대응 9, 제외 46, 조인 원천 4, 조인 키 7, 코드 원천 16, 확장 50 |
+| 판정 분포 | 매핑 320, 미판정 0, 식별 대응 9, 제외 45, 조인 원천 4, 조인 키 7, 코드 원천 16, 확장 51 |
 | 검사 오류 | 0 |
 
 ## 명세
@@ -50,7 +50,7 @@
 | GoodsIssue | erp.tb_mm_gi | 1:1 | 12 | — |
 | ProductionPlanning | erp.tb_pp_plan | 1:1 | 8 | — |
 | ProductionOrder | erp.tb_pp_mo | 1:1 | 19 | — |
-| ProductIncoming | erp.tb_pp_rcpt | 1:1 | 12 | — |
+| ProductIncoming | erp.tb_pp_rcpt | 1:1 | 13 | — |
 | AvailableInventory | erp.tb_pp_mat_chk | 1:1 | 11 | — |
 | Inventory | erp.tb_mm_stock_day | 이력→현재(마지막 기준일) | 6 | — |
 | InventorySnapshot | erp.tb_mm_stock_day | 1:1 | 7 | — |

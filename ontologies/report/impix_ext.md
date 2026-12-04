@@ -4,10 +4,10 @@
 |---|---|
 | 확장 명사(클래스) | 5 — StandardCost, CustomerComplaint, QualityCost, InventorySnapshot, LotInventory |
 | 확장 속성 테이블(대상 Core 명사) | 17 — SalesPlan, SalesOrderLine, AvailableInventory, ProductionPerformance, SupplierInspectionResult, CorrectiveActionRequest, Equipment, EquipmentState, ProductionOrder, Alarm, CustomerPartyMaster, GoodsReceipt, GoodsIssue, ProductIncoming, TraceParameter, EquipmentParameter, Lot |
-| 확장 컬럼 | 95 |
-| 속성: 표준 공유 재사용 / 신규 | 45 / 47 |
+| 확장 컬럼 | 96 |
+| 속성: 표준 공유 재사용 / 신규 | 45 / 48 |
 | 관계(물리 FK) | 63 |
-| 확장 코드 그룹 / 코드 | 23 / 80 |
+| 확장 코드 그룹 / 코드 | 24 / 83 |
 | 판정 기록 | 53 |
 | 오류 / 경고 | 0 / 0 |
 
@@ -104,6 +104,7 @@
 | GoodsIssueExt | ProductionOrderSequence | `ksx:productionOrderSequence` | 표준 재사용 |
 | ProductIncomingExt | ProductionOrderID | `ksx:productionOrderID` | 표준 재사용 |
 | ProductIncomingExt | ProductionOrderSequence | `ksx:productionOrderSequence` | 표준 재사용 |
+| ProductIncomingExt | ProductIncomingOriginType | `impix:productIncomingOriginType` | 신규 |
 | TraceParameterExt | LotID | `ksx:lotID` | 표준 재사용 |
 | EquipmentParameterExt | LCL | `impix:lcl` | 신규 |
 | EquipmentParameterExt | UCL | `impix:ucl` | 신규 |

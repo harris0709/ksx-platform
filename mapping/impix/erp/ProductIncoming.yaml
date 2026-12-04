@@ -19,5 +19,6 @@ attributes:
 extension:
   ProductionOrderID: {from: mo_no, match: normalized, status: approved}
   ProductionOrderSequence: {match: const, transform: const(1), status: approved}
-excluded:
-- {column: src, reason: '적재 경로 표식(HIST·MES·MAN) — 기술 컬럼, audit에 기록(확장정의서 판정)'}
+  ProductIncomingOriginType: {from: src, match: manual, code: RCPT_SRC -> ProductIncomingOriginType, note: MES=MES연계 HIST=MES도입전이력 MAN=수기입력(예외) — 출처. S2 제외(기술 컬럼)
+      판정을 2026-12-04 컨설턴트가 정정, status: approved}
+excluded: []

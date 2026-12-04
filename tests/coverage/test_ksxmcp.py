@@ -129,14 +129,14 @@ def test_materialize_delete_limit():
 
 
 def test_tool_schemas_match_contract():
-    """스키마(S4 + S9) 17종 = 구현 = 도구 계약에 나오는 도구, 모든 도구 설명에 범위 주입 문구."""
+    """스키마(S4 + S9) 22종 = 구현 = 도구 계약에 나오는 도구, 모든 도구 설명에 범위 주입 문구."""
     sch = {}
     for p in ("ontologies/catalog/tools/ksx-ontology.json", "ontologies/catalog/tools/ksx-ledger.json"):
         d = json.load(open(os.path.join(ROOT, p), encoding="utf-8"))
         sch.setdefault(d["server"], {}).update({t["name"]: t for t in d["tools"]})
     for s, ts in json.load(open(os.path.join(ROOT, "services/ksxmcp/schemas/s9_tools.json"), encoding="utf-8"))["servers"].items():
         sch.setdefault(s, {}).update({t["name"]: t for t in ts})
-    assert sum(len(v) for v in sch.values()) == 17
+    assert sum(len(v) for v in sch.values()) == 22                                     # + equipment_faults·production_output·lot_quantity·defect_breakdown·lot_yield(2026-12-03~04)
     import yaml
     used = {q["tool"] for q in yaml.safe_load(open(os.path.join(ROOT, "mapping/impix/s9/eval/tool_contract.yaml"), encoding="utf-8"))}
     assert used == {f"{s}.{n}" for s, ts in sch.items() for n in ts}, used ^ {f"{s}.{n}" for s, ts in sch.items() for n in ts}
@@ -174,6 +174,32 @@ def test_sql_identifier_case_fix():
         {'ksx."Lot"': ["LotID", "LotState", "PlantID"], 'ext."EquipmentExt"': ["EquipmentID", "Manufacturer"]}
 
 
+
+def test_sql_identifier_resolution_layer():
+    """1-3 근본 조치(B안, 2026-12-03): 이름 표기를 모델이 정확히 알 필요가 없게 — 지금까지 실패하던 경우."""
+    cat = {"ksx.Lot": ["LotID", "LotState", "PlantID", "ProducedQuantity"], "ksx.Equipment": ["EquipmentID", "UseIndicator"],
+           "ksx.Alarm": ["AlarmID", "EquipmentID", "ErrorCode", "EventDateTime"], "ext.LotExt": ["LotID", "Total"]}
+    r = ledger.resolve_idents
+    # 따옴표는 붙였는데 대소문자가 틀림, 스키마 대문자
+    assert r('select "LotId", "lotstate" from KSX."lot"', cat)[0] == 'select "LotID", "LotState" from ksx."Lot"'
+    # 별칭(열·테이블·CTE·부분 질의)은 그대로 — 열 이름과 같아도
+    q, fx = r("select l.lotstate as LotState, count(*) as total from ksx.Lot l group by 1 order by total", cat)
+    assert q == 'select l."LotState" as LotState, count(*) as total from ksx."Lot" l group by 1 order by total' and len(fx) == 2
+    assert r("with x as (select lotid from ksx.lot) select x.lotid from x", cat)[0] == \
+        'with x as (select "LotID" from ksx."Lot") select x."LotID" from x'
+    assert r("select s.n from (select count(*) n from ksx.alarm) s", cat)[0] == 'select s.n from (select count(*) n from ksx."Alarm") s'
+    # 쓴 테이블의 열에서만 — 다른 테이블의 열(UseIndicator)은 고치지 않아 DB 오류의 열 목록 안내로 간다
+    assert r("select useindicator from ksx.lot", cat)[0] == 'select useindicator from ksx."Lot"'
+    # FROM a, b 목록·함수·문자열·주석·형 변환
+    assert r("select a.errorcode, date_trunc('month', a.eventdatetime)::date from ksx.alarm a, ksx.equipment e "
+             "where a.equipmentid = e.equipmentid and a.errorcode = 'LotID' -- lotid", cat)[0] == \
+        ('select a."ErrorCode", date_trunc(\'month\', a."EventDateTime")::date from ksx."Alarm" a, ksx."Equipment" e '
+         'where a."EquipmentID" = e."EquipmentID" and a."ErrorCode" = \'LotID\' -- lotid')
+    # 이미 맞는 SQL은 그대로(고친 목록 없음)
+    good = 'select "LotID" from ksx."Lot" where "PlantID" = \'P1\''
+    assert r(good, cat) == (good, [])
+
+
 def test_sparql_prefix_fix():
     # 실측: ':ItemMaster'(선언 없음)·impix: <http://example.com/...>(틀린 IRI) — 이 온톨로지 IRI로 바로잡는다
     q = ontology.fix_prefixes("SELECT ?i WHERE { ?i a :Lot }")
@@ -193,10 +219,10 @@ def test_filter_value_columns():
 def test_code_map_source_to_standard():
     # 질문의 현장 코드(보류 H, 알람 A101) ↔ 원장의 표준 코드(S2 코드 매핑) — 명사 카드 code_values의 '←' 부분
     cm = ontology.code_map(_ctx(["P1"]))
-    assert cm["LotState"]["HOLD"] == ["MES H"]
-    assert cm["EquipmentErrorCode"]["EQ-003"] == ["MES E03(온도이상)"]                      # 2026-12-02 컨설턴트: 금형온도 경보는 하위 코드로 분리
-    assert cm["EquipmentErrorCode"]["EQ-003-01"] == ["MES A101(금형온도 상한 초과)"]
-    assert cm["EquipmentState"]["DOWN"] == ["MES 3(고장)"] and "MES DCM(다이캐스팅기)" in cm["EquipmentLargeClass"]["CST"]
+    assert cm["LotState"]["HOLD"] == ["MES LOT_STAT H"]                                        # 원천 코드는 시스템·그룹과 함께
+    assert cm["EquipmentErrorCode"]["EQ-003"] == ["MES ERR_CD E03(온도이상)"]                      # 2026-12-02 컨설턴트: 금형온도 경보는 하위 코드로 분리
+    assert cm["EquipmentErrorCode"]["EQ-003-01"] == ["MES ALM_CD A101(금형온도 상한 초과)"]
+    assert cm["EquipmentState"]["DOWN"] == ["MES EQP_STAT 3(고장)"] and "MES EQP_GRP DCM(다이캐스팅기)" in cm["EquipmentLargeClass"]["CST"]
     lab = ontology.code_labels(_ctx(["P1"]))                               # 온톨로지 코드 목록(SKOS) 한글 이름 — 표준 + 확장
     assert lab["EquipmentState"]["DOWN"] == "정지(고장)" and lab["LotState"]["HOLD"] == "보류" and lab["EquipmentLargeClass"]["CST"] == "주조기"
 
@@ -209,7 +235,7 @@ def test_alarm_error_code_resolution():
     T._rows = lambda ctx, sql: [{"ErrorCode": c, "msg": ""} for c in ("EQ-001-01", "EQ-003-01", "EQ-004-01", "EQ-004-02", "EQ-008")]
     try:
         ctx = _ctx(["P1"])
-        assert T._error_codes(ctx, "A101") == (["EQ-003-01"], "원천 코드 A101 → 원장 표준 코드 EQ-003-01(S2 공통코드 대응)")
+        assert T._error_codes(ctx, "A101") == (["EQ-003-01"], "원천 코드 A101(MES ALM_CD) → 원장 표준 코드 EQ-003-01(S2 공통코드 대응)")
         assert T._error_codes(ctx, "EQ-004")[0] == ["EQ-004-01", "EQ-004-02"]
         assert T._error_codes(ctx, "EQ-008") == (["EQ-008"], None)
         try:
@@ -219,6 +245,76 @@ def test_alarm_error_code_resolution():
             assert e.code == "not_found"
     finally:
         T._rows = keep
+
+
+
+def test_source_code_literals_by_group():
+    """SQL 조건의 원천 코드 — 코드 그룹 안에서만 본다. MES 알람코드 A101(금형온도 상한 초과)은 알람에서 걸리고,
+    표준 재고거래유형 A101 실사 조정(감소)은 표준 값이라 걸리지 않는다(같은 글자, 다른 뜻 — 2026-12-03 컨설턴트 지적)."""
+    from ksxmcp import ledger
+    ctx = _ctx(["P1"])
+    got = ledger.source_code_literals(ctx, '''select count(*) from ksx."Alarm" a where a."ErrorCode" = 'A101' ''')
+    assert len(got) == 1 and "MES ALM_CD A101" in got[0] and "'EQ-003-01'" in got[0]
+    assert ledger.source_code_literals(ctx, '''select * from ksx."GoodsIssue" where "InventoryTransactionTypeCode" = 'A101' ''') == []
+    assert ledger.source_code_literals(ctx, '''select * from ksx."Alarm" where "ErrorCode" in ('EQ-003-01', 'EQ-008')''') == []
+    assert "'HOLD'" in ledger.source_code_literals(ctx, '''select * from ksx."Lot" where "LotState" = 'H' ''')[0]
+    from ksxmcp import ontology
+    cm = ontology.code_map(ctx)
+    assert cm["EquipmentErrorCode"]["EQ-003-01"] == ["MES ALM_CD A101(금형온도 상한 초과)"]   # 사전 표기: [원천 시스템 그룹 코드]
+
+
+
+def test_parameter_name_resolution():
+    """1-4 근본 조치(2026-12-03): 모델이 파라미터 ID를 짐작하지 않게 — 설비 + 항목 이름으로 원장 ID를 정한다."""
+    from ksxmcp.timeseries import resolve_param as R
+    rows = []
+    for e in ("DCM-01", "DCM-02", "DCM-03"):
+        rows += [{"ParameterID": f"{e}_MOLD_TEMP", "ParameterName": "금형온도", "EquipmentID": e},
+                 {"ParameterID": f"{e}_INJ_PRESS", "ParameterName": "사출압력", "EquipmentID": e}]
+    rows += [{"ParameterID": "LKT-01_TEST_PRESS", "ParameterName": "시험압력", "EquipmentID": "LKT-01"},
+             {"ParameterID": "LKT-01_LEAK_RATE", "ParameterName": "누설량", "EquipmentID": "LKT-01"}]
+    one = lambda t: (R(rows, t)[0] or {}).get("ParameterID")
+    assert one("DCM-02_MOLD_TEMP") == "DCM-02_MOLD_TEMP" and R(rows, "DCM-02_MOLD_TEMP")[1] is None   # 정확하면 설명 없음
+    for t in ("dcm-02 mold temp", "DCM02_MOLDTEMP", "DCM-02 금형온도", "DCM-02_금형온도", "DCM-02 온도"):
+        assert one(t) == "DCM-02_MOLD_TEMP", t
+    assert one("LKT-01 누설") == "LKT-01_LEAK_RATE" and one("시험압력") == "LKT-01_TEST_PRESS"   # 범위 안에 하나뿐이면 설비 없이도
+    h, _, c = R(rows, "금형온도")
+    assert h is None and len(c) == 3                       # 여럿 → 되묻기(후보 3)
+    h, _, c = R(rows, "DCM-09 금형온도")
+    assert h is None and len(c) == len(rows)               # 범위 안에 없는 설비 — 다른 설비의 금형온도로 바꾸지 않는다(not_found)
+
+
+
+def test_production_output_args():
+    """생산량 도구(2026-12-03 컨설턴트 결정 (나)) — 기간은 날짜만(저장소 전에 거른다), 스키마는 ksx-ledger에."""
+    ctx = _ctx(["P2"])
+    assert _code(ledger.production_output, ctx, itemID="EWP-A100", **{"from": "10월"}) == "invalid_args"
+    assert "production_output" in ledger.TOOLS
+    sch = json.load(open(os.path.join(ROOT, "services", "ksxmcp", "schemas", "s9_tools.json"), encoding="utf-8"))
+    assert "production_output" in [t["name"] for t in sch["servers"]["ksx-ledger"]]
+
+
+
+def test_lot_quantity_args():
+    """LOT 수량 도구(2026-12-04 컨설턴트 정의) — LOT 또는 품목이 있어야(저장소 전에 거른다)."""
+    assert _code(ledger.lot_quantity, _ctx(["P2"])) == "invalid_args"
+    assert "lot_quantity" in ledger.TOOLS
+
+
+
+def test_defect_breakdown_args():
+    """불량 도구(2026-12-04 컨설턴트 결정) — 기간은 날짜만, ksx-ledger 도구."""
+    assert _code(ledger.defect_breakdown, _ctx(["P1"]), **{"from": "10월"}) == "invalid_args"
+    assert "defect_breakdown" in ledger.TOOLS
+
+
+
+def test_lot_yield_and_id_map():
+    """LOT 추적 수율 도구·S2 ID 대응표(2026-12-04 컨설턴트 승인)."""
+    assert _code(ledger.lot_yield, _ctx(["P1"]), **{"from": "10월"}) == "invalid_args"
+    assert "lot_yield" in ledger.TOOLS
+    m = ontology.id_map(_ctx(["P1"]))
+    assert {"원천시스템": "MES", "원천코드": "IMP1", "표준ID": "P1", "설명": None, "구분": None} in m["Plant"]
 
 
 if __name__ == "__main__":     # 맨 끝에 둔다 — 중간에 두면 그 아래 시험은 스크립트 실행(CI)에서 빠진다

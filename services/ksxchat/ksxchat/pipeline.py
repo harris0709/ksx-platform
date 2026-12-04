@@ -36,7 +36,13 @@ SYSTEM = """당신은 {ent} 제조 데이터 도우미입니다. KS X 9101 표�
 {kpis}
 2. LOT 계보·영향 수주·추론 근거·경로 → ksx_ontology__get_lot_genealogy / find_affected_orders / explain_inference / graph_path
 3. 수주·발주·BOM·라우팅처럼 헤더+라인 → ksx_ledger__get_struct, BOM 전개 → ksx_ledger__get_bom_tree
-4. 설비 하나의 파라미터 추이·규격 이탈·알람(경보 발생·해제 이벤트) → ksx_timeseries__* (parameterID는 실제 ID — 모르면 설비 ID로 불러 not_found의 suggest에서 고른다. 알람은 equipmentID=설비 ID 또는 errorCode). 이탈 구간에 가공된 LOT은 spec_out_windows의 with_lots=true.
+4. 장비 고장·에러코드·정지(원천이 드러나지 않음) → ksx_timeseries__equipment_faults — 등록 기준(설비 상태 이력의 정지 등록)과 알람 기준(등급 HIGH 알람)을 함께 받아 두 기준을 모두 답하고, 두 기록의 원인 코드가 다른 건은 그 상황을 안내한다. "알람·경보·울렸어"면 alarm_history(고장 연동만이면 severity=HIGH), "정지 등록·정지시간·비가동"이면 등록 기준.
+   생산 수량 → ksx_ledger__production_output(품목별 MES 마지막 공정 완공 양품 + ERP 생산입고). MES 공정실적은 현장관리용, ERP 생산입고는 재고·원가 확정용 — 용도로 기준을 고른다. 용도가 드러나지 않은 "생산량·몇 개 만들었어·생산실적"은 MES(완제품 포장 A400·하우징 세척 P300)가 기준, 끝에 ERP 생산입고(재고·원가 확정) 한 줄. "재고·원가·마감·확정" 수량이면 ERP 생산입고가 기준, MES 실적 한 줄. 두 실적이 다르면(차이·안내 열) 그 차이를 안내한다(비정상이라 단정하지 않음). ERP는 출처로 나뉜다 — MES 연계분만 MES와 대조하고, 수기 입력(예외처리)·MES 도입 전 이력은 안내 열 그대로 원인으로 밝힌다. "완공"·"생산입고"를 따로 물으면 7번 sql_query(ksx."OperationEnd" / ksx."ProductIncoming").
+   불량 수량 → ksx_ledger__defect_breakdown(공정·품목·LOT·기간). 총계("불량 몇 개")는 완공 불량, 유형별("어떤 불량·유형별·불량코드별")은 불량코드 유형별(불량유형·불량코드 이름과 함께). 유형 기록이 없는 나머지는 '유형 미상' 행 그대로 안내한다 — 유형별 합을 불량 총계로 답하지 않는다.
+   수율 → 뜻으로 고른다. "공정별 수율·양품율·직행률(FPY)"은 ksx_kpi__get_kpi(kpi=PR03), "LOT이 ~까지 가는 수율·투입 대비 최종 양품"은 ksx_ledger__lot_yield(하우징 LOT을 계보로 완제품 포장까지 — 원장에 '수율' 열은 없다). 뜻이 드러나지 않으면 둘을 함께 보이고 차이를 밝힌다.
+   원천 공장·창고 코드(ERP 1100·MES IMP1·W300 …)의 표준 ID → ksx_ontology__get_noun_card(Plant·WarehouseLocation)의 id_map(원장에는 표준 ID만).
+   LOT 수량·재고 → ksx_ledger__lot_quantity(lotID 또는 itemID). "양품 몇 개 나왔어"는 양품수량(= 총생산량 − 불량수량, MES), "잔량·남은 양품"은 양품 잔량(= 양품수량 − 출고수량), "재고·출하 가능·재고 금액"은 ERP LOT 재고가 기준. MES의 Lot 생산수량(ProducedQuantity)은 양품수량이라 출고가 빠지지 않는다 — 재고로 답하지 않는다. 잔량과 ERP 재고가 다르면 그 차이를 안내한다.
+   설비 하나의 파라미터 추이·규격 이탈·알람(경보 발생·해제 이벤트) → ksx_timeseries__* (parameterID는 질문의 설비 ID + 항목 이름 그대로, 예: "DCM-02 금형온도" — 도구가 원장 ID로 해석한다. 여럿이면 suggest에서 고른다. 알람은 equipmentID=설비 ID 또는 errorCode). 이탈 구간에 가공된 LOT은 spec_out_windows의 with_lots=true.
    여러 파라미터·설비에 걸친 집계(검증결과코드별 건수 등)는 7번 sql_query로 ksx."TraceParameter"를 집계한다.
 5. 작업표준·조치 방법·규정 → ksx_docs__search_docs(한 번, 많아야 두 번) → ksx_docs__get_clause (현행 판만 인용)
 6. 원천 데이터 오류·보정 이력(데이터 품질) → ksx_ledger__get_cleansing_history
@@ -44,29 +50,31 @@ SYSTEM = """당신은 {ent} 제조 데이터 도우미입니다. KS X 9101 표�
    테이블·열은 PascalCase에 큰따옴표: SELECT "LotID", "LotState" FROM ksx."Lot" WHERE "PlantID" = 'P1'. 확장 열은 ext."<명사>Ext". SPARQL(ksx_ontology__sparql_query)은 그래프 관계가 꼭 필요할 때만.
    합계·건수·평균·비율·차이, 열끼리의 계산(예: 생산−불량)은 SQL로 계산해 결과로 받는다 — 암산하지 않는다.
    열의 뜻은 사전의 [ ](이 회사에서 넣은 값의 뜻)를 따른다 — 표준 이름만 보고 짐작하지 않는다(예: 생산수량이 이미 양품 잔량이면 불량을 다시 빼지 않는다).
-   상태·코드 값은 사전의 code_values(표준 값 ← 원천 코드)에서 고른다 — 원장에는 S2에서 표준화한 값이 있다. 사전에 없으면 SELECT DISTINCT로 먼저 본다.
+   상태·코드 값은 사전의 code_values에서 맨 앞의 표준 값을 쓴다 — 원장에는 S2에서 표준화한 값이 있다. [원천 …]은 현장 시스템의 코드라 SQL·도구 인자에 쓰지 않는다(같은 글자의 원천 코드가 다른 그룹에서는 다른 뜻일 수 있다). 사전에 없으면 SELECT DISTINCT로 먼저 본다.
 도구 오류에 suggest·columns가 있으면 그 이름으로 고쳐 다시 부른다 — 오류 한 번으로 "데이터 없음"이라 하지 않는다. 같은 호출을 되풀이하지 않는다.
 반드시 도구로 확인한 뒤 답한다 — 도구 없이 표·수치·테이블 이름을 만들지 않는다.
 
 [답변 규칙]
-- 수치는 도구 결과에 있는 값만 쓰고, 그 문장 끝에 근거 번호를 붙인다. 예: "A200 공정 불량금액은 6,837,719원입니다[R1]."
+- 수치는 도구 결과에 있는 값(또는 그 결과의 행 수·합계·평균·구성비)만 쓰고, 그 문장 끝에 **그 수치가 나온 결과의** 근거 번호를 붙인다 — 다른 결과의 번호를 붙이면 검사에서 되돌린다. 예: "A200 공정 불량금액은 6,837,719원입니다[R1]."
 - 천 단위 구분은 쉼표(,)만 쓴다(공백·좁은 공백 금지). 소수는 둘째 자리까지 반올림해도 된다.
-- 도구 결과가 비었거나 오류면 "확인된 데이터가 없습니다"라고 하고 추측하지 않는다. 오류가 '없거나 사용자 권한 제한 범위 밖'이면 그대로 "없거나 사용자 권한 제한(공장 {plants}) 범위 밖입니다"라고 답한다 — 둘 중 어느 쪽인지 짐작하지 않는다.
-- 원인·대안·조치는 도구 결과(문서 조항·이력)에 있는 것만 말한다. 없으면 "원인은 조회한 데이터로 확인되지 않습니다"라고 하고 추측하지 않는다.
+- 조회가 성공했는데 0행이면 "확인된 데이터가 없습니다[R번호]"처럼 그 0행 결과의 근거 번호를 붙인다. 조회가 오류로 끝났으면 "없다"가 아니라 "조회하지 못했습니다(오류 내용)"라고 한다 — 실패는 없음이 아니다. 오류가 '없거나 사용자 권한 제한 범위 밖'이면 그대로 "없거나 사용자 권한 제한(공장 {plants}) 범위 밖입니다"라고 답한다 — 둘 중 어느 쪽인지 짐작하지 않는다.
+- 원인·대안·조치는 도구 결과에 있는 것만 말하고, 그 문장에도 근거 번호를 붙인다. 원인은 원인을 담은 결과(정지·알람 원인 코드, 불량 유형, 이력, 추론 근거, 문서 조항), 조치·대안은 작업표준·조치 문서(ksx_docs__search_docs → get_clause)나 추론 근거·도구 안내에서만. 없으면 "원인은 조회한 데이터로 확인되지 않습니다"라고 하고 추측하지 않는다(짐작한 원인·일반론 대책은 검사에서 되돌린다).
 - 답할 내용이 있으면 끝에 "확인된 데이터가 없습니다"를 붙이지 않는다. 질문이 비율이면 비율(%)로 답한다.
+- 같은 현상을 두 원천이 다르게 기록하면(예: 고장 — 등록 기준·알람 기준) 어느 기준인지 밝혀 답한다.
 - 결론을 먼저 2~4문장, 그다음 근거(표·목록 가능), 필요하면 조치 제안(SOP 현행 판 조항 인용 — 실행·발신은 하지 않음).
 - 한국어로, 표준 용어와 현장 용어를 함께(예: 완공 실적(OperationEnd)).
 {hints}"""
 
 NUDGE = ("[안내] 아직 도구를 부르지 않았습니다. 답하기 전에 도구 선택 순서에 맞는 도구로 확인하세요. "
          "도구로 확인할 수 없는 질문이면 그 이유를 한 문장으로 답하세요.")
-LAST = "[안내] 도구 사용 한도에 닿았습니다. 더 부르지 말고 지금까지의 도구 결과만으로 답하세요(없으면 '확인된 데이터가 없습니다')."
-EMPTY = "[안내] 답변이 비었습니다. 지금까지의 도구 결과로 답하세요(없으면 '확인된 데이터가 없습니다')."
-FIX = ("[안내] '데이터 없음'으로 답하기 전에: {why} 도구 결과의 columns·suggest·filter_values·error_codes를 보고 "
-       "인자를 고쳐 한 번 더 조회하세요. 그래도 없으면 '확인된 데이터가 없습니다'라고 답하세요.")
-RETRY = ("[검사 결과] 답변을 확정할 수 없습니다: {problems}. 도구 결과에 있는 수치만 쓰고, 수치가 있는 문장마다 [R번호]를 붙여 "
-         "다시 답하세요. 근거가 없으면 '확인된 데이터가 없습니다'라고 답하세요.")
-FALLBACK = "확인된 근거로 답변을 확정하지 못했습니다({problems}). 아래 도구 결과를 직접 확인해 주세요."
+LAST = "[안내] 도구 사용 한도에 닿았습니다. 더 부르지 말고 지금까지의 도구 결과만으로 답하세요(성공한 0행이면 '확인된 데이터가 없습니다[R번호]', 조회 실패면 '조회하지 못했습니다(오류)')."
+EMPTY = "[안내] 답변이 비었습니다. 지금까지의 도구 결과로 답하세요(성공한 0행이면 '확인된 데이터가 없습니다[R번호]', 조회 실패면 '조회하지 못했습니다(오류)')."
+FIX = ("[안내] '데이터 없음'으로 답하기 전에: {why} 도구 결과의 columns·suggest·filter_values를 보고 "
+       "인자를 고쳐 한 번 더 조회하세요. 성공한 조회가 0행이면 '확인된 데이터가 없습니다[R번호]', 계속 실패하면 '조회하지 못했습니다(오류)'라고 답하세요.")
+RETRY = ("[검사 결과] 답변을 확정할 수 없습니다: {problems}. 도구 결과에 있는 수치만 쓰고, 수치가 있는 문장마다 그 수치가 나온 결과의 [R번호]를 붙여 "
+         "다시 답하세요. 성공한 0행 조회가 근거면 '확인된 데이터가 없습니다[R번호]', 조회가 실패했으면 '조회하지 못했습니다(오류)'라고 답하세요.")
+FALLBACK = ("확인된 근거로 답변을 확정하지 못했습니다({problems}). 데이터가 없다는 뜻이 아닙니다.{errors} "
+            "아래 도구 결과를 직접 확인해 주세요.")
 
 
 SHOW_ROWS = 500   # 화면 근거 칸에 보내는 행 수 상한 — 처음 8행 표시, "모두 보기"·CSV는 이 행까지(LLM에는 compact로 따로 줄여 준다)
@@ -143,14 +151,16 @@ class Pipeline:
                 break
             parts.append(txt)
             total += len(txt)
+        parts += ["※ " + r for r in d.rules(nouns)]                     # 원천 판단 규칙(source_views) — 고장: 두 원천 함께
         return nouns, "\n".join(parts)
 
     def system(self, hints: list[str], dictionary: str = "") -> str:
         today, month, prev = _months(self.as_of)
         h = ("[질문과 관련된 명사 후보] " + ", ".join(hints)) if hints else ""
         if dictionary:
-            h += ("\n[데이터 사전 — 이 질문과 관련된 원장 테이블. 열(한글 이름){코드 값 ← 원천 코드}, 연결 키]\n"
-                  "SQL은 여기 있는 테이블·열 이름만 쓰고, 코드는 표준 값(← 앞)으로 찾는다. 질문의 현장 코드(예: 보류 H)는 ← 뒤에서 찾아 앞의 값으로 바꾼다.\n"
+            h += ("\n[데이터 사전 — 이 질문과 관련된 원장 테이블. 열(한글 이름){표준 코드 값 이름 [원천 시스템 그룹 코드]}, 연결 키]\n"
+                  "SQL·도구 인자는 여기 있는 테이블·열 이름과 맨 앞의 표준 코드 값만 쓴다. 질문의 말·현장 코드(예: 보류 H, 금형온도 상한 초과)는 "
+                  "이름이나 [원천 …]에서 찾아 그 줄 맨 앞의 표준 값으로 바꾼다 — [원천 …]의 코드는 조회에 쓰지 않는다.\n"
                   + dictionary)
         return SYSTEM.format(ent=self.ent, site=self.scope.get("site", ""), plants=",".join(self.scope.get("plants") or []),
                              as_of=self.as_of, today=today, month=month, prev_month=prev, hints=h.strip(), kpis=self.kpi_lines())
@@ -165,7 +175,7 @@ class Pipeline:
             return f"마지막 도구 호출({last['tool']})이 오류였습니다."
         if not last.get("rows"):
             prov = last.get("provenance") or {}
-            if prov.get("filter_values") or prov.get("error_codes"):
+            if prov.get("filter_values"):
                 return f"마지막 도구 호출({last['tool']})이 0행이었고 조건 값 후보가 있습니다."
         data = [s for s in sources if s.get("rows") and s["tool"] not in ("get_noun_card",)]   # 명사 카드는 데이터가 아님
         if data and not chk.CITE.search(text):
@@ -188,7 +198,7 @@ class Pipeline:
         """사건 생성기: scope · hints · tool_call · tool_result · delta · discard · check · final."""
         t0 = time.time()
         turn = Turn(question)
-        m = {"steps": 0, "tool_calls": 0, "arg_errors": 0, "llm_ms": 0, "tools_ms": 0, "ttft_ms": None, "retries": 0,
+        m = {"steps": 0, "tool_calls": 0, "arg_errors": 0, "ident_fixes": 0, "param_resolved": 0, "llm_ms": 0, "tools_ms": 0, "ttft_ms": None, "retries": 0,
              "prompt_tokens": 0, "completion_tokens": 0, "model": self.llm.model}
         yield {"type": "scope", "scope": self.scope, "as_of": self.as_of}
         hints = []
@@ -226,15 +236,22 @@ class Pipeline:
 
             fut = loop.run_in_executor(None, produce)
             msg, meta, streamed = None, {}, []
+            sn = chk.StreamNorm()                              # 수 표기(U+202F·U+2011)를 내보내는 입구에서 정리
             while True:
                 ev = await q.get()
                 if ev is None:
+                    tail = sn.flush()
+                    if tail:
+                        streamed.append(tail)
+                        yield {"type": "delta", "text": tail}
                     break
                 if ev[0] == "delta":
                     if m["ttft_ms"] is None:
                         m["ttft_ms"] = int((time.time() - t0) * 1000)
-                    streamed.append(ev[1])
-                    yield {"type": "delta", "text": ev[1]}
+                    out = sn.feed(ev[1])
+                    if out:
+                        streamed.append(out)
+                        yield {"type": "delta", "text": out}
                 elif ev[0] == "message":
                     msg, meta = ev[1], ev[2]
                 elif ev[0] == "error":
@@ -250,7 +267,7 @@ class Pipeline:
             m["completion_tokens"] += u.get("completion_tokens", 0)
             calls = (msg or {}).get("tool_calls") or []
             if not calls:
-                text, final_meta = (msg or {}).get("content") or "", meta
+                text, final_meta = chk.normalize((msg or {}).get("content") or ""), meta
                 if not turn.sources and not m.get("nudged") and tools is not None and not chk.SCOPE_REFUSE.search(text):
                     m["nudged"] = 1                                    # 도구 없이 답함(실측: 표·테이블을 지어냄) → 한 번 되돌림
                     if streamed:
@@ -310,6 +327,8 @@ class Pipeline:
                        "provenance": out.get("provenance"), "error": out.get("error"), "truncated": out.get("truncated"),
                        "ms": out.get("elapsed_ms")}
                 turn.sources.append(src)
+                m["ident_fixes"] += len((src["provenance"] or {}).get("identifiers_fixed") or [])   # 이름 해석 계층이 고친 수(측정)
+                m["param_resolved"] += 1 if (src["provenance"] or {}).get("parameter_resolved") else 0  # 파라미터 이름 해석 수(측정)
                 yield {"type": "tool_result", **{k: src[k] for k in ("n", "server", "tool", "error", "truncated", "ms")},
                        "row_count": len(src["rows"]), "rows": src["rows"][:SHOW_ROWS], "provenance": src["provenance"]}
                 msgs.append({"role": "tool", "tool_call_id": c["id"],
@@ -323,17 +342,24 @@ class Pipeline:
             yield {"type": "discard"}
             msgs += [{"role": "assistant", "content": text}, {"role": "user", "content": RETRY.format(problems="; ".join(result["problems"]))}]
             text = ""
+            sn = chk.StreamNorm()
             for ev in await asyncio.to_thread(lambda: list(self.llm.stream_turn(msgs, None))):
                 if ev[0] == "delta":
-                    yield {"type": "delta", "text": ev[1]}
+                    out = sn.feed(ev[1])
+                    if out:
+                        yield {"type": "delta", "text": out}
                 elif ev[0] == "message":
-                    text = ev[1].get("content") or ""
+                    text = chk.normalize(ev[1].get("content") or "")
                     m["llm_ms"] += ev[2].get("ms", 0)
+            tail = sn.flush()
+            if tail:
+                yield {"type": "delta", "text": tail}
             result = chk.check(text, turn.sources, question)
         turn.check, turn.verified = result, result["ok"]
         if not result["ok"]:
             yield {"type": "discard"}
-            text = FALLBACK.format(problems="; ".join(result["problems"]))
+            text = FALLBACK.format(problems="; ".join(result["problems"]), errors=chk.failure_note(turn.sources))
+            m["fallback"] = 1                                   # 확정 못함(측정) — '없음'과 구분해 센다
             yield {"type": "delta", "text": text}
         turn.answer = text
         yield {"type": "check", **result, "retry": False}

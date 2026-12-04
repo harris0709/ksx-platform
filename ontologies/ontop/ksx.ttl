@@ -2255,6 +2255,9 @@ impix:alarmSeverityCode a owl:ObjectProperty ; rdfs:range skos:Concept ; ksx:cod
 impix:customerGroupCode a owl:ObjectProperty ; rdfs:range skos:Concept ; ksx:codeGroup "CustomerGroupCode" ;
     rdfs:label "고객군코드"@ko, "CustomerGroupCode"@en ;
     ksx:sourceAttribute "CustomerGroupCode" .
+impix:productIncomingOriginType a owl:ObjectProperty ; rdfs:range skos:Concept ; ksx:codeGroup "ProductIncomingOriginType" ;
+    rdfs:label "제품입고출처유형"@ko, "ProductIncomingOriginType"@en ;
+    ksx:sourceAttribute "ProductIncomingOriginType" .
 impix:lcl a owl:DatatypeProperty ; rdfs:range xsd:decimal ;
     rdfs:label "관리하한"@ko, "LCL"@en ;
     ksx:sourceAttribute "LCL" .

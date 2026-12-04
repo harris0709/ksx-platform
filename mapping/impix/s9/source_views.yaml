@@ -1,0 +1,37 @@
+# 원천 기록의 성격 — 같은 현상을 두 원천이 다르게 기록할 때, 질문자가 어느 원천을 염두에 두었는지 가리기 위한 근거.
+# 제조 컨설턴트 결정(2026-12-03): 장비 고장·에러코드는 ① 장비 알람으로 보는 방법과 ② 알람을 보고 온라인·수동으로 장비를
+# 정지한 뒤 고장·에러코드를 등록하는 방법이 있다. 원천이 드러나지 않은 질문은 두 원천을 함께 보이고,
+# 두 기록의 원인 코드가 다르면 그 상황을 안내한다(일반적으로 비정상이지만 따로 처리하지 않는다).
+# AI 데이터 사전(ksxchat/dictionary.py)이 명사 항목 아래 "원천 성격"으로 보인다.
+views:
+  EquipmentState:
+    - "등록 기준(장비 Down) — MES 설비 상태 이력(mes.tb_eqp_stat)의 stat_cd=3 → DOWN 정지(고장). 현장이 장비를 정지(온라인 ONLINE·수동 LOCAL/MANUAL)한 뒤 등록한 고장 구간, ErrorCode는 작업자가 등록한 정지 원인(E코드 → EQ-001~007)"
+  Alarm:
+    - "알람 기준 — MES 알람 이력(mes.tb_alarm), 장비가 자동으로 낸 알람. 등급(AlarmSeverityCode) HIGH=고장 연동, MEDIUM·LOW=경보(장비가 서지 않음) — 고장을 셀 때는 HIGH만"
+    - "ErrorCode는 알람 코드(A코드 → 정지 원인 코드의 하위 EQ-00x-yy)"
+  OperationEnd:
+    - "생산 실적(MES 완공) — MES 완공 실적(mes.tb_trk_out), 현장관리용(공정 진행·실적). 마지막 공정(완제품: 2공장 포장 A400, 하우징: 1공장 세척 P300)의 완공 양품이 생산량 — 포장은 최종검사 후 양품을 포장한 것"
+  ProductionPerformance:
+    - "생산 실적(MES 완공) — OperationEnd와 같은 원천(mes.tb_trk_out). 생산량은 마지막 공정 완공 양품"
+  ProductIncoming:
+    - "ERP 생산입고(erp.tb_pp_rcpt, MES 실적 인터페이스) — 재고·원가 확정용(창고 입고 시점). MES 마지막 공정 실적과 맞아야 하나 입고 시기는 다를 수 있다. 재고·원가·마감을 묻는 생산 수량은 이 원천이 기준. 출처(ProductIncomingExt.ProductIncomingOriginType ← src): MES 연계(MES 실적과 대조 대상) · MANUAL 수기 입력(예외처리 — MES 실적 없이 ERP에 직접 등록) · LEGACY MES 도입 전 이력(같은 기간 MES 실적 없음)"
+  Lot:
+    - "MES LOT(mes.tb_lot) — 생산수량(ProducedQuantity ← cur_qty)은 이 회사에서 양품수량 = 총생산량(LotCreatedQuantity ← lot_qty) − 불량수량(DefectQuantity ← ng_qty). MES는 공정 실적으로만 갱신해 출고가 빠지지 않는다 — 재고가 아니다"
+  ProductRelease:
+    - "ERP 출고(erp.tb_sd_dlv) — LOT별 출고수량(SalesQuantity, LotID). 양품 잔량 = 양품수량 − 출고수량"
+  LotInventory:
+    - "ERP LOT 재고(erp.tb_mm_stock_lot, 현재고 LOT별) — 재고·원가 확정용, 재고 질문의 기준"
+  _inventory_rule:
+    - "LOT 수량은 묻는 것으로 고른다(2026-12-04 컨설턴트 정의, ksx_ledger__lot_quantity): '양품 몇 개 나왔어' → 양품수량(= 총생산량 − 불량수량, MES), '잔량·남은 양품' → 양품 잔량(= 양품수량 − 출고수량), '재고·출하 가능·재고 금액' → ERP LOT 재고(품목 일별 재고는 Inventory). MES 생산수량(cur_qty)을 재고로 답하지 않는다(출고가 빠지지 않음). 잔량과 ERP 재고가 다르면 그 차이를 안내"
+  ProductionPerformanceQuality:
+    - "불량코드 유형별 기록(mes.tb_qc_defect, 검사 + 불량코드별 수량) — 유형별 불량의 기준. 같은 완공(trk_out_id)의 완공 불량과 이어진다. 유형 기록이 없는 공정이 있다(10월 A100 조립 8개·P100 주조 45개 → 유형 미상)"
+  _defect_rule:
+    - "불량 수량은 묻는 것으로 고른다(2026-12-04 컨설턴트 결정, ksx_ledger__defect_breakdown): 총계('불량 몇 개')는 완공 불량(OperationEnd.DefectQuantity), 유형별('어떤 불량이·유형별·불량코드별')은 불량코드 유형별 기록(ProductionPerformanceQuality) — 유형 기록이 총계보다 적으면 나머지를 '유형 미상'으로 함께 안내(유형별 합을 총계로 답하지 않는다)"
+  ProductionPerformanceItem:
+    - "LOT 계보 연결(mes.tb_lot_link CONSUME) — LotID = 투입 LOT(하우징), 같은 생산실적(ProductionPerformanceID)의 ProductionPerformance.LotID = 완제품 LOT. 하우징 LOT을 완제품 LOT까지 따라가는 길"
+  _yield_rule:
+    - "수율은 뜻으로 고른다(2026-12-04 컨설턴트 승인): '공정별 수율·양품율·직행률(FPY)' → KPI PR03(ksx_kpi__get_kpi, 공정 양품 ÷ 처리수량, FPY = 공정 양품율의 곱). 'LOT이 ~까지 가는 수율·투입 대비 최종 양품' → LOT 추적 수율(ksx_ledger__lot_yield: 하우징 투입 → 계보 → 완제품 포장 양품). 뜻이 드러나지 않은 '수율'은 둘을 함께 보이고 차이(FPY는 기간 공정 실적의 곱인 추정치, LOT 추적 수율은 같은 LOT을 끝까지 따라간 실적치)를 밝힌다. 원장에 '수율' 열은 없다"
+  _production_rule:
+    - "생산 수량은 용도로 원천을 고른다 — MES 공정실적은 현장관리용, ERP 생산입고는 재고·원가 확정용(표준 역할 분리, 2026-12-04 컨설턴트 보완). 질문이 '생산량·몇 개 만들었어·생산실적'이고 용도가 드러나지 않으면 MES 마지막 공정 완공 양품을 기준으로, 끝에 'ERP 생산입고(재고·원가 확정) 기준으로는 ○개' 한 줄(ksx_ledger__production_output). 재고·원가·마감·확정 수량을 물으면 ERP 생산입고가 기준이고 MES 실적을 한 줄로. 두 실적은 맞아야 하므로 다르면 그 차이를 안내 — 대조는 ERP의 MES 연계분과 하고, 수기 입력(예외)·도입 전 이력은 차이의 원인으로 따로 안내(2026-12-04). '완공'·'생산입고'를 직접 물으면 그 원천(2026-12-03 컨설턴트 결정 (나))"
+  _fault_rule:
+    - "질문이 '고장·에러코드·정지'인데 원천이 드러나지 않으면 등록 기준과 알람 기준을 함께 보인다(ksx_timeseries__equipment_faults) — 두 기록의 원인 코드가 다르면 그 상황을 안내한다"

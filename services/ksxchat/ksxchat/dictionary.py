@@ -23,7 +23,8 @@ PARTICLE = re.compile(r"(은|는|이|가|을|를|의|에|에서|으로|로|와|�
 class Dictionary:
     def __init__(self, repo: str, cards_dir: str = "ontologies/catalog/nouns", code_map: str = "mapping/impix/s2_plan.yaml",
                  sources: str = "mapping/impix/s1/s1_config.yaml", codelist: str = "ontologies/vocab/*codelist.ttl",
-                 source_codes: str = "mapping/impix/s1/s1_extract_IMPIX.json"):
+                 source_codes: str = "mapping/impix/s1/s1_extract_IMPIX.json",
+                 source_views: str = "mapping/impix/s9/source_views.yaml", xref: str = "mapping/impix/xref.csv"):
         self.cards = {}
         for f in sorted(glob.glob(os.path.join(repo, cards_dir, "*.json"))):
             c = json.load(open(f, encoding="utf-8"))
@@ -36,7 +37,7 @@ class Dictionary:
             s2 = yaml.safe_load(open(os.path.join(repo, code_map), encoding="utf-8")) or {}
         except OSError:
             s2 = {}
-        # S2 매핑 명세의 열 뜻(이 회사에서 그 열에 무엇을 넣었나) — 예: Lot.ProducedQuantity = MES cur_qty "현재 양품 잔량".
+        # S2 매핑 명세의 열 뜻(이 회사에서 그 열에 무엇을 넣었나) — 예: Lot.ProducedQuantity = MES cur_qty 양품수량(총생산 − 불량, 출고 미반영 — 2026-12-04 정정).
         # 표준 이름 '생산수량'만 보면 불량을 다시 빼는 계산을 한다(④ 실측 MO261005001).
         self.notes: dict[str, dict[str, list[str]]] = {}
         comments = {}
@@ -47,9 +48,44 @@ class Dictionary:
                         comments[(f'{t["schema"]}.{t["table"]}', c["name"])] = c["comment"]
         except (OSError, ValueError):
             pass
+        # 원천 — 명사마다 어느 원천 테이블에서 왔는지(S2 명세 source + S1 테이블 설명)와 그 기록의 성격(source_views).
+        # 같은 현상을 두 원천이 다르게 기록할 수 있어(고장: 설비 상태 등록 vs 설비 알람) 질문자가 염두에 둔 원천을 가린다.
+        self.origin: dict[str, list[str]] = {}
+        tcomments = {}
+        try:
+            for t in json.load(open(os.path.join(repo, source_codes), encoding="utf-8")).get("tables") or []:
+                if t.get("comment"):
+                    tcomments[f'{t["schema"]}.{t["table"]}'] = t["comment"]
+        except (OSError, ValueError):
+            pass
+        # S2 ID 대응표(xref) — 원천 공장·사업장·창고 코드 → 표준 ID. 원장에는 표준 ID만 있어 "ERP·MES 공장 코드를 표준 공장 ID로"
+        # 같은 질문은 원장 조회로 답할 수 없다(2차 Q-SC01-20). 대응표를 사전에 붙인다(2026-12-04 컨설턴트 승인).
+        self.xref: dict[str, list[str]] = {}
+        to_noun = {"enterprise": "Enterprise", "site": "Site", "plant": "Plant", "wh_plant": "WarehouseLocation"}
+        try:
+            import csv
+            for r in csv.DictReader(open(os.path.join(repo, xref), encoding="utf-8")):
+                n = to_noun.get(r.get("xref") or "")
+                if not n:
+                    continue
+                s = f'{r["src_system"]} {r["src"]} → {r["ksx"]}' + (f'({r["note"]})' if r.get("note") else "")
+                if r["xref"] == "wh_plant":
+                    s = f'창고 {r["src"]} → 공장 {r["ksx"]}' + (f'({r["note"]})' if r.get("note") else "")
+                if s not in self.xref.setdefault(n, []):
+                    self.xref[n].append(s)
+        except OSError:
+            pass
+        try:
+            self.views = (yaml.safe_load(open(os.path.join(repo, source_views), encoding="utf-8")) or {}).get("views") or {}
+        except OSError:
+            self.views = {}
         for sp in s2.get("specs") or []:
             noun = self._card_noun(str(sp.get("noun", "")).split(".")[0])
             src = str(sp.get("source", ""))
+            if noun and src:
+                o = f"{src.split('.')[0].upper()} {tcomments.get(src, '')}({src})".replace(" (", "(")
+                if o not in self.origin.setdefault(noun, []):
+                    self.origin[noun].append(o)
             for attr, v in (sp.get("map") or {}).items():
                 col = v.get("from") if isinstance(v, dict) else (v if isinstance(v, str) and re.fullmatch(r"\w+", v) else None)
                 note = (v.get("note") if isinstance(v, dict) else None) or comments.get((src, col))
@@ -172,7 +208,30 @@ class Dictionary:
         refs = [f"{r['attr'].replace('EnterpriseID, ', '')} → {r['target']}" for r in c.get("references") or []]
         if refs:
             lines.append("  연결: " + "; ".join(refs[:8]))
+        if self.origin.get(noun):
+            lines.append("  원천: " + "; ".join(self.origin[noun][:3]))
+        for v in self.views.get(noun) or []:
+            lines.append("  원천 성격: " + v)
+        if self.xref.get(noun):
+            sysn = sorted({x.split(" ")[0] for x in self.xref[noun] if not x.startswith("창고")} | ({"창고"} if any(x.startswith("창고") for x in self.xref[noun]) else set()))
+            lines.append(f"  원천 ID 대응({'·'.join(sysn)} 코드 → 표준 ID): 원장에는 표준 ID만 있다 — ksx_ontology__get_noun_card(noun={noun})의 "
+                         "provenance.id_map(S2 대응표, 사용자 범위의 공장만)을 조회해 인용")
         return "\n".join(lines)
+
+    def rules(self, nouns: list[str]) -> list[str]:
+        """사전에 함께 보일 판단 규칙(source_views의 _규칙) — 관련 명사가 있을 때만."""
+        out = []
+        if {"EquipmentState", "Alarm"} & set(nouns):
+            out += self.views.get("_fault_rule") or []
+        if {"OperationEnd", "ProductionPerformance", "ProductIncoming", "Lot", "ProductionPerformanceItem"} & set(nouns):
+            out += self.views.get("_production_rule") or []
+        if {"ProductionPerformanceQuality", "OperationEnd", "ProductionPerformance"} & set(nouns):
+            out += self.views.get("_defect_rule") or []
+        if {"Lot", "OperationEnd", "OperationStart", "ProductionPerformance", "ProductionPerformanceItem"} & set(nouns):
+            out += self.views.get("_yield_rule") or []
+        if {"Lot", "LotInventory", "Inventory", "ProductRelease"} & set(nouns):
+            out += self.views.get("_inventory_rule") or []
+        return out
 
 
 _CACHE: dict[str, Dictionary] = {}
