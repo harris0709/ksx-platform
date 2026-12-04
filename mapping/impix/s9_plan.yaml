@@ -19,7 +19,7 @@ eval:                                # ② 평가 세트(D-3 A안)
   sizes: { holdout: 100, dev: 200, isolation_min: 30 }
   answers: mapping/impix/s9/eval/answers.json        # 정답 스냅숏(커밋) — CI가 다시 산출해 같아야 한다
   report: mapping/impix/S9_평가세트.md
-  findings:                          # 정답을 만들며 드러난 사항 — ③ 도구·⑤ 측정 전에 정한다(리포트에 그대로 싣는다)
+  findings:                          # 정답을 만들며 드러난 사항 — ③ 도구·⑤ 시스템 검증 전에 정한다(리포트에 그대로 싣는다)
     - id: F1
       title: 원장 결손 — 폐기의 공정·불량코드·공정 단계 단가
       detail: "QMS 폐기(qm_scrap)는 GoodsIssue(I800)로 LOT·수량만 적재되고 proc_cd·defect_cd·unit_cost는 제외됐다(S2 매핑). 공정별·불량유형별 불량금액(Q-SC05-23·24·25)은 원장으로 산출할 수 없다 — 원천 기준 정답, 원장 도구의 기대 동작은 보류(partial)"
