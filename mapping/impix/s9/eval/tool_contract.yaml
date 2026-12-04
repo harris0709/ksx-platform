@@ -186,7 +186,7 @@
   rubric: ["2차 Q-SC02-18 정답(71 LOT, 97.1%)과 같아야 — 포장 양품 ÷ 주조 투입, 포장까지 끝난 LOT 평균(2026-12-04 컨설턴트 승인)"]
 - id: TC-LED-17
   tool: ksx-ledger.sql_query
-  args: { sql: 'select "LotID" from ksx."Lot" where "ItemID" = $$HOU$$' }
+  args: { sql: "select \"LotID\" from ksx.\"Lot\" where \"ItemID\" = 'HOU'" }
   scope: { plants: [P1] }
   expect: ok
   question: "원장에 없는 조건 값(품목 HOU)으로 난 0행 — '없음'의 근거가 아님을 표시"
