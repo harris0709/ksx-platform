@@ -46,3 +46,19 @@ if __name__ == "__main__":     # 맨 끝에 둔다
         if name.startswith("test_"):
             fn()
             print("PASS", name)
+
+
+def test_word_markdown():
+    """Word 참조본용 마크다운: 머리말 표·파라미터 표·7절이 들어가고, 묶음에서는 절 제목이 한 단계 내려간다(pandoc 없이)."""
+    from sopkit import word
+    stds = cli.load_std(STD)
+    s = stds["STD-QA-01"]
+    md = word.std_md(s["meta"], s["body"])
+    assert md.startswith("# STD-QA-01 공정검사·불량 기록") and "| ppm_target | 3,000 |" in md and "## 7. 관련 KPI·규칙·문서" in md
+    assert "### 4. 기준·판정" in word.std_md(s["meta"], s["body"], level=2)
+    _, docs = cli.load_company(CO)
+    cur = [d for d in docs if d["meta"].get("status") == "현행"]
+    assert len(cur) == 36 and len({d["meta"]["doc_id"] for d in cur}) == 36
+    d = next(d for d in cur if d["meta"]["doc_id"] == "SOP-QA-006")
+    md = word.sop_md(d["meta"], d["body"])
+    assert "| 판 | 2 |" in md and "STD-QA-02 (판 1)" in md and "사내 작성" in md

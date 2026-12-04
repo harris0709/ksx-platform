@@ -1,6 +1,7 @@
 """sopkit — 산업 표준 SOP 원본과 기업 적용본.
 
   python -m sopkit render --company mapping/impix      기업 값 파일(sop_values.yaml) + 원본 → 적용본(현행) 생성
+  python -m sopkit word   --company mapping/impix      Word 참조본(docs/SOP) — 원본·현행 적용본 문서별 + 전체 묶음
   python -m sopkit check  --company mapping/impix      차이 보고서(S1_SOP적용현황.md) — 누락 문서·기본값 파라미터·KPI/규칙/명사 유효성,
                                                        생성 적용본이 원본·값 파일과 같은지(CI). --write: 보고서를 다시 쓴다
 """
@@ -258,12 +259,18 @@ def check(std_dir: str, company: str, repo: str, write: bool = False) -> int:
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="sopkit")
-    ap.add_argument("cmd", choices=["render", "check"])
+    ap.add_argument("cmd", choices=["render", "check", "word"])
     ap.add_argument("--std", default="standards/sop")
     ap.add_argument("--company", required=True)
     ap.add_argument("--repo", default=".")
     ap.add_argument("--write", action="store_true")
+    ap.add_argument("--out", default="docs/SOP")
     a = ap.parse_args(argv)
+    if a.cmd == "word":
+        from .word import export
+        made = export(a.std, a.company, a.out)
+        print(f"sopkit word: {len(made)}건 → {a.out}")
+        return 0
     if a.cmd == "render":
         out = render(a.std, a.company)
         print(f"sopkit render: {len(out)}건 → {a.company}/sop")
