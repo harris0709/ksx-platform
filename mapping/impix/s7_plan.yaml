@@ -175,10 +175,9 @@ evaluate:
     - id: E17
       rule: R-021
       question: "SOP-DC-001 3절(STD-WI-DC 5절)"
-      desc: "스펙아웃 반복 구간(설비@파라미터@월-일 시:분) — 구간 시작 뒤 60분 안 이탈 3회 이상(원천 수집값 직접 계산, s7_answers.sql A08)"
-      select: "?e a inf:SpecOutBurstEvent ; inf:onEquipment ?q ; inf:onParameter ?p ; inf:startTime ?t . ?q ksx:equipmentID ?a . ?p ksx:parameterID ?b . BIND(CONCAT(?a, '@', ?b, '@', STR(MONTH(?t)), '-', STR(DAY(?t)), ' ', STR(HOURS(?t)), ':', STR(MINUTES(?t))) AS ?x)"
-      expected: ["DCM-02@DCM-02_MOLD_TEMP@10-2 7:40", "DCM-02@DCM-02_MOLD_TEMP@10-2 9:50", "DCM-02@DCM-02_MOLD_TEMP@10-2 12:10",
-                 "LKT-02@LKT-02_LEAK_RATE@10-11 9:0"]
+      desc: "스펙아웃 반복 구간(설비@파라미터@월-일 시:분) — 구간 시작 뒤 60분 안 이탈 3회 이상(원천 수집값 직접 계산, s7_answers.sql A08). LKT-02 누설량 10-11 09:00 구간은 규격 10배 초과 단위 오류(S3 R05 격리)라 제외"
+      select: "?e a inf:SpecOutBurstEvent ; inf:onEquipment ?q ; inf:onParameter ?p ; inf:startTime ?t . ?q ksx:equipmentID ?a . ?p ksx:parameterID ?b . BIND(CONCAT(?a, '@', ?b, '@', SUBSTR(STR(?t), 6, 5), ' ', SUBSTR(STR(?t), 12, 5)) AS ?x)"
+      expected: ["DCM-02@DCM-02_MOLD_TEMP@10-02 07:40", "DCM-02@DCM-02_MOLD_TEMP@10-02 09:50", "DCM-02@DCM-02_MOLD_TEMP@10-02 12:10"]
     - id: E18
       rule: R-022
       question: "SOP-LT-005 3절(STD-WI-LT 4절)"

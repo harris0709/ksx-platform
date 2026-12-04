@@ -32,11 +32,12 @@ select d.prnt_item_cd || '>' || d.chld_item_cd from erp.tb_pp_bom_d d join erp.t
 where d.valid_fr <= '20261020' and coalesce(d.valid_to, '99991231') >= '20261020' order by 1;
 
 -- [impix_mes] A08 스펙아웃 반복(R-021): 이탈 구간 시작(앞선 60분 안 이탈 없음) 뒤 60분 안 이탈 3회 이상
-with o as (select v.eqp_id, v.param_id, v.coll_dtm t from mes.tb_param_val v join mes.tm_param p using (param_id) where v.val > p.usl or v.val < p.lsl),
+--   규격 상한 10배 초과 값은 단위 오류로 S3 정제 규칙 R05가 격리한다(원장·지식 그래프에 없음) — 같이 뺀다
+with o as (select v.eqp_id, v.param_id, v.coll_dtm t from mes.tb_param_val v join mes.tm_param p using (param_id)
+           where (v.val > p.usl or v.val < p.lsl) and v.val <= 10 * p.usl),
      s as (select * from o a where not exists (select 1 from o b where b.eqp_id = a.eqp_id and b.param_id = a.param_id
                                                  and b.t >= a.t - interval '60 minutes' and b.t < a.t))
-select s.eqp_id || '@' || s.param_id || '@' || extract(month from s.t)::int || '-' || extract(day from s.t)::int || ' '
-       || extract(hour from s.t)::int || ':' || extract(minute from s.t)::int
+select s.eqp_id || '@' || s.param_id || '@' || to_char(s.t, 'MM-DD HH24:MI')
 from s where (select count(*) from o c where c.eqp_id = s.eqp_id and c.param_id = s.param_id
               and c.t >= s.t and c.t < s.t + interval '60 minutes') >= 3 order by 1;
 
