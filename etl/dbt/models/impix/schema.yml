@@ -726,6 +726,11 @@ models:
     quote: true
     tests:
     - not_null
+  - name: _src__ProductIncomingOriginType
+    quote: true
+    tests:
+    - ksx_code_mapped:
+        group: RCPT_SRC
 - name: ProductRelease
   description: ProductRelease ← erp.tb_sd_dlv — mapping/impix/erp/ProductRelease.yaml
   tests:

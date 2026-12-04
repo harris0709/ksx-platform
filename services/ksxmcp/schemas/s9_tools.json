@@ -38,7 +38,7 @@
 ,
    {
     "name": "production_output",
-    "description": "생산량 — 품목별로 MES 마지막 공정(라우팅의 마지막 공정, EWP는 포장) 완공 양품(현장관리용)과 ERP 생산입고(재고·원가 확정용, MES 실적 인터페이스)를 함께. 두 실적은 맞아야 하므로 다르면 차이와 안내. 생산 수량을 물을 때 쓴다 — 현장 생산량은 MES, 재고·원가·마감은 ERP가 기준(공정별 완공·생산입고를 따로 물으면 sql_query). 출력은 {rows, provenance(views·rule), scope, truncated}. 회사·사업장·공장은 입력으로 받지 않고 토큰 클레임에서 주입한다(구현안내서 12.2).",
+    "description": "생산량 — 품목별로 MES 마지막 공정(라우팅의 마지막 공정, EWP는 포장) 완공 양품(현장관리용)과 ERP 생산입고(재고·원가 확정용, MES 실적 인터페이스)를 함께. ERP는 출처(MES 연계·수기 입력 예외·MES 도입 전 이력)로 나눠 MES 연계분과 대조하고, 수기 입력·도입 전 이력은 따로 안내. 생산 수량을 물을 때 쓴다 — 현장 생산량은 MES, 재고·원가·마감은 ERP가 기준(공정별 완공·생산입고를 따로 물으면 sql_query). 출력은 {rows, provenance(views·rule), scope, truncated}. 회사·사업장·공장은 입력으로 받지 않고 토큰 클레임에서 주입한다(구현안내서 12.2).",
     "inputSchema": {
      "type": "object",
      "properties": {

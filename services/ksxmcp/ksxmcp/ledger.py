@@ -484,25 +484,44 @@ mes as (
   where true{it}{f" and o.{chr(34)}OperationEndTime{chr(34)} >= {f}" if f else ""}{f" and o.{chr(34)}OperationEndTime{chr(34)} < {t}" if t else ""}
   group by 1),
 erp as (
-  select r."ItemID", sum(r."ItemUnitQuantity") as q, count(*) as n
+  select r."ItemID", sum(r."ItemUnitQuantity") as q, count(*) as n,
+         sum(r."ItemUnitQuantity") filter (where x."ProductIncomingOriginType" = 'MES') as q_mes,
+         sum(r."ItemUnitQuantity") filter (where x."ProductIncomingOriginType" = 'MANUAL') as q_man,
+         count(*) filter (where x."ProductIncomingOriginType" = 'MANUAL') as n_man,
+         sum(r."ItemUnitQuantity") filter (where x."ProductIncomingOriginType" = 'LEGACY') as q_leg,
+         sum(r."ItemUnitQuantity") filter (where x."ProductIncomingOriginType" is null) as q_unk
   from ksx."ProductIncoming" r
+  left join ext."ProductIncomingExt" x on x."EnterpriseID" = r."EnterpriseID" and x."ProductIncomingID" = r."ProductIncomingID"
+       and x."ProductIncomingSequence" = r."ProductIncomingSequence"
   where true{ie}{f" and r.{chr(34)}InventoryTransactionDate{chr(34)} >= {f}" if f else ""}{f" and r.{chr(34)}InventoryTransactionDate{chr(34)} < {t}" if t else ""}
   group by 1)
 select coalesce(m."ItemID", e."ItemID") as "ItemID", m.op as "마지막공정", m.q as "MES_완공양품", m.n as "MES_완공건수",
-       e.q as "ERP_생산입고", e.n as "ERP_입고건수", coalesce(m.q, 0) - coalesce(e.q, 0) as "차이"
+       e.q as "ERP_생산입고", e.n as "ERP_입고건수", e.q_mes as "ERP_MES연계", e.q_man as "ERP_수기입고_예외", e.n_man as "ERP_수기건수",
+       e.q_leg as "ERP_도입전이력", e.q_unk as "ERP_출처없음",
+       coalesce(m.q, 0) - coalesce(e.q_mes, 0) as "차이"
 from mes m full join erp e on e."ItemID" = m."ItemID" order by 1"""
     try:
         rows = ledger_rows(ctx, sql)
     except DbError as e:
         raise db_error(e)
     for r in rows:
+        notes = []
         d = r.get("차이") or 0
-        r["안내"] = None if not d else (
-            f"MES 마지막 공정 실적(현장)과 ERP 생산입고(재고·원가 확정)가 {d:+,.0f} 다름 — 두 실적은 맞아야 하므로 인터페이스 반영(입고 시점·누락)을 확인")
+        if d:
+            notes.append(f"MES 마지막 공정 실적(현장)과 ERP 생산입고 중 MES 연계분이 {d:+,.0f} 다름 — 두 실적은 맞아야 하므로 인터페이스 반영(입고 시점·누락)을 확인")
+        if r.get("ERP_수기입고_예외"):
+            notes.append(f"ERP 수기 입력(예외) {r.get('ERP_수기건수') or 0}건 {r['ERP_수기입고_예외']:,.0f}개 — MES 실적 없이 ERP에 직접 등록한 예외처리, "
+                         "재고·원가(ERP 생산입고 전체)에는 들어가고 MES 실적과는 대조하지 않음")
+        if r.get("ERP_도입전이력"):
+            notes.append(f"MES 도입 전 이력 {r['ERP_도입전이력']:,.0f}개 — 같은 기간 MES 실적이 없어 대조하지 않음")
+        if r.get("ERP_출처없음"):
+            notes.append(f"출처 구분이 없는 ERP 생산입고 {r['ERP_출처없음']:,.0f}개")
+        r["안내"] = " / ".join(notes) or None
     prov = {"store": "원장 OperationEnd(마지막 공정) + ProductIncoming",
             "views": {"MES 공정실적(현장관리용)": "MES 마지막 공정 완공 양품 — OperationEnd ← mes.tb_trk_out, 마지막 공정은 라우팅 RoutingLine.LastOperationIndicator",
-                      "ERP 생산입고(재고·원가 확정용)": "ProductIncoming ← erp.tb_pp_rcpt(생산입고, MES 실적 인터페이스)"},
-            "rule": "컨설턴트 결정: 생산 수량은 용도로 기준을 고른다 — 현장 생산량은 MES 마지막 공정 실적, 재고·원가 확정은 ERP 생산입고(2026-12-04). 용도가 드러나지 않으면 MES 기본·ERP 한 줄(2026-12-03 (나)). 둘은 맞아야 하며 다르면 안내",
+                      "ERP 생산입고(재고·원가 확정용)": "ProductIncoming ← erp.tb_pp_rcpt(생산입고, MES 실적 인터페이스) — 전체가 재고·원가 확정 수량",
+                      "ERP 출처(ProductIncomingExt.ProductIncomingOriginType ← src)": "MES 연계(MES 실적과 대조) · 수기 입력(예외, 대조 제외·안내) · MES 도입 전 이력(대조 제외)"},
+            "rule": "컨설턴트 결정: 생산 수량은 용도로 기준을 고른다 — 현장 생산량은 MES 마지막 공정 실적, 재고·원가 확정은 ERP 생산입고(2026-12-04). 용도가 드러나지 않으면 MES 기본·ERP 한 줄(2026-12-03 (나)). 둘은 맞아야 하며 다르면 안내. 대조는 ERP의 MES 연계분과 — 수기 입력은 예외처리로 따로 안내(2026-12-04)",
             "item": itemID, "from": kw.get("from"), "to": kw.get("to")}
     return result(rows, prov, ctx.scope.describe(), False)
 

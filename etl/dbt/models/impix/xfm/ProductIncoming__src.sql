@@ -13,5 +13,7 @@ select
     cast('R200' as text) as "InventoryTransactionTypeCode",
     cast(xfm.upper_trim(s.item_cd) as text) as "ItemID",
     cast(s.mo_no as text) as "ProductionOrderID",
-    cast(1 as integer) as "ProductionOrderSequence"
+    cast(1 as integer) as "ProductionOrderSequence",
+    cast(xfm.code('RCPT_SRC', (s.src)::text) as text) as "ProductIncomingOriginType",
+    cast(s.src as text) as "_src__ProductIncomingOriginType"
 from {{ source('stg', 'erp__tb_pp_rcpt') }} s

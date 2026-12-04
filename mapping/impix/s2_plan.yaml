@@ -424,7 +424,7 @@ specs:
       ProductionOrderID: mo_no
       ProductionOrderSequence: { transform: const(1) }
       InventoryTransactionTypeCode: { transform: const(R200), note: "생산입고" }
-    exclude: { src: "적재 경로 표식(HIST·MES·MAN) — 기술 컬럼, audit에 기록(확장정의서 판정)" }
+      ProductIncomingOriginType: { from: src, code: RCPT_SRC, note: "MES=MES연계 HIST=MES도입전이력 MAN=수기입력(예외) — 출처. S2 제외(기술 컬럼) 판정을 2026-12-04 컨설턴트가 정정" }
   - noun: AvailableInventory
     source: erp.tb_pp_mat_chk
     join: [ { table: erp.tb_pp_mo, as: o, on: "mo_no = o.mo_no" } ]
@@ -774,6 +774,7 @@ codes:
   - { system: MES, group: ALM_CD, ksx_group: EquipmentErrorCode, map: { A001: EQ-001-01, A101: EQ-003-01, A102: EQ-004-01, A201: EQ-002-01, A202: EQ-008, A301: EQ-004-02, A900: EQ-005-01 },
       rule: ext, note: "알람(A)은 고장 원인(E, ERR_CD)과 발생하는 곳·용도가 달라 표준 코드의 하위 확장 코드로 나눔(2026-12-02 컨설턴트) · A202 진동 과다 — 확장 코드 EQ-008" }
   - { system: MES, group: ALM_LVL, ksx_group: AlarmSeverityCode, map: { H: HIGH, M: MEDIUM, L: LOW }, rule: ext }
+  - { system: ERP, group: RCPT_SRC, ksx_group: ProductIncomingOriginType, map: { MES: MES, HIST: LEGACY, MAN: MANUAL }, rule: ext }   # 생산입고 출처(tb_pp_rcpt.src) — MAN은 예외처리(2026-12-04 컨설턴트)
   - { system: MES, group: CTRL_MODE, ksx_group: EquipmentControlMode, map: { R: ONLINE, L: LOCAL } }
   - { system: MES, group: OPER_MODE, ksx_group: EquipmentOperationMode, map: { A: FULL_AUTO, M: MANUAL } }
   - { system: MES, group: EQP_KIND, ksx_group: EquipmentType, map: { P: PROD, I: INSP, L: LOGI } }

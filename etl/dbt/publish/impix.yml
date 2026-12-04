@@ -724,6 +724,7 @@ models:
     - ProductIncomingSequence
     - ProductionOrderID
     - ProductionOrderSequence
+    - ProductIncomingOriginType
   uk:
   - EnterpriseID
   - ProductIncomingID

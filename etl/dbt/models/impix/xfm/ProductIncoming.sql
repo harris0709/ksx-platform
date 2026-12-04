@@ -16,5 +16,7 @@ select
     m."InventoryTransactionTypeCode" as "InventoryTransactionTypeCode",
     m."ItemID" as "ItemID",
     case when (m."ProductionOrderID" is not null and m."ProductionOrderSequence" is not null and not exists (select 1 from (select "EnterpriseID", "ProductionOrderID", "ProductionOrderSequence" from {{ ref('ProductionOrder') }}) p where p."EnterpriseID" = m."EnterpriseID" and p."ProductionOrderID" = m."ProductionOrderID" and p."ProductionOrderSequence" = m."ProductionOrderSequence")) then null else m."ProductionOrderID" end as "ProductionOrderID",
-    case when (m."ProductionOrderID" is not null and m."ProductionOrderSequence" is not null and not exists (select 1 from (select "EnterpriseID", "ProductionOrderID", "ProductionOrderSequence" from {{ ref('ProductionOrder') }}) p where p."EnterpriseID" = m."EnterpriseID" and p."ProductionOrderID" = m."ProductionOrderID" and p."ProductionOrderSequence" = m."ProductionOrderSequence")) then null else m."ProductionOrderSequence" end as "ProductionOrderSequence"
+    case when (m."ProductionOrderID" is not null and m."ProductionOrderSequence" is not null and not exists (select 1 from (select "EnterpriseID", "ProductionOrderID", "ProductionOrderSequence" from {{ ref('ProductionOrder') }}) p where p."EnterpriseID" = m."EnterpriseID" and p."ProductionOrderID" = m."ProductionOrderID" and p."ProductionOrderSequence" = m."ProductionOrderSequence")) then null else m."ProductionOrderSequence" end as "ProductionOrderSequence",
+    m."ProductIncomingOriginType" as "ProductIncomingOriginType",
+    m."_src__ProductIncomingOriginType" as "_src__ProductIncomingOriginType"
 from kept m

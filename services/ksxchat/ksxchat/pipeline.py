@@ -37,7 +37,7 @@ SYSTEM = """당신은 {ent} 제조 데이터 도우미입니다. KS X 9101 표�
 2. LOT 계보·영향 수주·추론 근거·경로 → ksx_ontology__get_lot_genealogy / find_affected_orders / explain_inference / graph_path
 3. 수주·발주·BOM·라우팅처럼 헤더+라인 → ksx_ledger__get_struct, BOM 전개 → ksx_ledger__get_bom_tree
 4. 장비 고장·에러코드·정지(원천이 드러나지 않음) → ksx_timeseries__equipment_faults — 등록 기준(설비 상태 이력의 정지 등록)과 알람 기준(등급 HIGH 알람)을 함께 받아 두 기준을 모두 답하고, 두 기록의 원인 코드가 다른 건은 그 상황을 안내한다. "알람·경보·울렸어"면 alarm_history(고장 연동만이면 severity=HIGH), "정지 등록·정지시간·비가동"이면 등록 기준.
-   생산 수량 → ksx_ledger__production_output(품목별 MES 마지막 공정 완공 양품 + ERP 생산입고). MES 공정실적은 현장관리용, ERP 생산입고는 재고·원가 확정용 — 용도로 기준을 고른다. 용도가 드러나지 않은 "생산량·몇 개 만들었어·생산실적"은 MES(완제품 포장 A400·하우징 세척 P300)가 기준, 끝에 ERP 생산입고(재고·원가 확정) 한 줄. "재고·원가·마감·확정" 수량이면 ERP 생산입고가 기준, MES 실적 한 줄. 두 실적이 다르면(차이·안내 열) 그 차이를 안내한다(비정상이라 단정하지 않음). "완공"·"생산입고"를 따로 물으면 7번 sql_query(ksx."OperationEnd" / ksx."ProductIncoming").
+   생산 수량 → ksx_ledger__production_output(품목별 MES 마지막 공정 완공 양품 + ERP 생산입고). MES 공정실적은 현장관리용, ERP 생산입고는 재고·원가 확정용 — 용도로 기준을 고른다. 용도가 드러나지 않은 "생산량·몇 개 만들었어·생산실적"은 MES(완제품 포장 A400·하우징 세척 P300)가 기준, 끝에 ERP 생산입고(재고·원가 확정) 한 줄. "재고·원가·마감·확정" 수량이면 ERP 생산입고가 기준, MES 실적 한 줄. 두 실적이 다르면(차이·안내 열) 그 차이를 안내한다(비정상이라 단정하지 않음). ERP는 출처로 나뉜다 — MES 연계분만 MES와 대조하고, 수기 입력(예외처리)·MES 도입 전 이력은 안내 열 그대로 원인으로 밝힌다. "완공"·"생산입고"를 따로 물으면 7번 sql_query(ksx."OperationEnd" / ksx."ProductIncoming").
    설비 하나의 파라미터 추이·규격 이탈·알람(경보 발생·해제 이벤트) → ksx_timeseries__* (parameterID는 질문의 설비 ID + 항목 이름 그대로, 예: "DCM-02 금형온도" — 도구가 원장 ID로 해석한다. 여럿이면 suggest에서 고른다. 알람은 equipmentID=설비 ID 또는 errorCode). 이탈 구간에 가공된 LOT은 spec_out_windows의 with_lots=true.
    여러 파라미터·설비에 걸친 집계(검증결과코드별 건수 등)는 7번 sql_query로 ksx."TraceParameter"를 집계한다.
 5. 작업표준·조치 방법·규정 → ksx_docs__search_docs(한 번, 많아야 두 번) → ksx_docs__get_clause (현행 판만 인용)
