@@ -470,6 +470,34 @@ def test_claims_need_reason_sources():
     assert c("10월 PPM은 1,200입니다[R1]. 원인은 조회한 데이터로 확인되지 않습니다.", [kpi], "10월 PPM이 왜 올랐어?")["ok"]
 
 
+
+def test_absence_from_unmatched_values():
+    """2-2 보강(2026-12-04 컨설턴트 승인): 원장에 없는 조건 값으로 난 0행은 '없음'의 근거가 아니다 — 진짜 없음은 값이 다 있는데 0행."""
+    c = check.check
+    guess = {"tool": "sql_query", "rows": [], "error": None,
+             "provenance": {"sql": 'select 1 from ksx."Lot" where "ItemID" = \'HOU\'', "unmatched_values": {"ItemID": ["HOU"]},
+                            "filter_values": {"ItemID": ["HSG-A100", "HSG-B200"]}}}
+    real = {"tool": "sql_query", "rows": [], "error": None, "provenance": {"sql": 'select 1 from ksx."Lot" where "ItemID" = \'HSG-A100\''}}
+    r = c("확인된 데이터가 없습니다[R1].", [guess], "하우징 LOT 수율은?")
+    assert not r["ok"] and any("원장에 없는 조건 값" in p for p in r["problems"])
+    assert c("확인된 데이터가 없습니다[R1].", [real], "하우징 LOT 수율은?")["ok"]
+    assert c("품목 'HOU'는 원장에 없는 값이라 찾을 수 없습니다[R1].", [guess], "하우징 LOT 수율은?")["ok"]     # 값이 없다는 사실을 밝힘
+    assert c("조건 값을 확인하지 못했습니다[R1].", [guess], "하우징 LOT 수율은?")["ok"]
+
+
+
+def test_lot_yield_view():
+    """LOT 추적 수율은 계보로(2026-12-04 컨설턴트 승인) — LOT 표 하나로 짐작한 수율은 되돌린다. 공정별 수율·FPY는 KPI."""
+    c = check.check
+    lot = {"tool": "sql_query", "rows": [{"y": 98.0}], "error": None, "provenance": {"sql": 'select 1 from ksx."Lot"'}}
+    ly = {"tool": "lot_yield", "rows": [{"투입LOT": "H261003A1", "LOT수율(%)": 97.1}], "error": None,
+          "provenance": {"summary": {"완료LOT수": 71, "평균수율(%)": 97.1}}}
+    q = "하우징 LOT 200EA가 최종 포장까지 가는 평균 수율은?"
+    assert not c("평균 수율은 98%입니다[R1].", [lot], q)["ok"]
+    assert c("포장까지 끝난 71개 LOT의 평균 수율은 97.1%입니다[R1].", [ly], q)["ok"]
+    assert c("10월 직행률은 98%입니다[R1].", [lot], "10월 공정별 수율과 직행률은?")["ok"]          # 공정 수율·FPY는 이 검사 밖
+
+
 if __name__ == "__main__":     # 맨 끝에 둔다 — 중간에 두면 그 아래 시험은 스크립트 실행(CI)에서 빠진다
     for name, fn in list(globals().items()):
         if name.startswith("test_"):

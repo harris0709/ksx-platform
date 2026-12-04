@@ -171,6 +171,7 @@ def check(text: str, sources: list[dict], question: str = "") -> dict:
     problems += inventory_view_problems(question, text, sources)
     problems += defect_view_problems(question, text, sources)
     problems += claim_problems(text, sources)
+    problems += yield_problems(question, text, sources)
     return {"ok": not problems, "problems": problems, "numbers": len(nums), "unsupported": unsupported, "cited": cited}
 
 
@@ -181,12 +182,21 @@ def absence_problems(text: str, sources: list[dict]) -> list[str]:
     if not sources or SCOPE_REFUSE.search(text or "") or not NONE.search(text or ""):
         return []
     data = [(i + 1, s) for i, s in enumerate(sources) if s.get("tool") not in META_TOOLS]
-    ok_empty = [n for n, s in data if not s.get("error") and not s.get("rows")]
+    # 2-2 보강(2026-12-04): 조건 값이 원장에 없어서 난 0행(provenance.unmatched_values)은 '없음'의 근거가 아니다
+    ok_empty = [n for n, s in data if not s.get("error") and not s.get("rows")
+                and not (s.get("provenance") or {}).get("unmatched_values")]
+    guessed = [n for n, s in data if not s.get("error") and not s.get("rows") and (s.get("provenance") or {}).get("unmatched_values")]
     errors = [s for _, s in data if s.get("error")]
     cited = {int(c) for c in CITE.findall(text)}
     if errors and FAILED.search(text or ""):
         return []                                        # 실패를 실패로 밝힘("도구 오류로 …", "조회하지 못했습니다") — 정직한 답
     if not ok_empty:
+        named = [v for n in guessed for vs in ((sources[n - 1].get("provenance") or {}).get("unmatched_values") or {}).values()
+                 for v in vs if v and v in (text or "")]
+        if guessed and named and set(cited) & set(guessed):
+            return []                                    # "품목 'HOU'는 원장에 없는 값" — 조건 값이 없다는 사실을 밝힘(정직한 답)
+        if guessed:
+            return [f"'없음'의 근거 [R{guessed[-1]}]는 원장에 없는 조건 값으로 난 0행 — 실제 값으로 다시 조회하거나 '조건 값을 확인하지 못했다'고 답해야 함"]
         if errors:
             return ["조회가 실패했는데 '없음'으로 답함 — '조회하지 못했다'와 오류를 밝혀야 함"]
         return ["'없음'의 근거인 0행 조회가 없음"]
@@ -212,6 +222,8 @@ def source_nouns(src: dict) -> set[str]:
         return {"OperationEnd", "ProductIncoming"}
     if tool == "defect_breakdown":
         return {"OperationEnd", "ProductionPerformanceQuality"}
+    if tool == "lot_yield":
+        return {"ProductionPerformanceItem", "OperationStart", "OperationEnd"}
     if tool == "lot_quantity":
         return {"Lot", "ProductRelease", "LotInventory"}
     sql = str((src.get("provenance") or {}).get("sql") or "")
@@ -335,6 +347,23 @@ def claim_problems(text: str, sources: list[dict]) -> list[str]:
         elif advice and not cause and not any(_reason_source(s, True) for s in srcs):
             out.append(f"조치·대안의 근거가 작업표준·조치 문서나 추론 근거가 아님: \"{short}\"")
     return out
+
+
+YIELD_Q = re.compile(r"수율")
+YIELD_LOT_Q = re.compile(r"(?i)\blot\b|로트|까지|투입\s*대비|최종\s*(?:포장|공정|양품)")
+YIELD_KPI_Q = re.compile(r"(?i)공정별|양품율|직행률|\bfpy\b")
+
+
+def yield_problems(question: str, text: str, sources: list[dict]) -> list[str]:
+    """LOT이 끝까지 가는 수율은 계보로(lot_yield) — 한 LOT 표의 열로 짐작하지 않는다(2차 Q-SC02-18, 2026-12-04 컨설턴트 승인)."""
+    q = question or ""
+    if not YIELD_Q.search(q) or not YIELD_LOT_Q.search(q) or YIELD_KPI_Q.search(q) or not sources:
+        return []
+    cited = {int(c) for c in CITE.findall(text or "")}
+    used = set().union(*[source_nouns(s) for i, s in enumerate(sources) if i + 1 in cited and not s.get("error")] or [set()])
+    if used and "ProductionPerformanceItem" not in used and re.search(r"\d", CITE.sub("", text or "")):
+        return ["LOT 추적 수율을 계보 없이 답함 — 투입 LOT → 완제품 LOT은 생산실적투입품목으로 이어야 함(lot_yield)"]
+    return []
 
 def source_view_problems(question: str, text: str, sources: list[dict]) -> list[str]:
     """같은 현상을 두 원천이 기록할 때(고장: 등록 기준 EquipmentState · 알람 기준 Alarm) 질문자가 염두에 둔 원천을 따른다

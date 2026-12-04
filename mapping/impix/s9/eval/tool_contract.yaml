@@ -174,6 +174,37 @@
   contains: ["유형 미상", "\"공정\": \"P100\"", "\"공정\": \"A100\"", "불량코드명", "완공 불량"]
   must_not: ["보다 많음"]
   rubric: ["2026-12-04 컨설턴트 결정: 유형별로 물으면 불량코드 유형별 — A100·P100은 유형 기록이 없어 유형 미상"]
+- id: TC-LED-16
+  tool: ksx-ledger.lot_yield
+  args: {}
+  scope: { plants: [P1, P2] }
+  expect: ok
+  question: "하우징 LOT 200EA가 최종 포장까지 가는 평균 수율 — 계보(생산실적투입품목)로 LOT 추적"
+  source: meta
+  kind: text
+  contains: ["\"완료LOT수\": 71", "\"평균수율(%)\": 97.1", "\"투입공정\": \"P100\"", "\"최종공정\": \"A400\""]
+  rubric: ["2차 Q-SC02-18 정답(71 LOT, 97.1%)과 같아야 — 포장 양품 ÷ 주조 투입, 포장까지 끝난 LOT 평균(2026-12-04 컨설턴트 승인)"]
+- id: TC-LED-17
+  tool: ksx-ledger.sql_query
+  args: { sql: 'select "LotID" from ksx."Lot" where "ItemID" = $$HOU$$' }
+  scope: { plants: [P1] }
+  expect: ok
+  question: "원장에 없는 조건 값(품목 HOU)으로 난 0행 — '없음'의 근거가 아님을 표시"
+  source: meta
+  kind: text
+  contains: ["unmatched_values", "HOU"]
+  rubric: ["2-2 보강(2026-12-04 컨설턴트 승인): 조건 값이 원장에 없으면 확인하지 못한 것"]
+- id: TC-ONT-10
+  tool: ksx-ontology.get_noun_card
+  args: { noun: Plant }
+  scope: { plants: [P1] }
+  expect: ok
+  question: "ERP·MES 공장 코드를 표준 공장 ID로 — S2 대응표(원장 밖), 사용자 범위의 공장만"
+  source: meta
+  kind: text
+  contains: ["id_map", "\"원천코드\": \"1100\"", "\"원천코드\": \"IMP1\""]
+  must_not: ["\"원천코드\": \"1200\"", "IMP2"]
+  rubric: ["2차 Q-SC01-20: 원장에는 표준 공장 ID만 — 대응표를 명사 카드로(2026-12-04 컨설턴트 승인), P1 사용자에게 P2 대응은 보이지 않음"]
 - id: TC-LED-02
   tool: ksx-ledger.sql_query
   args: { sql: 'update ksx."Lot" set "Note" = $$x$$ where false' }

@@ -51,8 +51,36 @@ def get_noun_card(ctx: Context, noun: str) -> dict:
     c = cards(ctx).get(noun) or cards(ctx).get(f"{ctx.cfg.ent.lower()}:{noun}")
     if c is None:
         raise ToolError("invalid_args", f"명사 {noun} 없음", available=sorted(cards(ctx)))
-    return result([c], {"store": "명사 카드(S4 ksxgen, ontologies/catalog/nouns)", "noun": c["noun"],
-                        "standard": f"KS X 9101 {c.get('clause', '')}".strip(), **sql_tables(ctx, c)}, ctx.scope.describe(), False)
+    prov = {"store": "명사 카드(S4 ksxgen, ontologies/catalog/nouns)", "noun": c["noun"],
+            "standard": f"KS X 9101 {c.get('clause', '')}".strip(), **sql_tables(ctx, c)}
+    plants = set(ctx.scope.plants)
+    m = [e for e in id_map(ctx).get(c["noun"]) or []                        # 공장 대응은 사용자 범위의 공장만(격리)
+         if c["noun"] not in ("Plant", "WarehouseLocation") or e["표준ID"] in plants]
+    if m:
+        prov["id_map"] = m        # 원천 ID → 표준 ID(S2 대응표, 원장 밖) — "ERP·MES 공장 코드를 표준 공장 ID로"(2026-12-04)
+    return result([c], prov, ctx.scope.describe(), False)
+
+
+def id_map(ctx: Context) -> dict:
+    """S2 ID 대응표(xref.csv) → {명사: [{원천 시스템, 원천 코드, 표준 ID, 설명}]}. 원장에는 표준 ID만 있어 원장 조회로는 답할 수 없는
+    원천 코드 대응을 명사 카드로 준다(2차 Q-SC01-20, 2026-12-04 컨설턴트 승인)."""
+    if "id_map" in ctx.cache:
+        return ctx.cache["id_map"]
+    import csv
+    to_noun = {"enterprise": "Enterprise", "site": "Site", "plant": "Plant", "wh_plant": "WarehouseLocation"}
+    out: dict = {}
+    try:
+        for r in csv.DictReader(open(ctx.path((ctx.mcp or {}).get("xref", "mapping/impix/xref.csv")), encoding="utf-8")):
+            n = to_noun.get(r.get("xref") or "")
+            if n:
+                e = {"원천시스템": r["src_system"], "원천코드": r["src"], "표준ID": r["ksx"], "설명": r.get("note") or None,
+                     "구분": "창고 → 공장" if r["xref"] == "wh_plant" else None}
+                if e not in out.setdefault(n, []):
+                    out[n].append(e)
+    except OSError:
+        pass
+    ctx.cache["id_map"] = out
+    return out
 
 
 def sql_tables(ctx: Context, c: dict) -> dict:

@@ -27,6 +27,10 @@ views:
     - "불량코드 유형별 기록(mes.tb_qc_defect, 검사 + 불량코드별 수량) — 유형별 불량의 기준. 같은 완공(trk_out_id)의 완공 불량과 이어진다. 유형 기록이 없는 공정이 있다(10월 A100 조립 8개·P100 주조 45개 → 유형 미상)"
   _defect_rule:
     - "불량 수량은 묻는 것으로 고른다(2026-12-04 컨설턴트 결정, ksx_ledger__defect_breakdown): 총계('불량 몇 개')는 완공 불량(OperationEnd.DefectQuantity), 유형별('어떤 불량이·유형별·불량코드별')은 불량코드 유형별 기록(ProductionPerformanceQuality) — 유형 기록이 총계보다 적으면 나머지를 '유형 미상'으로 함께 안내(유형별 합을 총계로 답하지 않는다)"
+  ProductionPerformanceItem:
+    - "LOT 계보 연결(mes.tb_lot_link CONSUME) — LotID = 투입 LOT(하우징), 같은 생산실적(ProductionPerformanceID)의 ProductionPerformance.LotID = 완제품 LOT. 하우징 LOT을 완제품 LOT까지 따라가는 길"
+  _yield_rule:
+    - "수율은 뜻으로 고른다(2026-12-04 컨설턴트 승인): '공정별 수율·양품율·직행률(FPY)' → KPI PR03(ksx_kpi__get_kpi, 공정 양품 ÷ 처리수량, FPY = 공정 양품율의 곱). 'LOT이 ~까지 가는 수율·투입 대비 최종 양품' → LOT 추적 수율(ksx_ledger__lot_yield: 하우징 투입 → 계보 → 완제품 포장 양품). 뜻이 드러나지 않은 '수율'은 둘을 함께 보이고 차이(FPY는 기간 공정 실적의 곱인 추정치, LOT 추적 수율은 같은 LOT을 끝까지 따라간 실적치)를 밝힌다. 원장에 '수율' 열은 없다"
   _production_rule:
     - "생산 수량은 용도로 원천을 고른다 — MES 공정실적은 현장관리용, ERP 생산입고는 재고·원가 확정용(표준 역할 분리, 2026-12-04 컨설턴트 보완). 질문이 '생산량·몇 개 만들었어·생산실적'이고 용도가 드러나지 않으면 MES 마지막 공정 완공 양품을 기준으로, 끝에 'ERP 생산입고(재고·원가 확정) 기준으로는 ○개' 한 줄(ksx_ledger__production_output). 재고·원가·마감·확정 수량을 물으면 ERP 생산입고가 기준이고 MES 실적을 한 줄로. 두 실적은 맞아야 하므로 다르면 그 차이를 안내 — 대조는 ERP의 MES 연계분과 하고, 수기 입력(예외)·도입 전 이력은 차이의 원인으로 따로 안내(2026-12-04). '완공'·'생산입고'를 직접 물으면 그 원천(2026-12-03 컨설턴트 결정 (나))"
   _fault_rule:

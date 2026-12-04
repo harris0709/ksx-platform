@@ -75,6 +75,20 @@
      },
      "additionalProperties": false
     }
+   },
+   {
+    "name": "lot_yield",
+    "description": "LOT 추적 수율 — 투입 LOT(하우징)을 계보로 완제품 LOT까지 따라가 최종 공정(포장) 양품 ÷ 첫 공정(주조) 투입. LOT별 수율·단계(공정별 양품)·불량합·미기록 손실과 요약(완료 LOT 평균 수율, 단계별 누적 수율). 'LOT이 ~까지 가는 수율', '투입 대비 최종 양품'에 쓴다 — 공정 양품율·직행률(FPY)은 get_kpi PR03. 출력은 {rows, provenance(rule·summary·notes), scope, truncated}. 회사·사업장·공장은 입력으로 받지 않고 토큰 클레임에서 주입한다(구현안내서 12.2).",
+    "inputSchema": {
+     "type": "object",
+     "properties": {
+      "lotID": {"type": "string", "description": "투입 LOT(하우징) 또는 완제품 LOT ID"},
+      "itemID": {"type": "string", "description": "투입 품목(예: HSG-A100) 또는 완제품 품목(예: EWP-A100)"},
+      "from": {"type": "string", "description": "최종 공정 완공 시작일 YYYY-MM-DD(포함)"},
+      "to": {"type": "string", "description": "최종 공정 완공 끝일 YYYY-MM-DD(제외)"}
+     },
+     "additionalProperties": false
+    }
    }  ],
   "ksx-kpi": [
    {

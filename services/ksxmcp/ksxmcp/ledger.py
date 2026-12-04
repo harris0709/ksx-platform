@@ -301,10 +301,41 @@ def sql_query(ctx: Context, sql: str, limit: int = DEFAULT_LIMIT) -> dict:
             vals = {}
         if vals:
             prov["filter_values"] = vals     # 0행일 때 조건 열의 실제 값(범위 안) — 'H'·'WIP'처럼 코드를 짐작한 경우
+        try:
+            miss = unmatched_values(ctx, s)
+        except Exception:  # noqa: BLE001
+            miss = {}
+        if miss:
+            # 2-2 보강(2026-12-04 컨설턴트 승인): 조건 값이 원장(범위 안)에 없어서 난 0행은 '없음'이 아니다 — 확인하지 못한 것
+            prov["unmatched_values"] = miss
+            prov["absence"] = ("조건 값이 원장에 없음: " + ", ".join(f"{c} {', '.join(repr(v) for v in vs)}" for c, vs in miss.items())
+                               + " — 이 0행은 '데이터 없음'의 근거가 아니다. filter_values의 실제 값으로 다시 조회하거나 '조건 값을 확인하지 못했다'고 답한다")
     return result(rows[:limit], prov, ctx.scope.describe(), len(rows) > limit)
 
 
 COND = re.compile(r'(?:"?(\w+)"?\s*\.\s*)?"(\w+)"\s*(?:=|<>|!=|\bin\s*\(|\blike\b|\bilike\b)\s*\'', re.I)
+
+
+def unmatched_values(ctx: Context, sql: str) -> dict:
+    """0행 결과의 조건 값(열 = '값', 열 in ('값', …)) 중 그 열에 한 번도 없는 값 → {열: [값]}. 조회 계정·RLS로 보므로
+    범위 밖 값도 '없음'(사용자에게는 확인할 수 없는 값). 각 값이 있는데 조합이 0행이면 빈 사전 — 그것은 진짜 '없음'."""
+    tabs = table_columns(ctx, sql)
+    pairs = [(m.group(1), m.group(2)) for m in EQ_LIT.finditer(sql)]
+    for m in IN_LIT.finditer(sql):
+        pairs += [(m.group(1), v) for v in re.findall(r"'([^']*)'", m.group(2))]
+    out: dict = {}
+    for col, v in pairs[:12]:
+        tab = next((t for t, cols in tabs.items() if col in cols), None)
+        if not tab or v in out.get(col, []):
+            continue
+        lit = "'" + v.replace("'", "''") + "'"
+        try:
+            hit = ledger_rows(ctx, f'select 1 as x from {tab} where cast("{col}" as text) = {lit} limit 1')
+        except DbError:
+            continue
+        if not hit:
+            out.setdefault(col, []).append(v)
+    return out
 
 
 def filter_values(ctx: Context, sql: str, per: int = 25) -> dict:
@@ -640,6 +671,102 @@ order by 1, y.q desc nulls last"""
     return result(rows, prov, ctx.scope.describe(), False)
 
 
+def lot_yield(ctx: Context, lotID: str | None = None, itemID: str | None = None, **kw) -> dict:
+    """LOT 추적 수율(2026-12-04 컨설턴트 승인) — 투입 LOT(하우징)을 계보로 완제품 LOT까지 따라가 최종 공정 양품 ÷ 첫 공정 투입.
+    계보: 생산실적투입품목(ProductionPerformanceItem.LotID = 투입 LOT) ↔ 생산실적(ProductionPerformance.LotID = 완제품 LOT).
+    투입 = 투입 LOT 첫 착공(OperationStart.LotCreatedQuantity, 주조 P100), 최종 = 완제품 라우팅 마지막 공정(LastOperationIndicator,
+    포장 A400) 완공 양품. 공정 양품율·직행률(FPY)은 KPI PR03(get_kpi) — 이것은 같은 LOT을 끝까지 따라간 실적치.
+    기간(from·to)은 최종 공정 완공일."""
+    f, t = _day(kw.get("from"), "from"), _day(kw.get("to"), "to")
+    lit = lambda v: "'" + str(v).replace("'", "''") + "'"
+    w = []
+    if lotID:
+        w.append(f'(i."LotID" = {lit(lotID)} or pp."LotID" = {lit(lotID)})')
+    if itemID:
+        w.append(f'(h."ItemID" = {lit(itemID)} or fg."ItemID" = {lit(itemID)})')
+    link_sql = f"""
+select distinct i."LotID" as hsg, h."ItemID" as hsg_item, pp."LotID" as fg, fg."ItemID" as fg_item, i."IssuedQuantity" as issued
+from ksx."ProductionPerformanceItem" i
+join ksx."ProductionPerformance" pp using ("ProductionPerformanceID", "ProductionPerformanceSequence")
+join ksx."Lot" h on h."LotID" = i."LotID" join ksx."Lot" fg on fg."LotID" = pp."LotID"
+where exists (select 1 from ksx."OperationStart" s where s."LotID" = i."LotID"){"".join(" and " + x for x in w)}
+order by 3 limit 500"""
+    try:
+        links = ledger_rows(ctx, link_sql)
+        lots = sorted({r["hsg"] for r in links} | {r["fg"] for r in links})
+        items = sorted({r["hsg_item"] for r in links} | {r["fg_item"] for r in links})
+        if not lots:
+            ops, starts, route = [], [], []
+        else:
+            inl = ", ".join(lit(x) for x in lots)
+            ops = ledger_rows(ctx, f'select "LotID", "OperationID", sum("ProducedQuantity") as good, sum("DefectQuantity") as ng, '
+                                   f'max("OperationEndTime") as t from ksx."OperationEnd" where "LotID" in ({inl}) group by 1, 2')
+            starts = ledger_rows(ctx, f'select distinct on ("LotID") "LotID", "OperationID", "LotCreatedQuantity" as q '
+                                      f'from ksx."OperationStart" where "LotID" in ({inl}) order by "LotID", "OperationStartTime"')
+            route = ledger_rows(ctx, 'select distinct h."ItemID", l."OperationID", l."OperationSequence" as seq, '
+                                     'lower(cast(l."LastOperationIndicator" as text)) in (\'true\', \'t\', \'y\', \'1\') as last '
+                                     'from ksx."RoutingHeader" h join ksx."RoutingLine" l on l."RoutingID" = h."RoutingID" '
+                                     f'where h."ItemID" in ({", ".join(lit(x) for x in items)})')
+    except DbError as e:
+        raise db_error(e)
+    seq = {(r["ItemID"], r["OperationID"]): float(r["seq"] or 0) for r in route}
+    last = {r["ItemID"]: r["OperationID"] for r in route if r["last"]}
+    by_lot: dict = {}
+    for o in ops:
+        by_lot.setdefault(o["LotID"], {})[o["OperationID"]] = o
+    start = {r["LotID"]: r for r in starts}
+    lo = str(kw.get("from") or ""); hi = str(kw.get("to") or "")
+    rows, stage, ratios = [], {}, []
+    for k in links:
+        st = start.get(k["hsg"]) or {}
+        q0 = float(st.get("q") or 0) or None
+        chain = [(k["hsg"], k["hsg_item"], op) for op in sorted(by_lot.get(k["hsg"], {}), key=lambda x: seq.get((k["hsg_item"], x), 99))]
+        chain += [(k["fg"], k["fg_item"], op) for op in sorted(by_lot.get(k["fg"], {}), key=lambda x: seq.get((k["fg_item"], x), 99))]
+        lop = last.get(k["fg_item"])
+        fin = by_lot.get(k["fg"], {}).get(lop) if lop else None
+        done = bool(fin)
+        tfin = str(fin["t"])[:10] if fin else ""
+        if (lo and (not done or tfin < lo)) or (hi and (not done or tfin >= hi)):
+            continue
+        good = float(fin["good"] or 0) if fin else None
+        ng = sum(float(by_lot[l][op]["ng"] or 0) for l, _, op in chain)
+        y = round(100 * good / q0, 1) if done and q0 else None
+        if y is not None:
+            ratios.append(good / q0)
+        miss = round(q0 - good - ng, 1) if done and q0 is not None else None
+        rows.append({"투입LOT": k["hsg"], "투입품목": k["hsg_item"], "완제품LOT": k["fg"], "완제품품목": k["fg_item"],
+                     "투입공정": st.get("OperationID"), "투입수량": q0, "최종공정": lop, "최종양품": good,
+                     "LOT수율(%)": y, "불량합": ng, "미기록손실": miss, "완료": done, "최종완공일": tfin or None,
+                     "단계": " → ".join(f"{op} {float(by_lot[l][op]['good'] or 0):,.0f}" for l, _, op in chain)})
+        if done and q0:
+            for l, it, op in chain:
+                a = stage.setdefault(op, {"공정": op, "순서": (0 if l == k["hsg"] else 1, seq.get((it, op), 99)), "양품합": 0.0,
+                                          "불량합": 0.0, "투입합": 0.0})
+                a["양품합"] += float(by_lot[l][op]["good"] or 0)
+                a["불량합"] += float(by_lot[l][op]["ng"] or 0)
+                a["투입합"] += q0
+    fin_rows = [r for r in rows if r["LOT수율(%)"] is not None]
+    stages = []
+    for a in sorted(stage.values(), key=lambda a: a["순서"]):
+        stages.append({"공정": a["공정"], "양품합": a["양품합"], "불량합": a["불량합"],
+                       "누적수율(%)": round(100 * a["양품합"] / a["투입합"], 1) if a["투입합"] else None})
+    summary = {"완료LOT수": len(fin_rows), "진행LOT수": len(rows) - len(fin_rows),
+               "평균수율(%)": round(100 * sum(ratios) / len(ratios), 1) if ratios else None,
+               "투입합": sum(r["투입수량"] or 0 for r in fin_rows), "최종양품합": sum(r["최종양품"] or 0 for r in fin_rows),
+               "미기록손실합": sum(r["미기록손실"] or 0 for r in fin_rows), "단계별(완료 LOT)": stages}
+    notes = []
+    if summary["미기록손실합"]:
+        notes.append(f"투입 − 최종 양품 − 공정 불량 = {summary['미기록손실합']:,.0f}개 — 불량으로 기록되지 않은 손실(시료·이관·기록 누락 확인)")
+    if any(r["투입수량"] is None for r in rows):
+        notes.append("투입 LOT의 착공 기록이 없거나 사용자 권한 제한(공장) 범위 밖인 LOT이 있음 — 그 LOT은 수율 계산에서 뺌")
+    prov = {"store": "원장 ProductionPerformanceItem·ProductionPerformance(계보) + OperationStart(투입) + OperationEnd(공정 양품·불량) + 라우팅",
+            "rule": "LOT 추적 수율 = 최종 공정(라우팅 마지막) 완공 양품 ÷ 투입 LOT 첫 착공 투입 수량, 최종 공정까지 끝난 LOT의 평균. "
+                    "공정 양품율·직행률(FPY)은 KPI PR03(get_kpi) — 수율을 물으면 질문의 뜻으로 고른다(2026-12-04 컨설턴트 승인)",
+            "summary": summary, "notes": notes or None, "lot": lotID, "item": itemID, "from": kw.get("from"), "to": kw.get("to")}
+    return result(rows, prov, ctx.scope.describe(), False)
+
+
 TOOLS = {"sql_query": sql_query, "get_struct": get_struct, "get_bom_tree": get_bom_tree,
          "get_cleansing_history": get_cleansing_history, "production_output": production_output,
-         "lot_quantity": lot_quantity, "defect_breakdown": defect_breakdown}
+         "lot_quantity": lot_quantity, "defect_breakdown": defect_breakdown,
+         "lot_yield": lot_yield}
