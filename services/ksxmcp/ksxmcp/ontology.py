@@ -441,8 +441,8 @@ def explain_inference(ctx: Context, subject: str, predicate: str | None = None) 
 
 
 def rule_basis(ctx: Context, rid: str) -> list[dict]:
-    """규칙 → 근거 조항(2026-12-04): ontologies/rules/basis.yaml의 산업 표준 SOP 번호·절을 기업 현행 SOP(머리말 standard:)의
-    조항으로 찾아 본문을 붙인다. 사내 문서의 절 구성이 원본과 다르면 sop_values.yaml의 clauses로 옮긴다."""
+    """규칙 → 근거 조항(2026-12-04): ontologies/rules/basis.yaml의 산업 표준 매뉴얼 번호·절을 기업 현행 매뉴얼의 조항으로 찾아
+    본문을 붙인다. 표준 대응과 절 대응(형식이 다른 보유 문서)은 연결표 sop_links.yaml에 있다(2026-12-05 — 매뉴얼은 업무 말로만)."""
     if "sop_index" not in ctx.cache:
         import yaml as _y
         try:
@@ -451,21 +451,24 @@ def rule_basis(ctx: Context, rid: str) -> list[dict]:
             basis = {}
         comp = ctx.path((ctx.mcp or {}).get("sop_company", f"mapping/{ctx.cfg.ent.lower()}"))
         try:
-            vals = (_y.safe_load(open(os.path.join(comp, "sop_values.yaml"), encoding="utf-8")) or {}).get("docs") or {}
+            links = (_y.safe_load(open(os.path.join(comp, "sop_links.yaml"), encoding="utf-8")) or {}).get("docs") or {}
         except OSError:
-            vals = {}
-        docs = {}
+            links = {}
+        vals, docs = {}, {}
         for f in sorted(glob.glob(os.path.join(comp, "sop", "*.md"))):
             t = open(f, encoding="utf-8").read()
             if not t.startswith("---\n"):
                 continue
             end = t.index("\n---\n", 4)
             m = _y.safe_load(t[4:end]) or {}
-            if m.get("standard") and m.get("status") == "현행":
+            ln = links.get(m.get("doc_id")) or {}
+            sid = m.get("standard") or ln.get("standard")
+            if sid and m.get("status") == "현행":
                 secs = {}
                 for sm in re.finditer(r"^## (\d+)\. ([^\n]+)\n(.*?)(?=^## |\Z)", t[end + 5:], re.M | re.S):
                     secs[sm.group(1)] = (sm.group(2).strip(), sm.group(3).strip())
-                docs[m["standard"]] = {"doc_id": m["doc_id"], "version": m.get("version"), "title": m.get("title"), "secs": secs}
+                docs[sid] = {"doc_id": m["doc_id"], "version": m.get("version"), "title": m.get("title"), "secs": secs}
+                vals[sid] = {"clauses": ln.get("clauses") or {}}
         ctx.cache["sop_index"] = (basis, vals, docs)
     basis, vals, docs = ctx.cache["sop_index"]
     out = []

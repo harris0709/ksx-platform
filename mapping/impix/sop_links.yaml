@@ -1,0 +1,267 @@
+# IMPIX 매뉴얼 연결표 — 컨설턴트가 관리하는 플랫폼 쪽 파일. 현업 매뉴얼(mapping/impix/sop)은 업무 말로만 쓰고,
+# 그 말이 데이터의 무엇인지는 여기에만 적는다. 매뉴얼을 고치지 않고 이 파일을 고친다.
+#   docs   문서별 — 대응 표준(standard·판), 작성 방식(보유: 기업 문서 보완 / 참조 작성: 표준을 참조해 새로 씀),
+#          표준 절 → 회사 문서 절(clauses: 형식이 다른 보유 문서용 — S7 근거 조항을 찾는 데 쓴다), 관련 명사(nouns),
+#          연결 개체(links: 라벨:식별값 → S8이 지식 그래프 IRI로 바꿈), 보유 문서 점검 결과(review)
+#   terms  업무 용어 → 데이터(S2 코드 대조 결과) — 현업 답변(화면·시스템 기준), 원천 값, 원장 표준 값, 판정
+#          판정: 일치 / 연결 추가(시스템에 있으나 대응이 없었음) / 뜻 정정(같은 말 다른 뜻) / 기록 없음(추론할 수 없는 범위)
+#   python -m sopkit check --company mapping/impix   문서·명사·개체·표준 절 유효성을 확인한다
+company: IMPIX
+
+terms:
+  - {term: 보류, docs: [SOP-QA-006, SOP-IM-020], answer: "MES LOT 화면에서 상태를 '보류'로 바꾼다", source: "MES tb_lot.lot_stat = H", standard: "Lot.LotState = HOLD", result: 일치}
+  - {term: "직접 입력(수기) 생산입고", docs: [SOP-QA-006, SOP-PR-023, SOP-IM-020], answer: "연계 장애 때 생산관리팀이 ERP 생산입고 화면에 직접 입력한다(예외)", source: "ERP tb_pp_rcpt.src = MAN", standard: "ProductIncoming.ProductIncomingOriginType = MANUAL", result: 연결 추가, note: "출처 구분이 원장에 없었음 — 확장 코드 신설(2026-12-04 결정)"}
+  - {term: "MES 연계 생산입고", docs: [SOP-PR-023], answer: "포장 완료 때 MES 실적이 ERP 생산입고로 자동으로 넘어간다", source: "ERP tb_pp_rcpt.src = MES", standard: "ProductIncomingOriginType = MES", result: 연결 추가}
+  - {term: "MES 도입 전 이력", docs: [SOP-PR-023], answer: "MES 도입 전에 ERP로 옮겨 넣은 생산입고", source: "ERP tb_pp_rcpt.src = HIST", standard: "ProductIncomingOriginType = LEGACY", result: 연결 추가}
+  - {term: 양품수량, docs: [SOP-IM-019], answer: "MES LOT 화면의 수량 — 공정을 마칠 때 총생산량에서 불량을 뺀 값, 출고는 빠지지 않는다", source: "MES tb_lot.cur_qty", standard: "Lot.ProducedQuantity(양품)", result: 뜻 정정, note: "명세의 '현재 양품 잔량'을 양품수량으로 정정(2026-12-04)"}
+  - {term: 총생산량, docs: [SOP-IM-019], answer: "LOT에서 만든 전체 수량(양품 + 불량)", source: "MES tb_lot.lot_qty", standard: "Lot 생산 총수량", result: 일치}
+  - {term: 양품 잔량, docs: [SOP-IM-019], answer: "양품수량 − 출고 수량", source: "계산(MES 양품수량 − ERP LOT 출고)", standard: "Lot.ProducedQuantity − ProductRelease 수량 합", result: 일치}
+  - {term: 재고, docs: [SOP-IM-019], answer: "ERP의 창고·LOT별 재고", source: "ERP tb_mm_stock_lot", standard: "LotInventory(확장 명사)", result: 일치}
+  - {term: "마지막 공정 완료 양품", docs: [SOP-PR-023, SOP-WI-036, SOP-PP-017], answer: "완제품은 포장, 하우징은 세척을 마친 양품", source: "MES 공정 완료 실적(포장 A400·세척 P300)", standard: "OperationEnd(라우팅 마지막 공정)", result: 일치}
+  - {term: "중대 알람(HIGH)", docs: [SOP-EQ-010], answer: "설비 화면에 HIGH로 표시되고 설비가 선다", source: "MES tb_alarm.ALM_LVL = H", standard: "Alarm.AlarmSeverityCode = HIGH", result: 일치}
+  - {term: "고장 정지", docs: [SOP-EQ-010, SOP-EQ-034], answer: "작업자가 MES에 등록한 정지 구간과 정지 원인", source: "MES tb_eqp_stat.stat_cd = 3, err_cd", standard: "EquipmentState = DOWN, ErrorCode", result: 일치}
+  - {term: "정지 원인 '온도 이상'", docs: [SOP-EQ-010], answer: "정지 등록 화면의 원인 '온도 이상'", source: "MES err_cd = E03", standard: "EquipmentErrorCode EQ-003", result: 일치}
+  - {term: "금형온도 상한 초과 알람", docs: [SOP-EQ-010, SOP-DC-001], answer: "온도 이상에 속하는 알람", source: "MES ALM_CD = A101", standard: "EquipmentErrorCode EQ-003-01(EQ-003 하위)", result: 일치, note: "재고 거래 유형 A101(실사 조정 감소)과 다른 목록"}
+  - {term: 계획보전, docs: [SOP-EQ-033], answer: "토요일 19시 MES 설비 상태를 '계획보전'으로 바꾼다", source: "MES tb_eqp_stat.stat_cd = 4", standard: "EquipmentState = PM", result: 일치}
+  - {term: 불량·보류창고, docs: [SOP-IM-020, SOP-QA-006], answer: "2공장 불량·보류창고", source: "ERP 창고 W900", standard: "WarehouseLocation W900(2공장)", result: 일치}
+  - {term: 스펙아웃, docs: [SOP-DC-001, SOP-EQ-010], answer: "설비 조건이 규격을 벗어나 MES가 표시한 것", source: "MES 설비 파라미터 이력(규격 이탈 판정)", standard: "TraceParameter 판정", result: 일치}
+  - {term: "불량 유형 미상", docs: [SOP-QA-026, SOP-CO-032], answer: "불량 수량은 있는데 유형을 고르지 않은 경우", source: "완료 불량 수량 > 유형별 불량 합", standard: "ProductionPerformanceQuality 유형 기록 없음", result: 기록 없음, note: "유형별 질문에는 '유형 미상'으로 따로 답한다(2026-12-04 결정)"}
+
+docs:
+  SOP-AS-004:
+    standard: STD-WI-AS
+    standard_version: 2
+    basis: 보유
+    clauses: {'5': '2', '6': '3', '7': '3'}
+    nouns: [Operation, Equipment, ProductionPerformanceItem, Lot, BOM]
+    links: ['Operation:A100', 'Equipment:ASM-01', 'Equipment:ASM-02', 'ItemMaster:EWP-A100', 'ItemMaster:EWP-B200', 'ItemMaster:IMP-A100', 'ItemMaster:MTR-12V', 'ItemMaster:PCB-EWP12', 'ItemMaster:SEAL-M18', 'ItemMaster:CON-3P',
+      'Department:D120']
+    review: [적합 — 투입 LOT 기록 의무와 체결 기준이 있음, 보완 권고 — 기록 절(투입 LOT·체결토크·조립 불량) 없음]
+  SOP-CO-030:
+    standard: STD-CO-01
+    standard_version: 2
+    basis: 참조 작성
+    nouns: [StandardCost, ItemMaster, BOM, Routing, BasePrice]
+    links: ['Department:D300']
+  SOP-CO-031:
+    standard: STD-CO-02
+    standard_version: 2
+    basis: 참조 작성
+    nouns: [ProductIncoming, GoodsIssue, ProductionPerformance, StandardCost]
+    links: ['Department:D300']
+  SOP-CO-032:
+    standard: STD-CO-03
+    standard_version: 2
+    basis: 참조 작성
+    nouns: [StandardCost, ProductionPerformanceQuality, OperationEnd, Operation]
+    links: ['Department:D300', 'Department:D200']
+  SOP-DC-001:
+    standard: STD-WI-DC
+    standard_version: 2
+    basis: 보유
+    clauses: {'5': '4', '6': '2', '7': '3', '8': '5'}
+    nouns: [Operation, Equipment, TraceParameter, Lot, Alarm]
+    links: ['Operation:P100', 'Equipment:DCM-01', 'Equipment:DCM-02', 'Equipment:DCM-03', 'Equipment:DCM-04', 'ItemMaster:HSG-A100', 'ItemMaster:HSG-B200', 'ItemMaster:ALDC12', 'Department:D110']
+    review: ['보완 완료(제3판, 2026-07-01) — 상한 초과 시 즉시 정지, 반복 스펙아웃 보전 호출, 이상 구간 LOT 보류']
+  SOP-DM-035:
+    standard: STD-DM-01
+    standard_version: 2
+    basis: 참조 작성
+    nouns: [CommonCodeMaster, ItemMaster, Plant, WarehouseLocation, Department]
+    links: ['Department:D300']
+  SOP-EQ-010:
+    standard: STD-EQ-01
+    standard_version: 2
+    basis: 보유
+    clauses: {'3': '2', '4': '2', '5': '3', '6': '4', '7': '5', '8': '6'}
+    nouns: [Alarm, EquipmentState, Equipment, TraceParameter, CommonCodeMaster]
+    links: ['Department:D130', 'Department:D110', 'Department:D200', 'Equipment:DCM-02', 'Equipment:CNC-03', 'Equipment:LKT-01']
+    review: ['보완 완료(제2판, 2026-12-04) — 알람 등급을 화면 표시에 맞춤, 고장의 두 기준(등록·알람), 기록']
+  SOP-EQ-033:
+    standard: STD-EQ-02
+    standard_version: 2
+    basis: 참조 작성
+    nouns: [EquipmentState, Equipment, WorkCalendar]
+    links: ['Department:D130', 'Equipment:DCM-01', 'Equipment:DCM-02', 'Equipment:CNC-03', 'Equipment:LKT-01']
+  SOP-EQ-034:
+    standard: STD-EQ-03
+    standard_version: 2
+    basis: 참조 작성
+    nouns: [Equipment, OperationEquipment, EquipmentParameter, EquipmentState, OperationEnd]
+    links: ['Department:D130', 'Equipment:DCM-01', 'Equipment:CNC-01', 'Equipment:ASM-01', 'Equipment:LKT-01']
+  SOP-IM-019:
+    standard: STD-IM-01
+    standard_version: 2
+    basis: 참조 작성
+    nouns: [Inventory, Lot, ProductRelease, LotInventory, WarehouseLocation]
+    links: ['Department:D300']
+  SOP-IM-020:
+    standard: STD-IM-02
+    standard_version: 2
+    basis: 참조 작성
+    nouns: [GoodsReceipt, GoodsIssue, ProductIncoming, ProductRelease, StockTransfer, WarehouseLocation]
+    links: ['Department:D300']
+  SOP-IM-021:
+    standard: STD-IM-03
+    standard_version: 2
+    basis: 참조 작성
+    nouns: [InventoryCount, Inventory, WarehouseLocation]
+    links: ['Department:D300']
+  SOP-IM-022:
+    standard: STD-IM-04
+    standard_version: 2
+    basis: 참조 작성
+    nouns: [Inventory, StandardCost, ItemMaster]
+    links: ['Department:D300']
+  SOP-LT-005:
+    standard: STD-WI-LT
+    standard_version: 2
+    basis: 보유
+    clauses: {'5': '3', '6': '3', '7': '4'}
+    nouns: [Operation, Equipment, ProductionPerformanceQuality, Lot, TraceParameter]
+    links: ['Operation:A200', 'Equipment:LKT-01', 'Equipment:LKT-02', 'ItemMaster:EWP-A100', 'ItemMaster:EWP-B200']
+    review: ['적합 — 합격 기준, 재시험, LOT 보류 기준(5%), 원인 조사가 있음', 보완 권고 — 기록 절(시험 결과·보류 결정) 없음]
+  SOP-MC-002:
+    standard: STD-WI-MC
+    standard_version: 2
+    basis: 보유
+    clauses: {'5': '3', '6': '2', '7': '3'}
+    nouns: [Operation, Equipment, TraceParameter, OperationEquipment]
+    links: ['Operation:P200', 'Equipment:CNC-01', 'Equipment:CNC-02', 'Equipment:CNC-03', 'Equipment:CNC-04', 'Equipment:CNC-05', 'Equipment:CNC-06', 'ItemMaster:HSG-A100']
+    review: [보완 권고 — 진동 규격 상한을 넘었을 때의 조치(설비 정지·보전 호출·이상 구간 치수 전수 확인)가 없음, 보완 권고 — 기록 절(공구 교체·첫 제품 치수·진동 이상) 없음]
+  SOP-MM-018:
+    standard: STD-MM-01
+    standard_version: 2
+    basis: 참조 작성
+    nouns: [PurchaseRequisition, PurchaseOrder, VendorPartyMaster, BasePrice, GoodsReceipt]
+    links: ['Department:D300', 'VendorPartyMaster:V001', 'VendorPartyMaster:V003']
+  SOP-PP-016:
+    standard: STD-PP-01
+    standard_version: 2
+    basis: 참조 작성
+    nouns: [ProductionPlanning, ProductionOrder, Routing, Line, WorkCalendar]
+    links: ['Department:D300', 'Department:D110', 'Department:D120']
+  SOP-PP-017:
+    standard: STD-PP-02
+    standard_version: 2
+    basis: 참조 작성
+    nouns: [ItemMaster, BOM, Routing, Operation, EngineeringChangeOrder]
+    links: ['Department:D300', 'ItemMaster:EWP-A100', 'ItemMaster:EWP-B200', 'ItemMaster:HSG-A100', 'ItemMaster:HSG-B200']
+  SOP-PR-023:
+    standard: STD-PR-01
+    standard_version: 2
+    basis: 참조 작성
+    nouns: [OperationStart, OperationEnd, ProductionPerformance, ProductIncoming, Routing]
+    links: ['Department:D300', 'Department:D120', 'Operation:A400', 'Operation:P300']
+  SOP-PR-024:
+    standard: STD-PR-02
+    standard_version: 2
+    basis: 참조 작성
+    nouns: [Lot, ProductionPerformanceItem, ProductionPerformance, ProductionPerformanceEquipment, ProductRelease]
+    links: ['Department:D300', 'Department:D110', 'Department:D120']
+  SOP-PR-025:
+    standard: STD-PR-03
+    standard_version: 2
+    basis: 참조 작성
+    nouns: [EngineeringChangeOrder, Equipment, Personnel, ItemMaster, Lot]
+    links: ['Department:D200', 'Department:D130']
+  SOP-QA-006:
+    standard: STD-QA-02
+    standard_version: 2
+    basis: 보유
+    clauses: {'3': '2', '4': '2', '5': '3', '6': '4', '7': '5', '8': '6'}
+    nouns: [Lot, ProductionPerformanceQuality, StockTransfer, ProductionOrder, SalesOrder, ProductRelease, ProductIncoming]
+    links: ['Department:D200', 'Department:D210', 'Department:D300', 'Operation:A400']
+    review: ['보완 완료(제2판, 2026-12-04) — 금지 사항(보류 LOT의 입고·출하, 수기 입고 우회), 이상 시 조치, 판정 기한, 기록']
+  SOP-QA-007:
+    standard: STD-SD-02
+    standard_version: 2
+    basis: 보유
+    clauses: {'5': '2', '6': '2', '7': '3'}
+    nouns: [CustomerComplaint, Lot, Operation, QualityCost]
+    links: ['CustomerPartyMaster:C001', 'CustomerPartyMaster:C002', 'CustomerPartyMaster:C003', 'Department:D210']
+    review: [적합 — 봉쇄 24시간·회신 7일·재발 3개월 기준이 있음, 보완 권고 — 클레임 LOT과 같은 원인으로 만든 사내 LOT의 보류 연계가 없음]
+  SOP-QA-008:
+    standard: STD-MM-02
+    standard_version: 2
+    basis: 보유
+    clauses: {'5': '3', '6': '2', '7': '3'}
+    nouns: [SupplierInspectionResult, CorrectiveActionRequest, CorrectiveActionResult, VendorPartyMaster, GoodsReceipt]
+    links: ['VendorPartyMaster:V001', 'VendorPartyMaster:V003', 'ItemMaster:IMP-A100', 'ItemMaster:CON-3P', 'ItemMaster:PCB-EWP24']
+    review: [적합 — 샘플링 기준·회신 14일·강화 검사 3회가 있음, 보완 권고 — 공급사별 수입검사 불량률 목표가 없음]
+  SOP-QA-026:
+    standard: STD-QA-01
+    standard_version: 2
+    basis: 참조 작성
+    nouns: [ProductionPerformanceQuality, OperationEnd, CommonCodeMaster, Lot]
+    links: ['Department:D200', 'Department:D110', 'Department:D120']
+  SOP-QA-027:
+    standard: STD-QA-03
+    standard_version: 2
+    basis: 참조 작성
+    nouns: [OperationEnd, OperationStart, ProductionPerformanceItem, ProductionPerformanceQuality]
+    links: ['Department:D200', 'Operation:P100', 'Operation:A400']
+  SOP-QA-028:
+    standard: STD-QA-04
+    standard_version: 2
+    basis: 참조 작성
+    nouns: [CorrectiveActionRequest, CorrectiveActionPlan, CorrectiveActionResult]
+    links: ['Department:D200', 'Department:D210']
+  SOP-QA-029:
+    standard: STD-QA-05
+    standard_version: 2
+    basis: 참조 작성
+    nouns: [QualityCost, ProductionPerformanceQuality, StandardCost]
+    links: ['Department:D200', 'Department:D300']
+  SOP-QM-011:
+    standard: STD-QM-01
+    standard_version: 2
+    basis: 참조 작성
+    nouns: [Enterprise, Site, Plant, Department]
+    links: ['Department:D200', 'Department:D300', 'Department:D110', 'Department:D120', 'Department:D130', 'Department:D210']
+  SOP-SC-009:
+    standard: STD-SC-03
+    standard_version: 2
+    basis: 보유
+    clauses: {'5': '2', '6': '1', '8': '3'}
+    nouns: [SalesOrder, ProductionOrder, ProductionPerformance, Lot]
+    links: ['Department:D300']
+    review: [적합 — 판단 기준(납기 7일·불량률 2%)이 있음, 보완 권고 — 매일 점검하는 담당과 시점이 없음]
+  SOP-SC-013:
+    standard: STD-SC-01
+    standard_version: 2
+    basis: 참조 작성
+    nouns: [SalesPlan, SalesOrder, CustomerPartyMaster, ItemMaster]
+    links: ['Department:D300']
+  SOP-SC-014:
+    standard: STD-SC-02
+    standard_version: 2
+    basis: 참조 작성
+    nouns: [ProductionPlanning, BOM, AvailableInventory, PurchaseOrder, ItemMaster]
+    links: ['Department:D300']
+  SOP-SC-015:
+    standard: STD-SC-04
+    standard_version: 2
+    basis: 참조 작성
+    nouns: [VendorPartyMaster, PurchaseOrder, AvailableInventory, ItemMaster]
+    links: ['Department:D300', 'VendorPartyMaster:V001', 'VendorPartyMaster:V003']
+  SOP-SD-012:
+    standard: STD-SD-01
+    standard_version: 2
+    basis: 참조 작성
+    nouns: [SalesOrder, CustomerPartyMaster, ProductRelease, Delivery]
+    links: ['Department:D300', 'CustomerPartyMaster:C001', 'CustomerPartyMaster:C002', 'CustomerPartyMaster:C003']
+  SOP-WI-036:
+    standard: STD-WI-FI
+    standard_version: 2
+    basis: 참조 작성
+    nouns: [Operation, Equipment, ProductionPerformanceQuality, ProductPacking, Lot]
+    links: ['Department:D120', 'Operation:A300', 'Operation:A400', 'Equipment:VIS-01', 'Equipment:PKG-01']
+  SOP-WS-003:
+    standard: STD-WI-WS
+    standard_version: 2
+    basis: 보유
+    clauses: {'5': '2', '6': '2', '7': '3'}
+    nouns: [Operation, Equipment, ProductionPerformanceQuality]
+    links: ['Operation:P300', 'Equipment:WSH-01']
+    review: [보완 권고 — 표면 기공 불량이 늘 때 주조 공정에 알리고 주조 LOT을 확인하는 조치가 없음, 보완 권고 — 기록 절 없음]

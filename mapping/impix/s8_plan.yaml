@@ -36,7 +36,8 @@ sync:
         CustomerComplaint: {customerComplaintStatusCode: [CLOSED]}
         CorrectiveActionRequest: {related: CorrectiveActionResult}
     documents:
-      dir: mapping/impix/sop         # SOP·규정(머리말 doc_id·version·status·links) — README 참조
+      dir: mapping/impix/sop         # 업무 운영 매뉴얼(머리말 doc_id·version·status) — README 참조
+      links: mapping/impix/sop_links.yaml   # 연결표: 문서별 명사·개체(라벨:식별값 → IRI) — 매뉴얼 본문·머리말에는 쓰지 않는다
       chunk: [500, 800]
   terms: {}                          # 명사 카드 업무 용어(D-1) — 자동 수집에 더해 현업이 넣는 말. 예) Personnel: [퇴직자]
   terms_max_values: 40               # 참조 개체 이름·코드 레이블이 이보다 많으면 넣지 않는다(품목명 수백 개 등)
