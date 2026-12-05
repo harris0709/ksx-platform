@@ -153,6 +153,7 @@ class Pipeline:
             parts.append(txt)
             total += len(txt)
         parts += ["※ " + r for r in d.rules(nouns)]                     # 원천 판단 규칙(source_views) — 고장: 두 원천 함께
+        parts += ["※ " + r for r in d.biz_terms(question)]             # 매뉴얼 업무 용어(SOP 연결표) — 업무 말 → 원장 값
         return nouns, "\n".join(parts)
 
     def system(self, hints: list[str], dictionary: str = "") -> str:

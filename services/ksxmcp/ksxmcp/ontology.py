@@ -153,16 +153,26 @@ CONCEPT = re.compile(r'<[^>]*/codelist/([^/>]+)/[^>]*>.*?skos:notation "([^"]+)"
 
 
 def code_labels(ctx: Context) -> dict:
-    """온톨로지 코드 목록(S4 codelist.ttl, SKOS) → {그룹: {코드: 한글 이름}}. 예: EquipmentState DOWN '정지(고장)'."""
+    """코드 이름 → {그룹: {코드: 한글 이름}}. 근거는 S2 공통코드 확정본(company_codes.csv, 회사 적용 코드·회사 이름) 하나 —
+    D-13 ④(2026-12-05). 확정본에 없는 그룹만 온톨로지 코드 목록(S4 codelist.ttl, SKOS)으로 채운다. 예: EquipmentState DOWN '정지(고장)'."""
     if "code_labels" in ctx.cache:
         return ctx.cache["code_labels"]
     out: dict = {}
     try:
+        import csv
+        p = ctx.path((ctx.mcp or {}).get("company_codes", f"mapping/{ctx.cfg.ent.lower()}/company_codes.csv"))
+        for r in csv.DictReader(open(p, encoding="utf-8")):
+            if r.get("apply") == "Y":
+                out.setdefault(r["group"], {})[r.get("company_code") or r["code"]] = r.get("company_name") or r.get("name") or ""
+    except OSError:
+        pass
+    company = set(out)
+    try:
         import glob
         for f in sorted(glob.glob(ctx.path((ctx.mcp or {}).get("codelist", "ontologies/vocab/*codelist.ttl")))):
-            for line in open(f, encoding="utf-8"):                 # 표준(codelist) + 확장(impix_codelist)
+            for line in open(f, encoding="utf-8"):                 # 표준(codelist) + 확장(impix_codelist) — 확정본에 없는 그룹만
                 m = CONCEPT.search(line)
-                if m:
+                if m and m.group(1) not in company:
                     out.setdefault(m.group(1), {})[m.group(2)] = m.group(3)
     except OSError:
         pass

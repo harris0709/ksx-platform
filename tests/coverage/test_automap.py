@@ -129,6 +129,11 @@ def test_company_codes():
     assert rows[("ReturnType", "SAL-DEF")]["apply"] == "Y"
     assert rows[("CountryID", "US")]["apply"] == "Y"                                            # 국제표준은 전체 적재
     assert all(r["status"] != "검토 필요" or r["reason"] for r in rows.values())
+    # 적용 코드의 상위 코드도 적용 — 원장 CommonCodeMaster의 상위 참조가 끊기지 않게(2026-12-05 D-13 ③)
+    assert rows[("InventoryTransferType", "RCV_PRD")]["apply"] == "Y" and rows[("InventoryTransactionType", "RCV")]["apply"] == "Y"
+    assert rows[("ReturnType", "SAL")]["apply"] == "Y" and "상위 코드" in rows[("ReturnType", "SAL")]["reason"]
+    applied = {(r["group"], r["company_code"]) for r in rows.values() if r["apply"] == "Y"}
+    assert all((r["parent_group"], r["parent_code"]) in applied for r in rows.values() if r["apply"] == "Y" and r["parent_group"])
 
 
 if __name__ == "__main__":

@@ -1961,3 +1961,32 @@ models:
     tests:
     - ksx_code_mapped:
         group: IQC_DEFECT
+- name: CommonCodeMaster
+  description: CommonCodeMaster ← s2.company_codes — mapping/impix/s2/CommonCodeMaster.yaml
+  tests:
+  - ksx_unique_key:
+      columns:
+      - EnterpriseID
+      - CommonCodeGroup
+      - CommonCodeID
+  columns:
+  - name: EnterpriseID
+    quote: true
+    tests:
+    - not_null
+  - name: SiteID
+    quote: true
+    tests:
+    - not_null
+  - name: PlantID
+    quote: true
+    tests:
+    - not_null
+  - name: CommonCodeGroup
+    quote: true
+    tests:
+    - not_null
+  - name: CommonCodeID
+    quote: true
+    tests:
+    - not_null
