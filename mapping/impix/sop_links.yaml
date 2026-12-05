@@ -32,11 +32,11 @@ docs:
     standard: STD-WI-AS
     standard_version: 2
     basis: 보유
-    clauses: {'5': '2', '6': '3', '7': '3'}
+    clauses: {'5': '2', '6': '3', '7': '3', '8': '5'}
     nouns: [Operation, Equipment, ProductionPerformanceItem, Lot, BOM]
     links: ['Operation:A100', 'Equipment:ASM-01', 'Equipment:ASM-02', 'ItemMaster:EWP-A100', 'ItemMaster:EWP-B200', 'ItemMaster:IMP-A100', 'ItemMaster:MTR-12V', 'ItemMaster:PCB-EWP12', 'ItemMaster:SEAL-M18', 'ItemMaster:CON-3P',
       'Department:D120']
-    review: [적합 — 투입 LOT 기록 의무와 체결 기준이 있음, 보완 권고 — 기록 절(투입 LOT·체결토크·조립 불량) 없음]
+    review: [적합 — 투입 LOT 기록 의무와 체결 기준이 있음, '보완 완료(제3판, 2026-12-05) — 기록 절']
   SOP-CO-030:
     standard: STD-CO-01
     standard_version: 2
@@ -117,18 +117,18 @@ docs:
     standard: STD-WI-LT
     standard_version: 2
     basis: 보유
-    clauses: {'5': '3', '6': '3', '7': '4'}
+    clauses: {'5': '3', '6': '3', '7': '4', '8': '5'}
     nouns: [Operation, Equipment, ProductionPerformanceQuality, Lot, TraceParameter]
     links: ['Operation:A200', 'Equipment:LKT-01', 'Equipment:LKT-02', 'ItemMaster:EWP-A100', 'ItemMaster:EWP-B200']
-    review: ['적합 — 합격 기준, 재시험, LOT 보류 기준(5%), 원인 조사가 있음', 보완 권고 — 기록 절(시험 결과·보류 결정) 없음]
+    review: ['적합 — 합격 기준, 재시험, LOT 보류 기준(5%), 원인 조사가 있음', '보완 완료(제3판, 2026-12-05) — 기록 절']
   SOP-MC-002:
     standard: STD-WI-MC
     standard_version: 2
     basis: 보유
-    clauses: {'5': '3', '6': '2', '7': '3'}
+    clauses: {'5': '3', '6': '2', '7': '5', '8': '6'}
     nouns: [Operation, Equipment, TraceParameter, OperationEquipment]
     links: ['Operation:P200', 'Equipment:CNC-01', 'Equipment:CNC-02', 'Equipment:CNC-03', 'Equipment:CNC-04', 'Equipment:CNC-05', 'Equipment:CNC-06', 'ItemMaster:HSG-A100']
-    review: [보완 권고 — 진동 규격 상한을 넘었을 때의 조치(설비 정지·보전 호출·이상 구간 치수 전수 확인)가 없음, 보완 권고 — 기록 절(공구 교체·첫 제품 치수·진동 이상) 없음]
+    review: ['보완 완료(제2판, 2026-12-05) — 이상 시 조치(진동 상한·부하 초과 시 정지·보전 호출, 이상 구간 치수 전수 측정), 기록']
   SOP-MM-018:
     standard: STD-MM-01
     standard_version: 2
@@ -177,18 +177,18 @@ docs:
     standard: STD-SD-02
     standard_version: 2
     basis: 보유
-    clauses: {'5': '2', '6': '2', '7': '3'}
+    clauses: {'5': '2', '6': '2', '7': '4'}
     nouns: [CustomerComplaint, Lot, Operation, QualityCost]
     links: ['CustomerPartyMaster:C001', 'CustomerPartyMaster:C002', 'CustomerPartyMaster:C003', 'Department:D210']
-    review: [적합 — 봉쇄 24시간·회신 7일·재발 3개월 기준이 있음, 보완 권고 — 클레임 LOT과 같은 원인으로 만든 사내 LOT의 보류 연계가 없음]
+    review: [적합 — 봉쇄 24시간·회신 7일·재발 3개월 기준이 있음, '보완 완료(제2판, 2026-12-05) — 같은 원인 사내 LOT 보류 절']
   SOP-QA-008:
     standard: STD-MM-02
     standard_version: 2
     basis: 보유
-    clauses: {'5': '3', '6': '2', '7': '3'}
+    clauses: {'5': '3', '6': '4', '7': '4'}
     nouns: [SupplierInspectionResult, CorrectiveActionRequest, CorrectiveActionResult, VendorPartyMaster, GoodsReceipt]
     links: ['VendorPartyMaster:V001', 'VendorPartyMaster:V003', 'ItemMaster:IMP-A100', 'ItemMaster:CON-3P', 'ItemMaster:PCB-EWP24']
-    review: [적합 — 샘플링 기준·회신 14일·강화 검사 3회가 있음, 보완 권고 — 공급사별 수입검사 불량률 목표가 없음]
+    review: [적합 — 샘플링 기준·회신 14일·강화 검사 3회가 있음, '보완 완료(제2판, 2026-12-05) — 공급사별 수입검사 불량률 목표(1,000 PPM)']
   SOP-QA-026:
     standard: STD-QA-01
     standard_version: 2
@@ -223,10 +223,10 @@ docs:
     standard: STD-SC-03
     standard_version: 2
     basis: 보유
-    clauses: {'5': '2', '6': '1', '8': '3'}
+    clauses: {'5': '4', '6': '1', '8': '3'}
     nouns: [SalesOrder, ProductionOrder, ProductionPerformance, Lot]
     links: ['Department:D300']
-    review: [적합 — 판단 기준(납기 7일·불량률 2%)이 있음, 보완 권고 — 매일 점검하는 담당과 시점이 없음]
+    review: [적합 — 판단 기준(납기 7일·불량률 2%)이 있음, '보완 완료(제2판, 2026-12-05) — 매일 점검(담당·시점·회의)']
   SOP-SC-013:
     standard: STD-SC-01
     standard_version: 2
@@ -261,7 +261,7 @@ docs:
     standard: STD-WI-WS
     standard_version: 2
     basis: 보유
-    clauses: {'5': '2', '6': '2', '7': '3'}
+    clauses: {'5': '2', '6': '2', '7': '4', '8': '5'}
     nouns: [Operation, Equipment, ProductionPerformanceQuality]
     links: ['Operation:P300', 'Equipment:WSH-01']
-    review: [보완 권고 — 표면 기공 불량이 늘 때 주조 공정에 알리고 주조 LOT을 확인하는 조치가 없음, 보완 권고 — 기록 절 없음]
+    review: ['보완 완료(제2판, 2026-12-05) — 이상 시 조치(표면 기공 증가 시 주조 공정 통보·주조 LOT 확인), 기록']

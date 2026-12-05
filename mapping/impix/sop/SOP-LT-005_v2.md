@@ -1,12 +1,14 @@
 ---
 doc_id: SOP-LT-005
 version: 2
-status: 현행
+status: 폐기
 title: 누설시험 표준
 effective: 2025-01-06
 owner: 품질보증파트
 ---
 # 누설시험 표준
+
+이 판은 2026-12-05부로 폐기되었다. 현행 판은 SOP-LT-005 제3판이다.
 
 ## 1. 적용 범위
 

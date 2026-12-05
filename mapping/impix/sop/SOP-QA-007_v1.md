@@ -1,12 +1,14 @@
 ---
 doc_id: SOP-QA-007
 version: 1
-status: 현행
+status: 폐기
 title: 고객 클레임 처리 절차
 effective: 2024-03-04
 owner: 품질보증파트
 ---
 # 고객 클레임 처리 절차
+
+이 판은 2026-12-05부로 폐기되었다. 현행 판은 SOP-QA-007 제2판이다.
 
 ## 1. 접수
 

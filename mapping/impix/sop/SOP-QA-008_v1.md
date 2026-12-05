@@ -1,12 +1,14 @@
 ---
 doc_id: SOP-QA-008
 version: 1
-status: 현행
+status: 폐기
 title: 수입검사 기준
 effective: 2024-03-04
 owner: 품질보증파트
 ---
 # 수입검사 기준
+
+이 판은 2026-12-05부로 폐기되었다. 현행 판은 SOP-QA-008 제2판이다.
 
 ## 1. 적용 범위
 

@@ -1,12 +1,14 @@
 ---
 doc_id: SOP-MC-002
 version: 1
-status: 현행
+status: 폐기
 title: CNC 가공 작업표준
 effective: 2024-03-04
 owner: 주조가공팀
 ---
 # CNC 가공 작업표준
+
+이 판은 2026-12-05부로 폐기되었다. 현행 판은 SOP-MC-002 제2판이다.
 
 ## 1. 적용 범위
 
