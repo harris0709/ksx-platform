@@ -2,6 +2,7 @@
 
   python -m sopkit render --company mapping/impix      작성 값(sop_values.yaml) + 표준 → 기업에 없던 매뉴얼의 초안
   python -m sopkit word   --company mapping/impix      Word 참조본(docs/SOP) — 표준·기업 현행 매뉴얼 문서별 + 전체 묶음
+  python -m sopkit links  --company mapping/impix      SOP 연결표 Excel(docs/SOP/<기업>_SOP_연결표.xlsx) — 현업 확인용 사본
   python -m sopkit check  --company mapping/impix      차이 보고서(S1_SOP적용현황.md) — 누락 문서·권장값 기준·보유 문서 점검 결과,
                                                        매뉴얼에 남은 IT 표기, 연결표(sop_links.yaml) 유효성, 초안이 표준·값과 같은지(CI)
 매뉴얼은 업무 말로만 쓴다. 업무 말과 데이터의 연결(표준 대응·명사·개체·업무 용어)은 연결표 sop_links.yaml에 둔다.
@@ -328,13 +329,17 @@ def check(std_dir: str, company: str, repo: str, write: bool = False) -> int:
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="sopkit")
-    ap.add_argument("cmd", choices=["render", "check", "word"])
+    ap.add_argument("cmd", choices=["render", "check", "word", "links"])
     ap.add_argument("--std", default="standards/sop")
     ap.add_argument("--company", required=True)
     ap.add_argument("--repo", default=".")
     ap.add_argument("--write", action="store_true")
     ap.add_argument("--out", default="docs/SOP")
     a = ap.parse_args(argv)
+    if a.cmd == "links":
+        from .links_xlsx import build
+        print("sopkit links:", build(a.std, a.company, a.out))
+        return 0
     if a.cmd == "word":
         from .word import export
         made = export(a.std, a.company, a.out)
