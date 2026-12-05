@@ -62,6 +62,38 @@ def it_marks(text: str) -> list[str]:
     return sorted(set(found))
 
 
+TERM_CODE = re.compile(r"(?:([A-Za-z]\w*)\.)?([A-Z][A-Za-z]+)\s*=\s*([A-Z][A-Z0-9_\-]*)\b")
+
+
+def term_codes(repo: str, company: str, links: dict) -> tuple[list[str], int]:
+    """연결표 업무 용어의 '명사.속성 = 코드' → 공통코드 확정본의 회사 적용 코드에 있는지. (오류 목록, 대조한 코드 수)"""
+    import csv
+    p = os.path.join(company, "company_codes.csv")
+    if not os.path.exists(p):
+        return [], 0
+    applied: dict[str, set] = {}
+    for r in csv.DictReader(open(p, encoding="utf-8")):
+        if r.get("apply") == "Y":
+            applied.setdefault(r["group"], set()).add(r.get("company_code") or r["code"])
+    cards = {}
+    for f in glob.glob(os.path.join(repo, "ontologies/catalog/nouns/*.json")):
+        try:
+            c = json.load(open(f, encoding="utf-8"))
+            cards[c["noun"].split(":")[-1]] = {x["attr"]: x["group"] for x in c.get("codes") or []}
+        except (OSError, ValueError, KeyError):
+            pass
+    errs, n = [], 0
+    for t in links.get("terms") or []:
+        for noun, attr, val in TERM_CODE.findall(str(t.get("standard") or "")):
+            group = attr if attr in applied else (cards.get(noun) or {}).get(attr)
+            if not group:
+                continue
+            n += 1
+            if val not in applied.get(group, set()):
+                errs.append(f"연결표 용어 '{t.get('term')}': 원장 값 {group} {val}이 공통코드 확정본(회사 적용)에 없음")
+    return errs, n
+
+
 def load_company(company: str) -> tuple[dict, list]:
     vals = yaml.safe_load(open(os.path.join(company, "sop_values.yaml"), encoding="utf-8")) or {}
     docs = []
@@ -249,6 +281,10 @@ def check(std_dir: str, company: str, repo: str, write: bool = False) -> int:
         for did in t.get("docs") or []:
             if did not in current:
                 errs.append(f"연결표 용어 '{t.get('term')}': 문서 {did}가 없음")
+    # 업무 용어의 원장 코드 값 ↔ S2 공통코드 확정본(회사 적용 코드) — 원장 CommonCodeMaster와 같은 근거(2026-12-05 D-13 ③ 이후 자동 대조)
+    code_ok, code_n = term_codes(repo, company, links)
+    for msg in code_ok:
+        errs.append(msg)
     # 추론 규칙의 근거 조항(ontologies/rules/basis.yaml) — 표준 절이 있고, 기업 현행 문서에서 그 조항을 찾을 수 있어야 한다
     try:
         basis = yaml.safe_load(open(os.path.join(repo, "ontologies/rules/basis.yaml"), encoding="utf-8")) or {}
@@ -311,7 +347,8 @@ def check(std_dir: str, company: str, repo: str, write: bool = False) -> int:
         lines.append("")
     tm = links.get("terms") or []
     if tm:
-        lines += ["## 업무 용어 → 데이터 대조(S2)", "", "| 업무 용어 | 현업 답변 | 판정 | 문서 |", "|---|---|---|---|"]
+        lines += ["## 업무 용어 → 데이터 대조(S2)", "", f"원장 코드 값 {code_n}건을 공통코드 확정본(회사 적용 코드)과 자동 대조했다.", "",
+                  "| 업무 용어 | 현업 답변 | 판정 | 문서 |", "|---|---|---|---|"]
         lines += [f"| {t['term']} | {t.get('answer', '')} | {t.get('result', '')} | {', '.join(t.get('docs') or [])} |" for t in tm]
         lines.append("")
     lines += ["## 검사", ""] + [f"- 오류: {e}" for e in errs] + [f"- 참고: {w}" for w in warns] + ([] if errs or warns else ["- 이상 없음"])

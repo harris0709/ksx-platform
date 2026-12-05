@@ -33,7 +33,7 @@ def _q(c):
 
 def load_specs(cfg: Config) -> list[dict]:
     out = []
-    for sysdir in ("erp", "mes", "qms"):
+    for sysdir in ("erp", "mes", "qms", "s2"):        # s2: S2 산출물이 원천인 명세(공통코드 확정본 → CommonCodeMaster)
         for p in sorted(glob.glob(os.path.join(cfg.mapping_dir, sysdir, "*.yaml"))):
             sp = yaml.safe_load(open(p, encoding="utf-8"))
             sp["_file"] = os.path.relpath(p, cfg.repo)
@@ -47,6 +47,14 @@ class Gen:
         self.cfg = cfg
         self.tables = parse_ddl([rel(cfg.repo, p) for p in cfg.raw["ddl"]])
         self.src = {f"{t['schema']}.{t['table']}": t for t in cfg.extract["tables"]}
+        # S2 공통코드 확정본 → seed xfm.company_codes(원천 시스템이 아닌 S2 산출물 원천, D-13 ③). group은 SQL 예약어라 code_group으로
+        self.company_codes = None
+        cc = os.path.join(cfg.mapping_dir, "company_codes.csv")
+        if os.path.exists(cc):
+            lines = open(cc, encoding="utf-8").read().splitlines()
+            hdr = ["code_group" if h == "group" else h for h in lines[0].split(",")]
+            self.company_codes = "\n".join([",".join(hdr)] + lines[1:]) + "\n"
+            self.src["s2.company_codes"] = {"schema": "s2", "table": "company_codes", "columns": [{"name": h} for h in hdr]}
         self.specs = load_specs(cfg)
         self.by_model = {s["_model"]: s for s in self.specs}
         self.rules = cfg.raw.get("rules", []) or []
@@ -59,10 +67,14 @@ class Gen:
     # ------------------------------------------------------------ 공통
     def stg(self, table: str) -> str:
         s, t = table.split(".")
+        if s == "s2":                                   # S2 산출물 seed
+            return f"{{{{ ref('{t}') }}}}"
         return f"{{{{ source('stg', '{s}__{t}') }}}}"
 
     def stg_plain(self, table: str) -> str:
         s, t = table.split(".")
+        if s == "s2":
+            return f'xfm."{t}"'
         return f'stg."{s}__{t}"'
 
     def cols_of(self, table: str) -> set[str]:
@@ -324,8 +336,12 @@ class Gen:
         # seeds
         for f in ("codes.csv", "units.csv", "xref.csv"):
             self.files[f"{sdir}/{f}"] = open(os.path.join(self.cfg.mapping_dir, f), encoding="utf-8").read()
+        names = ["codes", "units", "xref"]
+        if self.company_codes is not None:
+            self.files[f"{sdir}/company_codes.csv"] = self.company_codes
+            names.append("company_codes")
         seeds = []
-        for f in ("codes", "units", "xref"):
+        for f in names:
             hdrs = self.files[f"{sdir}/{f}.csv"].splitlines()[0].split(",")
             seeds.append({"name": f, "config": {"column_types": {h: "text" for h in hdrs}}})
         self.files[f"{sdir}/seeds.yml"] = "# ksxload gen 생성물 — 대응표 seed(모두 text)\n" + yaml.safe_dump(

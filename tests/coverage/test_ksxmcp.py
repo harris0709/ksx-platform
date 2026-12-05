@@ -223,8 +223,9 @@ def test_code_map_source_to_standard():
     assert cm["EquipmentErrorCode"]["EQ-003"] == ["MES ERR_CD E03(온도이상)"]                      # 2026-12-02 컨설턴트: 금형온도 경보는 하위 코드로 분리
     assert cm["EquipmentErrorCode"]["EQ-003-01"] == ["MES ALM_CD A101(금형온도 상한 초과)"]
     assert cm["EquipmentState"]["DOWN"] == ["MES EQP_STAT 3(고장)"] and "MES EQP_GRP DCM(다이캐스팅기)" in cm["EquipmentLargeClass"]["CST"]
-    lab = ontology.code_labels(_ctx(["P1"]))                               # 온톨로지 코드 목록(SKOS) 한글 이름 — 표준 + 확장
-    assert lab["EquipmentState"]["DOWN"] == "정지(고장)" and lab["LotState"]["HOLD"] == "보류" and lab["EquipmentLargeClass"]["CST"] == "주조기"
+    lab = ontology.code_labels(_ctx(["P1"]))     # 코드 이름 — S2 공통코드 확정본(회사 이름)이 단일 근거(D-13 ④ 2026-12-05), 없는 그룹만 SKOS
+    assert lab["EquipmentState"]["DOWN"] == "고장" and lab["LotState"]["HOLD"] == "보류" and lab["EquipmentLargeClass"]["CST"] == "주조기"
+    assert lab["ProductIncomingOriginType"]["MANUAL"] == "수기 입력(예외)" and "PRS" not in lab["EquipmentLargeClass"]   # 회사 적용 코드만
 
 
 def test_alarm_error_code_resolution():

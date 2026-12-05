@@ -510,6 +510,31 @@ def test_small_numbers_with_units():
     assert c("완료 상태가 2건입니다[R1].", [ly])["ok"]                                       # 열 값별 행 수
 
 
+def test_dictionary_company_codes_and_manual_terms():
+    """D-13 ④: 코드 이름의 근거는 S2 공통코드 확정본 하나. 매뉴얼 업무 용어는 SOP 연결표로 원장 값에(2026-12-05)."""
+    from ksxchat.dictionary import Dictionary
+    d = Dictionary(ROOT)
+    assert len(d.company_codes) >= 236 and "ProductIncomingOriginType" in d.code_words.get("수기", set())
+    assert d.link("수기 생산입고 건수는?")[0] == "ProductIncoming"                      # 연결표: 직접 입력(수기) 생산입고 → MANUAL
+    t = d.biz_terms("수기 생산입고 건수는?")
+    assert len(t) == 1 and "ProductIncomingOriginType = MANUAL" in t[0]
+    u = d.biz_terms("10월 불량 유형 미상 수량은?")[0]
+    assert "기록 없음" in u and "지어내지 않는다" in u and "유형 미상" in u
+    assert d.biz_terms("오늘 날씨") == []
+
+
+def test_glossary_xlsx():
+    """AI 용어 사전 Excel: 안내 + 6개 시트, 업무 용어 17 · 회사 코드(적용) · 현업 확인란."""
+    import tempfile
+    from openpyxl import load_workbook
+    from ksxchat.glossary import build
+    out = build(ROOT, os.path.join(tempfile.mkdtemp(), "g.xlsx"))
+    wb = load_workbook(out)
+    assert wb.sheetnames == ["안내", "① 업무 용어(매뉴얼)", "② 회사 코드", "③ 열의 회사 뜻", "④ 현장 용어", "⑤ 원천·판단 규칙", "⑥ 원천 ID 대응"]
+    assert wb["① 업무 용어(매뉴얼)"].max_row == 18 and wb["② 회사 코드"].max_row >= 237
+    assert wb["① 업무 용어(매뉴얼)"]["H2"].fill.start_color.rgb.endswith("FFFF00")
+
+
 if __name__ == "__main__":     # 맨 끝에 둔다 — 중간에 두면 그 아래 시험은 스크립트 실행(CI)에서 빠진다
     for name, fn in list(globals().items()):
         if name.startswith("test_"):

@@ -53,9 +53,9 @@ def test_generated_current():
 def test_manifest():
     c = cfg()
     man = yaml.safe_load(open(os.path.join(c.dbt_dir, "publish", "impix.yml"), encoding="utf-8"))
-    assert len(man["models"]) == 60
+    assert len(man["models"]) == 61                                         # + CommonCodeMaster(S2 공통코드 확정본, 2026-12-05)
     tables = {t["table"] for m in man["models"] for t in m["targets"]}
-    assert len(tables) == len(man["order"]) == 71
+    assert len(tables) == len(man["order"]) == 72
     lots = [m["model"] for m in man["models"] if m["noun"] == "Lot"]
     assert sorted(lots) == ["Lot", "Lot_legacy", "Lot_material", "Lot_shipped"]
     alarm = next(m for m in man["models"] if m["model"] == "Alarm")
@@ -128,6 +128,19 @@ def test_scope_rls_sql():
     assert "PlantID" not in item and "app.enterprise_id" in item
     ext = next(l for l in sql.splitlines() if l.startswith('CREATE POLICY scope_isolation ON ext."LotExt" '))
     assert 'EXISTS (SELECT 1 FROM ksx."Lot" p WHERE p."EnterpriseID" = ext."LotExt"."EnterpriseID" AND p."LotID" = ext."LotExt"."LotID")' in ext
+
+
+def test_company_codes_seed():
+    """S2 공통코드 확정본 → seed xfm.company_codes → CommonCodeMaster(회사 적용 코드, 사업장 공통) — D-13 ③(2026-12-05)."""
+    from ksxload.gen import Gen
+    g = Gen(cfg())
+    files = g.build()
+    sql = files["etl/dbt/models/impix/xfm/CommonCodeMaster.sql"]
+    assert "from {{ ref('company_codes') }} s" in sql and "where (s.apply = 'Y')" in sql and "cast('HQ' as text) as \"PlantID\"" in sql
+    seed = files["etl/dbt/seeds/impix/company_codes.csv"]
+    assert seed.startswith("code_group,group_name,") and "company_codes" in files["etl/dbt/seeds/impix/seeds.yml"]
+    m = next(e for e in g.manifest if e["model"] == "CommonCodeMaster")
+    assert m["expect_sql"] == 'select count(*) from xfm."company_codes" s where s.apply = \'Y\''
 
 
 if __name__ == "__main__":

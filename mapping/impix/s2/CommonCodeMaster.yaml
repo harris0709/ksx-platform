@@ -1,0 +1,22 @@
+# CommonCodeMaster ← S2 공통코드 확정본(company_codes.csv) — S9 D-13 ③(2026-12-05)
+# 원천 시스템이 아니라 S2 산출물(컨설턴트가 확정한 회사 공통코드)이 원천이다. ksxload gen이 seed(xfm.company_codes)로 싣고 이 명세로 변환한다.
+# 적재 대상: 회사 적용(apply=Y) 코드 — 적용 코드의 상위 코드는 automap이 함께 적용으로 둔다(분류 체계 유지).
+noun: CommonCodeMaster
+layer: core
+structure: '1:1'
+source: {system: S2, table: s2.company_codes, filter: "apply = 'Y'"}
+base: {EnterpriseID: const(IMPIX), SiteID: const(HQ), PlantID: const(HQ)}
+identity:
+- CommonCodeGroup
+- CommonCodeID
+attributes:
+  CommonCodeGroup: {from: code_group, match: manual, note: 공통코드 그룹(표준 코드 목록 이름), status: approved}
+  CommonCodeID: {from: company_code, match: manual, note: 회사 적용 코드, status: approved}
+  CommonCodeName: {from: company_name, match: manual, note: 회사에서 쓰는 이름, status: approved}
+  ParentCommonCodeGroup: {from: parent_group, match: manual, status: approved}
+  ParentCommonCodeID: {from: parent_code, match: manual, status: approved}
+  CommonCodeSequence: {from: seq, match: manual, transform: int(seq), status: approved}
+  UseIndicator: {from: apply, match: manual, transform: yn(apply), status: approved}
+  Note: {from: source, match: manual, note: 원천 코드 근거(시스템·그룹·코드), status: approved}
+extension: {}
+excluded: []

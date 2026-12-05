@@ -26,3 +26,24 @@ seeds:
       src: text
       ksx: text
       note: text
+- name: company_codes
+  config:
+    column_types:
+      code_group: text
+      group_name: text
+      scheme: text
+      code: text
+      name: text
+      name_en: text
+      seq: text
+      parent_group: text
+      parent_code: text
+      origin: text
+      apply: text
+      company_code: text
+      company_name: text
+      source: text
+      used_by: text
+      status: text
+      reason: text
+      decision: text

@@ -24,7 +24,8 @@ class Dictionary:
     def __init__(self, repo: str, cards_dir: str = "ontologies/catalog/nouns", code_map: str = "mapping/impix/s2_plan.yaml",
                  sources: str = "mapping/impix/s1/s1_config.yaml", codelist: str = "ontologies/vocab/*codelist.ttl",
                  source_codes: str = "mapping/impix/s1/s1_extract_IMPIX.json",
-                 source_views: str = "mapping/impix/s9/source_views.yaml", xref: str = "mapping/impix/xref.csv"):
+                 source_views: str = "mapping/impix/s9/source_views.yaml", xref: str = "mapping/impix/xref.csv",
+                 company_codes: str = "mapping/impix/company_codes.csv", sop_links: str = "mapping/impix/sop_links.yaml"):
         self.cards = {}
         for f in sorted(glob.glob(os.path.join(repo, cards_dir, "*.json"))):
             c = json.load(open(f, encoding="utf-8"))
@@ -110,12 +111,35 @@ class Dictionary:
                     self._words(r.get("name") or "", g)
         except (OSError, ValueError):
             pass
-        # 온톨로지 코드 목록(SKOS 한글 이름) → 그룹: '고장' → EquipmentState(DOWN 정지(고장)), '보류' → LotState(HOLD)
+        # 코드 이름 → 그룹: '고장' → EquipmentState(DOWN 정지(고장)), '보류' → LotState(HOLD).
+        # 근거는 S2 공통코드 확정본 하나(회사 적용 코드의 회사 이름·표준 이름 — D-13 ④ 2026-12-05). 확정본에 없는 그룹만 온톨로지 코드 목록(SKOS)으로.
+        self.company_codes: list[dict] = []
+        try:
+            import csv
+            self.company_codes = [r for r in csv.DictReader(open(os.path.join(repo, company_codes), encoding="utf-8")) if r.get("apply") == "Y"]
+        except OSError:
+            pass
+        covered = set()
+        for r in self.company_codes:
+            covered.add(r["group"])
+            for label in {r.get("company_name") or "", r.get("name") or ""}:
+                self._words(label, r["group"])
         for f in sorted(glob.glob(os.path.join(repo, codelist))):
             for line in open(f, encoding="utf-8"):
                 m = CONCEPT.search(line)
-                if m:
+                if m and m.group(1) not in covered:
                     self._words(m.group(2), m.group(1))
+        # 매뉴얼의 업무 용어 → 데이터(SOP 연결표 terms, S2 대조 결과 — 2026-12-05). 현업 매뉴얼은 업무 말로만 쓰므로
+        # '직접 입력 생산입고'·'양품 잔량'·'불량 유형 미상' 같은 말을 원장 값으로 잇는 근거는 연결표다.
+        self.biz: list[dict] = []
+        try:
+            for t in (yaml.safe_load(open(os.path.join(repo, sop_links), encoding="utf-8")) or {}).get("terms") or []:
+                std = str(t.get("standard") or "")
+                noun = self._card_noun(re.split(r"[.(= ]", std, 1)[0]) if std else None
+                words = [w for w in re.split(r"[\s()·,'\"]+", str(t.get("term") or "")) if len(w) >= 2]
+                self.biz.append({**t, "noun": noun, "words": words})
+        except OSError:
+            pass
         # S1 원천 테이블의 업무 의미(현장 용어) → 명사: "제조오더(생산지시)" → ProductionOrder, "착공(Track-In)" → OperationStart
         self.field: dict[str, set[str]] = {}
         try:
@@ -172,6 +196,9 @@ class Dictionary:
                     sc += 8                                           # 현장 코드가 이 명사의 코드 값
                 if any(g in self.code_words.get(t, ()) for t in terms):
                     sc += 6                                           # 질문의 말이 이 명사의 코드 이름(고장 = DOWN)
+            for b in self.biz:
+                if b["noun"] == n and self._biz_hit(b, question):
+                    sc += 7                                           # 매뉴얼 업무 용어(연결표)
             for t in terms:
                 for w, ns in self.field.items():
                     if n in ns and (t == w or (len(w) >= 2 and w in t)):
@@ -185,6 +212,32 @@ class Dictionary:
             if n in self.cards and n not in out:
                 out.append(n)
         return out[:k + len(extra or [])][: max(k, len(extra or []))]
+
+    @staticmethod
+    def _biz_hit(b: dict, question: str) -> bool:
+        """업무 용어가 질문에 있나 — '직접 입력(수기) 생산입고'는 '직접 입력 생산입고'·'수기 생산입고' 모두."""
+        q = question.replace(" ", "")
+        term = str(b.get("term") or "")
+        forms = {re.sub(r"\([^)]*\)", "", term)}
+        m = re.match(r"(.*?)(\S+)\(([^)]*)\)(.*)", term)
+        if m:                                   # 괄호 안 말이 앞말을 대신: '수기 생산입고'
+            forms.add(m.group(3) + m.group(4))
+        forms.add(re.sub(r"[()]", "", term))
+        return any(f.replace(" ", "") and f.replace(" ", "") in q for f in forms)
+
+    def biz_terms(self, question: str) -> list[str]:
+        """질문에 나온 매뉴얼 업무 용어 → 연결표의 뜻(현업 답변 → 원장 값). '기록 없음'은 판단할 수 없다고 답하게 한다."""
+        out = []
+        for b in self.biz:
+            if not self._biz_hit(b, question):
+                continue
+            if b.get("result") == "기록 없음":
+                out.append(f"업무 용어 '{b['term']}': {b.get('answer', '')} — 해당 기록이 시스템에 없다(연결표 판정: 기록 없음). 기록이 없는 내용은 지어내지 않는다"
+                           + (f" — {b['note']}" if b.get("note") else " — 이 말로 묻는 부분은 '기록이 없어 판단할 수 없음'으로 답한다"))
+            else:
+                out.append(f"업무 용어 '{b['term']}' = 원장 {b.get('standard', '')} (현업: {b.get('answer', '')})"
+                           + (f" — {b['note']}" if b.get("note") else ""))
+        return out
 
     def render(self, noun: str, card: dict) -> str:
         """get_noun_card 결과(원장 sql_tables·code_values 포함) → 짧은 사전 항목."""

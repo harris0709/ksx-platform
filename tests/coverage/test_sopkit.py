@@ -68,6 +68,16 @@ def test_links():
     assert held["standard"] == "Lot.LotState = HOLD" and "MES" in held["answer"]
 
 
+def test_term_codes():
+    """연결표 업무 용어의 원장 코드 값 ↔ 공통코드 확정본(회사 적용) 자동 대조 — 없는 코드는 오류(2026-12-05)."""
+    links = cli.load_links(CO)
+    errs, n = cli.term_codes(ROOT, CO, links)
+    assert errs == [] and n >= 7
+    bad = {"terms": [{"term": "가짜", "standard": "Lot.LotState = NOPE"}]}
+    errs, n = cli.term_codes(ROOT, CO, bad)
+    assert n == 1 and "LotState NOPE" in errs[0]
+
+
 def test_company_check():
     """IMPIX: 필수 문서 누락 0, 오류 0(표준 유효성·업무 말·연결표·초안 최신·보고서 최신)."""
     assert cli.check(STD, CO, ROOT, write=False) == 0
