@@ -263,6 +263,26 @@ def build(eng, std_dir: str, ext_dir: str | None) -> list[dict]:
         r["reason"] = ""                       # 판단 근거는 판단 열에(자동 판정 사유는 판단 전 기준이라 지움)
     for (g, c), d in dec.items():
         eng.issues.append(("오류", f"공통코드 판단 {g}/{c}", "확정본에 없는 코드에 대한 판단"))
+    # 적용 코드의 상위 코드도 적용 — 상위가 빠지면 원장 CommonCodeMaster의 상위 참조가 끊기고 분류 체계가 깨진다(2026-12-05 D-13 ③)
+    idx = {(r["group"], r["code"]): r for r in out}
+    changed = True
+    while changed:
+        changed = False
+        for r in out:
+            if r["apply"] != "Y" or not r["parent_group"]:
+                continue
+            p = idx.get((r["parent_group"], r["parent_code"]))
+            if p is None:
+                eng.issues.append(("오류", f"공통코드 {r['group']}/{r['code']}", f"상위 코드 {r['parent_group']}/{r['parent_code']}가 확정본에 없음"))
+                continue
+            if p["apply"] == "Y":
+                continue
+            if p["status"] == "제외(검토)":
+                eng.issues.append(("경고", f"공통코드 {p['group']}/{p['code']}", f"컨설턴트가 제외했으나 적용 코드 {r['group']}/{r['code']}의 상위 코드"))
+                continue
+            p.update(apply="Y", company_code=p["code"], company_name=p["name"], status="확정(자동)",
+                     reason=f"적용 코드의 상위 코드 — 분류 체계 유지({r['group']}/{r['code']})")
+            changed = True
     # 대응표가 가리키는데 표준·확장 어디에도 없는 코드 — automap check 오류와 같은 것, 여기서도 드러낸다
     for (g, c), lst in mapped.items():
         if (g, c) not in seen:

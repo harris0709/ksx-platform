@@ -5,6 +5,7 @@ order:
 - ksx.Site
 - ksx.Plant
 - ext.QualityCost
+- ksx.CommonCodeMaster
 - ksx.CustomerPartyMaster
 - ksx.Department
 - ksx.Operation
@@ -1792,5 +1793,31 @@ models:
     source: select sum(s.smpl_qty::numeric) from stg."qms__qm_iqc" s
   - column: DefectQuantity
     source: select sum(s.ng_qty::numeric) from stg."qms__qm_iqc" s
+  audit: null
+  rules: []
+- model: CommonCodeMaster
+  noun: CommonCodeMaster
+  spec: mapping/impix/s2/CommonCodeMaster.yaml
+  kind: rows
+  targets:
+  - table: ksx.CommonCodeMaster
+    columns:
+    - EnterpriseID
+    - SiteID
+    - PlantID
+    - CommonCodeGroup
+    - CommonCodeID
+    - CommonCodeName
+    - ParentCommonCodeGroup
+    - ParentCommonCodeID
+    - CommonCodeSequence
+    - UseIndicator
+    - Note
+  uk:
+  - EnterpriseID
+  - CommonCodeGroup
+  - CommonCodeID
+  expect_sql: select count(*) from xfm."company_codes" s where s.apply = 'Y'
+  sums: []
   audit: null
   rules: []

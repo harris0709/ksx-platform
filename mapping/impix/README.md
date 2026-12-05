@@ -10,7 +10,9 @@
 | `units.csv` | 단위 대응 16행(확장 단위 후보 2: N·m, cc/min) | S2 |
 | `xref.csv` | 식별 대응(회사·사업장·공장·창고→공장) | S2 |
 | `S2_공통코드확정본_IMPIX.xlsx` | **공통코드 확정본** 검토본 — 표준 공통코드 워크시트의 회사 열(적용·회사 코드값·회사 코드명) + 원천 코드 대응(코드명)·원장 사용 속성·상태(D-13) | S2 |
-| `company_codes.csv` | 공통코드 확정본(기계용) — S3 CommonCodeMaster 적재·AI 데이터 사전의 근거 | S2 |
+| `company_codes.csv` | 공통코드 확정본(기계용) — S3 CommonCodeMaster 적재(`s2/CommonCodeMaster.yaml`)·AI 데이터 사전 코드 이름의 단일 근거 | S2 |
+| `s2/CommonCodeMaster.yaml` | S2 산출물이 원천인 매핑 명세 — 공통코드 확정본(회사 적용) → 원장 CommonCodeMaster(사업장 공통) | S2·S3 |
+| `S9_AI용어사전_IMPIX.xlsx` | **AI 용어 사전** — 대화 AI 데이터 사전이 아는 말과 뜻(매뉴얼 업무 용어·회사 코드·열의 회사 뜻·현장 용어·판단 규칙·ID 대응), 현업 확인란. `python -m ksxchat.glossary`로 다시 만듦 | S9 |
 | `S2_매핑정의서_IMPIX.xlsx` | 검토본: 요약·구조매핑·속성매핑·컬럼판정·후보·코드·단위·식별·테이블판정·검사·**승인** | S2 |
 | `S2_매핑요약_IMPIX.md` | 지표와 명세 목록 | S2 |
 | `S2_승인기록.md` | 업무 승인 기록(2026-10-23 승인) | S2 |
