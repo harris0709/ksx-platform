@@ -130,7 +130,7 @@ class Dictionary:
                 if m and m.group(1) not in covered:
                     self._words(m.group(2), m.group(1))
         # 매뉴얼의 업무 용어 → 데이터(SOP 연결표 terms, S2 대조 결과 — 2026-12-05). 현업 매뉴얼은 업무 말로만 쓰므로
-        # '직접 입력 생산입고'·'양품 잔량'·'불량 유형 미상' 같은 말을 원장 값으로 잇는 근거는 연결표다.
+        # '수기 입고'·'양품 잔량'·'불량 유형 미상' 같은 말을 원장 값으로 잇는 근거는 연결표다.
         self.biz: list[dict] = []
         try:
             for t in (yaml.safe_load(open(os.path.join(repo, sop_links), encoding="utf-8")) or {}).get("terms") or []:
@@ -215,12 +215,12 @@ class Dictionary:
 
     @staticmethod
     def _biz_hit(b: dict, question: str) -> bool:
-        """업무 용어가 질문에 있나 — '직접 입력(수기) 생산입고'는 '직접 입력 생산입고'·'수기 생산입고' 모두."""
+        """업무 용어가 질문에 있나 — '수기 입고(직접 입력 생산입고)'는 '수기 입고'·'직접 입력 생산입고' 모두."""
         q = question.replace(" ", "")
         term = str(b.get("term") or "")
         forms = {re.sub(r"\([^)]*\)", "", term)}
         m = re.match(r"(.*?)(\S+)\(([^)]*)\)(.*)", term)
-        if m:                                   # 괄호 안 말이 앞말을 대신: '수기 생산입고'
+        if m:                                   # 괄호 안 말이 앞말을 대신: '직접 입력 생산입고'
             forms.add(m.group(3) + m.group(4))
         forms.add(re.sub(r"[()]", "", term))
         return any(f.replace(" ", "") and f.replace(" ", "") in q for f in forms)

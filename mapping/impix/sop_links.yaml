@@ -10,7 +10,7 @@ company: IMPIX
 
 terms:
   - {term: 보류, docs: [SOP-QA-006, SOP-IM-020], answer: "MES LOT 화면에서 상태를 '보류'로 바꾼다", source: "MES tb_lot.lot_stat = H", standard: "Lot.LotState = HOLD", result: 일치}
-  - {term: "직접 입력(수기) 생산입고", docs: [SOP-QA-006, SOP-PR-023, SOP-IM-020], answer: "연계 장애 때 생산관리팀이 ERP 생산입고 화면에 직접 입력한다(예외)", source: "ERP tb_pp_rcpt.src = MAN", standard: "ProductIncoming.ProductIncomingOriginType = MANUAL", result: 연결 추가, note: "출처 구분이 원장에 없었음 — 확장 코드 신설(2026-12-04 결정)"}
+  - {term: "수기 입고(직접 입력 생산입고)", docs: [SOP-QA-006, SOP-PR-023, SOP-IM-020], answer: "연계 장애 때 생산관리팀이 ERP 생산입고 화면에 직접 입력한다(예외)", source: "ERP tb_pp_rcpt.src = MAN", standard: "ProductIncoming.ProductIncomingOriginType = MANUAL", result: 연결 추가, note: "출처 구분이 원장에 없었음 — 확장 코드 신설(2026-12-04 결정)"}
   - {term: "MES 연계 생산입고", docs: [SOP-PR-023], answer: "포장 완료 때 MES 실적이 ERP 생산입고로 자동으로 넘어간다", source: "ERP tb_pp_rcpt.src = MES", standard: "ProductIncomingOriginType = MES", result: 연결 추가}
   - {term: "MES 도입 전 이력", docs: [SOP-PR-023], answer: "MES 도입 전에 ERP로 옮겨 넣은 생산입고", source: "ERP tb_pp_rcpt.src = HIST", standard: "ProductIncomingOriginType = LEGACY", result: 연결 추가}
   - {term: 양품수량, docs: [SOP-IM-019], answer: "MES LOT 화면의 수량 — 공정을 마칠 때 총생산량에서 불량을 뺀 값, 출고는 빠지지 않는다", source: "MES tb_lot.cur_qty", standard: "Lot.ProducedQuantity(양품)", result: 뜻 정정, note: "명세의 '현재 양품 잔량'을 양품수량으로 정정(2026-12-04)"}
