@@ -283,7 +283,9 @@ search_eval:
     # 산업 표준 SOP 체계 적용본(2026-12-04) — 표준 원본(standards/sop)을 IMPIX 값으로 적용한 문서
     - {id: D15, collection: documents, query: "계획보전은 언제 몇 시간 하나", expected: ["SOP-EQ-033"]}
     - {id: D16, collection: documents, query: "MES 마지막 공정 완공 양품과 ERP 생산입고 대사", expected: ["SOP-PR-023"]}
-    - {id: D17, collection: documents, query: "보류 LOT을 ERP에 수기 입고한 예외 처리", expected: ["SOP-QA-006", "SOP-PR-023"], must_not: ["SOP-QA-006@1"]}
+    # D17(2026-12-06 갱신): 매뉴얼을 업무 말로 다시 쓰면서 SOP-IM-020 6절에 '보류 LOT 입고·출하 금지, 수기 입고로 우회 금지'가 생겨 검색 2위로 올라왔다.
+    # 이 질문(처리 규칙)의 정답은 금지 조항을 가진 QA-006·IM-020 — PR-023(대사로 수기 입고를 찾는 절차)은 D16이 맡는다.
+    - {id: D17, collection: documents, query: "보류 LOT을 ERP에 수기 입고한 예외 처리", expected: ["SOP-QA-006", "SOP-IM-020"], must_not: ["SOP-QA-006@1"]}
     - {id: D18, collection: documents, query: "양품 잔량과 재고는 어떻게 다른가", expected: ["SOP-IM-019"]}
     - {id: D19, collection: documents, query: "장기 체화 재고 판단 기준", expected: ["SOP-IM-022"]}
     - {id: D20, collection: documents, query: "재고 실사 차이 조정 승인", expected: ["SOP-IM-021"]}

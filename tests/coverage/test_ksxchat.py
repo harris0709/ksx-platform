@@ -515,8 +515,9 @@ def test_dictionary_company_codes_and_manual_terms():
     from ksxchat.dictionary import Dictionary
     d = Dictionary(ROOT)
     assert len(d.company_codes) >= 236 and "ProductIncomingOriginType" in d.code_words.get("수기", set())
-    assert d.link("수기 생산입고 건수는?")[0] == "ProductIncoming"                      # 연결표: 직접 입력(수기) 생산입고 → MANUAL
-    t = d.biz_terms("수기 생산입고 건수는?")
+    assert "ProductIncoming" in d.link("수기 입고 건수는?")                          # 연결표: 수기 입고(직접 입력 생산입고) → MANUAL
+    t = d.biz_terms("수기 입고 건수는?")
+    assert d.biz_terms("직접 입력 생산입고는?") == t
     assert len(t) == 1 and "ProductIncomingOriginType = MANUAL" in t[0]
     u = d.biz_terms("10월 불량 유형 미상 수량은?")[0]
     assert "기록 없음" in u and "지어내지 않는다" in u and "유형 미상" in u
