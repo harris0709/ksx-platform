@@ -294,6 +294,7 @@ def test_s8_plan_and_documents():
     """계획: 평가 사례(명사 카드 = S1 질의 155건)·문서·탐색 확인이 실제 명사·문서와 맞는다. 문서 청크 500~800자, 폐기 판 포함."""
     import json
     import glob
+    import yaml
     from ksxkg import sync as S
     cfg = _s8_cfg()
     s = S.settings(cfg)
@@ -312,7 +313,9 @@ def test_s8_plan_and_documents():
         m, body = S.front_matter(open(f, encoding="utf-8").read())
         docs.setdefault(m["doc_id"], []).append((str(m["version"]), m["status"]))
         assert all(len(t) <= 800 for _, t in S.chunks(body, 500, 800))
-    assert sorted(docs["SOP-DC-001"]) == [("2", "폐기"), ("3", "현행")] and len(docs) == 36       # 산업 표준 SOP 체계 적용(2026-12-04)
+    assert sorted(docs["SOP-DC-001"]) == [("2", "폐기"), ("3", "현행")] and len(docs) == 36       # 산업 표준 매뉴얼 체계(2026-12-04·05)
+    lmap = yaml.safe_load(open(os.path.join(ROOT, "mapping", "impix", "sop_links.yaml"), encoding="utf-8"))["docs"]
+    assert set(lmap) == set(docs) and "Equipment:DCM-02" in lmap["SOP-DC-001"]["links"]                    # 연결 정보는 연결표에
     assert sorted(docs["SOP-EQ-010"]) == [("1", "폐기"), ("2", "현행")]
     for c in by["documents"]:
         assert set(c["expected"]) <= set(docs)
@@ -456,14 +459,16 @@ def test_s8_templates():
     import yaml
     from ksxkg import sync as S
     T = os.path.join(ROOT, "mapping", "_template")
-    for f in ("s8_plan.yaml", "S8_승인기록_양식.md", "S8_판단사항_결정카드_양식.md", "sop_양식.md"):
+    for f in ("s8_plan.yaml", "S8_승인기록_양식.md", "S8_판단사항_결정카드_양식.md", "sop_양식.md", "sop_links_양식.yaml"):
         assert os.path.exists(os.path.join(T, f)), f
     tp = yaml.safe_load(open(os.path.join(T, "s8_plan.yaml"), encoding="utf-8"))
     ip = yaml.safe_load(open(os.path.join(ROOT, "mapping", "impix", "s8_plan.yaml"), encoding="utf-8"))
     assert set(tp["sync"]) == set(ip["sync"]) and set(tp["search_eval"]) == set(ip["search_eval"])
     assert {c["collection"] for c in tp["search_eval"]["cases"]} == {"noun_cards", "nodes", "cases", "documents"}
     m, body = S.front_matter(open(os.path.join(T, "sop_양식.md"), encoding="utf-8").read())
-    assert {"doc_id", "version", "status", "title", "links"} <= set(m) and "## 1." in body
+    assert {"doc_id", "version", "status", "title", "owner"} <= set(m) and "links" not in m and "## 9." in body   # 매뉴얼은 업무 말로만(2026-12-05)
+    lt = yaml.safe_load(open(os.path.join(T, "sop_links_양식.yaml"), encoding="utf-8"))
+    assert {"terms", "docs"} <= set(lt) and ip["sync"]["collections"]["documents"]["links"].endswith("sop_links.yaml")
     assert os.path.exists(os.path.join(ROOT, "docs", "S8_속성그래프벡터인덱스_실행가이드.docx"))
 
 

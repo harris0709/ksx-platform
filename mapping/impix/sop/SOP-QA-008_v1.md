@@ -1,15 +1,14 @@
 ---
 doc_id: SOP-QA-008
 version: 1
-status: 현행
+status: 폐기
 title: 수입검사 기준
 effective: 2024-03-04
-owner: D210
-standard: STD-MM-02
-nouns: [SupplierInspectionResult, CorrectiveActionRequest, CorrectiveActionResult, VendorPartyMaster, GoodsReceipt]
-links: [VendorPartyMaster:V001, VendorPartyMaster:V003, ItemMaster:IMP-A100, ItemMaster:CON-3P, ItemMaster:PCB-EWP24]
+owner: 품질보증파트
 ---
 # 수입검사 기준
+
+이 판은 2026-12-05부로 폐기되었다. 현행 판은 SOP-QA-008 제2판이다.
 
 ## 1. 적용 범위
 
@@ -21,4 +20,10 @@ links: [VendorPartyMaster:V001, VendorPartyMaster:V003, ItemMaster:IMP-A100, Ite
 
 ## 3. 부적합 처리
 
-불합격 LOT은 반품 또는 선별 후 사용으로 처리하고, 공급사에 시정조치요청(CAR)을 발행한다. 공급사는 14일 안에 원인과 대책을 회신해야 하며, 회신 후 다음 3회 입고는 강화 검사를 한다. 같은 공급사·품목에서 부적합이 3개월 안에 반복되면 공급사 평가에 반영한다. 생산 라인이나 고객 단계에서 발견된 부품 불량도 같은 절차로 CAR을 발행한다.
+불합격 입고분은 반품하거나 선별 후 사용으로 처리하고, 공급사에 시정조치를 요구한다. 공급사는 14일 안에 원인과 대책을 회신해야 하며, 회신 뒤 다음 3회 입고는 강화 검사를 한다. 같은 공급사·품목에서 부적합이 3개월 안에 반복되면 공급사 평가에 반영한다. 생산 라인이나 고객 단계에서 발견된 부품 불량도 같은 방법으로 공급사에 시정조치를 요구한다.
+
+## 개정 이력
+
+| 판 | 일자 | 내용 |
+|---|---|---|
+| 1 | 2024-03-04 | 제정 |

@@ -1069,11 +1069,19 @@ def resolve_links(links: list[str], kg: dict, cards: dict) -> tuple[list[str], l
 def document_items(cfg: Config, s: dict, cards: dict, kg: dict) -> tuple[dict, list[dict]]:
     conf = s["collections"].get("documents") or {}
     lo, hi = conf.get("chunk", [500, 800])
+    # 연결표(문서별 명사·개체) — 현업 매뉴얼은 업무 말로만 쓰고 데이터 연결은 연결표에 둔다(2026-12-05). 머리말 links가 있으면 그것을 쓴다
+    lmap = {}
+    if conf.get("links"):
+        lp = os.path.join(cfg.repo, conf["links"])
+        lmap = ((yaml.safe_load(open(lp, encoding="utf-8")) or {}).get("docs") or {}) if os.path.exists(lp) else {}
     items, docs = {}, []
     for f in sorted(glob.glob(os.path.join(cfg.repo, conf.get("dir", "documents"), "*.md"))):
         meta, body = front_matter(open(f, encoding="utf-8").read())
         if not meta.get("doc_id"):
             continue
+        ln = lmap.get(meta["doc_id"]) or {}
+        meta.setdefault("links", ln.get("links"))
+        meta.setdefault("nouns", ln.get("nouns"))
         iris, missing = resolve_links(meta.get("links"), kg, cards)
         parts = chunks(body, lo, hi)
         docs.append({"file": os.path.relpath(f, cfg.repo), "doc_id": meta["doc_id"], "version": str(meta.get("version", "")),

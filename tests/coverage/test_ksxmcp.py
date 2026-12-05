@@ -319,7 +319,7 @@ def test_lot_yield_and_id_map():
 
 
 def test_rule_basis_resolves_company_sop():
-    """규칙 근거 조항(2026-12-04): 산업 표준 SOP 번호·절 → IMPIX 현행 SOP 조항(사내 문서는 sop_values clauses로 절을 옮긴다)."""
+    """규칙 근거 조항: 산업 표준 매뉴얼 번호·절 → IMPIX 현행 매뉴얼 조항(표준 대응·절 대응은 연결표 sop_links.yaml — 2026-12-05)."""
     ctx = _ctx(["P1"])
     b = {x["standard"]: x for x in ontology.rule_basis(ctx, "R-021")}
     assert b["STD-WI-DC"]["doc_id"] == "SOP-DC-001" and b["STD-WI-DC"]["clause"] == "3" and "3회 이상" in b["STD-WI-DC"]["text"]

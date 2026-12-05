@@ -39,7 +39,8 @@ sync:
         <고객 클레임 명사>: {<상태 속성>: [<종결 코드값>]}
         CorrectiveActionRequest: {related: CorrectiveActionResult}
     documents:
-      dir: mapping/<기업 소문자>/sop   # SOP·규정(머리말 doc_id·version·status·links) — mapping/_template/sop_양식.md
+      dir: mapping/<기업 소문자>/sop   # 업무 운영 매뉴얼(머리말 doc_id·version·status) — mapping/_template/sop_양식.md
+      links: mapping/<기업 소문자>/sop_links.yaml   # 연결표(문서별 명사·개체) — mapping/_template/sop_links_양식.yaml
       chunk: [500, 800]
   terms: {}                          # 명사 카드 업무 용어 — 자동 수집에 더해 현업이 넣는 말. 예) Personnel: [퇴직자]
   terms_max_values: 40               # 참조 개체 이름·코드 레이블이 이보다 많으면 넣지 않는다
