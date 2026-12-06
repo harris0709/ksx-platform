@@ -3207,23 +3207,13 @@
 "Q-SC01-20": [
 {
 "PlantID": "P1",
-"code": "1100",
-"system": "ERP"
-},
-{
-"PlantID": "P1",
-"code": "IMP1",
-"system": "MES"
+"erp_code": 1100.0,
+"mes_code": "IMP1"
 },
 {
 "PlantID": "P2",
-"code": "1200",
-"system": "ERP"
-},
-{
-"PlantID": "P2",
-"code": "IMP2",
-"system": "MES"
+"erp_code": 1200.0,
+"mes_code": "IMP2"
 }
 ],
 "Q-SC02-01": [
