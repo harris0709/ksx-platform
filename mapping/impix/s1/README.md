@@ -22,7 +22,7 @@ docker compose --profile tools run --rm s1-tools scenarios --config mapping/impi
 |---|---|---|
 | `s1_config.yaml` | 원천 접속, 코드 마스터, 수작업 관계, 품질 점검, 테이블별 명사 1차 추정, 시나리오 | 3~7 |
 | `scenarios.yaml` | 시나리오 7종 목적·흐름·KPI, **업무 질의서 155건**(KPI 연결 55건), 실습 데이터 사건 EV1~EV11(정답지) | 1~3 |
-| `kpi_catalog.yaml` | **전사 KPI 34종** 정의(산식·단위·주기·표준 명사·원천·공백)와 산출 SQL | KPI |
+| `kpi_catalog.yaml` | **전사 KPI 35종** 정의(산식·단위·주기·표준 명사·원천·공백)와 산출 SQL | KPI |
 | `S1_KPI정의서_IMPIX.xlsx` | KPI 정의서·산출값(8~10월)·월별 비교·일별 추이·명사-KPI 매트릭스·공백·Extension·산출 SQL | KPI |
 | `s1_kpi_IMPIX.json` | KPI 산출값 원자료(S7 규칙·S9 평가 기준값) | → S7·S9 |
 | `source/legacy_queries.sql` | 고객사에서 받은 리포트·인터페이스 SQL(암묵 관계 근거) | 7 |
@@ -32,12 +32,12 @@ docker compose --profile tools run --rm s1-tools scenarios --config mapping/impi
 | `S1_업무질의서_IMPIX.xlsx` | 질의서 155건(유형·판단 기준·필요 명사·관련 KPI·기대 답), KPI별 질의 | 2 |
 | `S1_시나리오정의서_IMPIX.docx` | 시나리오 7종 정의, 대상 명사·원천 대응, 공백·Extension 후보, 승인란 | 1, 3 |
 
-## KPI 34종
+## KPI 35종
 
 | 영역 | KPI |
 |---|---|
 | 생산관리 — 생산현황 | PR01 공정별 일/월 생산실적, PR02 재공재고(WIP), PR03 양품율(직행률), PR04 공정별 불량금액, PR05 품질 실패비용 |
-| 생산관리 — 설비관리현황 | EQ01 표준 UPM 대비 분당 생산성, EQ02 양품율, EQ03 작업시간, EQ04 MTBF, EQ05 MTTR, EQ06 시간가동율, EQ07 성능가동율, EQ08 OEE |
+| 생산관리 — 설비관리현황 | EQ01 표준 UPM 대비 분당 생산성, EQ02 양품율, EQ03 작업시간, EQ04 MTBF, EQ05 MTTR, EQ06 시간가동율, EQ07 성능가동율, EQ08 OEE, EQ09 설비가동율(가동/계획시간 — 2026-12-06 결정 45) |
 | 품질관리 — 품질현황 | QM01 고객 부적합 건수, QM02 일정 준수율, QM03 Line 중단 Claim·필드 반송, QM04 Q-COST, QM05 공정 PPM, QM06 불량 유형별 폐기, QM07 불량 손실액, QM08 협력업체 불량건수, QM09 수입검사 PPM |
 | SCM — PSI | SC01 수요예측 정확도, SC02 판매계획준수율, SC03 생산계획준수율, SC04 자재충족율, SC05 제조 리드타임, SC06 재고 보유일수, SC07 재고회전율, SC08 재고정확도, SC09 장기 체화 재고 비율 |
 | 고객서비스 | CS01 납기이행율, CS02 품절율, CS03 결품율 |

@@ -42,6 +42,6 @@ MCP 클라이언트(stdio) 설정 예 — 클레임은 클라이언트가 검증
 | 시험 | 어디서 | 내용 |
 |---|---|---|
 | `tests/coverage/test_ksxmcp.py` | CI verify | 범위 규칙(OPA와 같음)·SQL/SPARQL 사전 거부·KPI 규칙·스키마 = 구현 = 계약 |
-| `python -m ksxmcp kpi-check` | CI s3-load | 원장 KPI 34종 vs S1 값 — 다르면 사유(결정 카드·S3 정제) 필수 |
+| `python -m ksxmcp kpi-check` | CI s3-load | 원장 KPI 35종 vs S1 값 — 다르면 사유(결정 카드·S3 정제) 필수 |
 | `python -m ksxmcp contract` | CI s3-load | 도구 계약 35건(정답 = 조회 계정 + 세션 범위로 산출한 answers.json) |
 | `tests/mcp/smoke_stdio.py` | CI s3-load | 서버 5개 stdio 기동·도구 목록·호출, 세션 함수 우회 거부, 클레임 없으면 기동 거부 |
