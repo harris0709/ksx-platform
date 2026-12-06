@@ -144,7 +144,7 @@ questions:
   - { id: Q-SC03-19, sc: SC03, type: 집계, q: "규격 이탈 측정값을 검증결과코드로 분류하면 몇 건씩인가?", criteria: "OVER_USL / UNDER_LSL / NO_DATA", nouns: [TraceParameter, CommonCodeMaster] }
   - { id: Q-SC03-20, sc: SC03, type: 진단, q: "금형온도 이상 전 24시간에 점진 상승 징후가 있었나?", criteria: "이상 시작 전 구간 추세", nouns: [TraceParameter], answer: "징후 없음: 직전 24시간 평균 210℃·최대 225℃(정상), 10-02 06:00에 237℃로 급등 후 계속 상승" }
   # ---------------- SC04 설비 상태 변경 ----------------
-  - { id: Q-SC04-01, sc: SC04, type: 집계, q: "10월 설비별 가동률(가동시간/계획시간)은?", criteria: "상태 가동 / (전체 - 비가동 계획)", nouns: [EquipmentState, Equipment] }
+  - { id: Q-SC04-01, sc: SC04, type: 집계, q: "10월 설비별 가동률(가동시간/계획시간)은?", criteria: "상태 가동 / (전체 - 비가동 계획) = 표준 설비가동율 EQ09(결정 2-10)", nouns: [EquipmentState, Equipment], kpi: [EQ09] }
   - { id: Q-SC04-02, sc: SC04, type: 집계, q: "고장 건수와 정지시간이 가장 많은 설비는?", criteria: "상태 고장 구간 합", nouns: [EquipmentState, Equipment], answer: "정지시간 DCM-02 4시간 38분(4건). 건수는 WSH-01·CNC-05도 4건" }
   - { id: Q-SC04-03, sc: SC04, type: 진단, q: "DCM-02 고장의 원인 코드와 정지시간은?", criteria: "고장 구간의 오류코드", nouns: [EquipmentState, Alarm], answer: "E03 온도이상 2건(10-04 1.5h, 10-05 1h10m), E06·E01 각 1건" }
   - { id: Q-SC04-04, sc: SC04, type: 조회, q: "현재 설비 상태와 미해제 알람은?", criteria: "최신 상태, 해제 일시 없음", nouns: [EquipmentState, Alarm], answer: "미해제 알람: CNC-03 진동 경고(A202, 10-15 14:20)" }

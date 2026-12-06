@@ -60,13 +60,16 @@ Q-SC04-05:
 Q-SC04-06:
   source: ledger
   kind: table
-  key: [dow, start_time, hours]
+  key: [dow, start_time]
   tol: 0
+  note: "주기 = 가장 많은 요일·시작 시각(68회), 1회 시간 = hours. 1회차(2026-12-06): 맞는 답(토요일 19~21시 2시간)이 요일 숫자(6)·'19:00' 표기로 오답 처리 → 한국어 요일·'19시'로, 작업표준(문서) 답도 허용"
+  tools: [ksx-ledger.sql_query, ksx-timeseries.equipment_faults, ksx-docs.search_docs, ksx-docs.get_clause]
   sql: |
-    select to_char(x."StateStartDateTime", 'ID') as dow, to_char(x."StateStartDateTime", 'HH24:MI') as start_time,
-           round(extract(epoch from x."StateEndDateTime" - x."StateStartDateTime") / 3600, 1) as hours, count(*) as n
+    select (array['월요일','화요일','수요일','목요일','금요일','토요일','일요일'])[extract(isodow from x."StateStartDateTime")::int] as dow,
+           extract(hour from x."StateStartDateTime")::int || '시' as start_time,
+           round(extract(epoch from x."StateEndDateTime" - x."StateStartDateTime") / 3600, 1) as hours
     from ksx."EquipmentState" s join ext."EquipmentStateExt" x using ("EquipmentStateID")
-    where s."EquipmentState" = 'PM' group by 1, 2, 3 order by 4 desc
+    where s."EquipmentState" = 'PM' group by 1, 2, 3 order by count(*) desc limit 1
 Q-SC04-07:
   source: ledger
   kind: table

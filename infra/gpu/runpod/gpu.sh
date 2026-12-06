@@ -9,7 +9,7 @@
 # IP·PORT: RunPod 콘솔 → Pod → Connect → "SSH over exposed TCP"의 root@<IP> -p <PORT>
 set -euo pipefail
 OSSH=/c/Windows/System32/OpenSSH
-SSH="$OSSH/ssh.exe"; SCP="$OSSH/scp.exe"
+SSH="$OSSH/ssh.exe"; SCP="$OSSH/scp.exe"   # scp -O: 구식(SCP) 방식 — SFTP가 없는 Pod에서 최신 scp가 멈췄다(2026-12-06)
 [ -x "$SSH" ] || { SSH=ssh; SCP=scp; }
 KEY="${RUNPOD_KEY:-${USERPROFILE:-$HOME}/.ssh/runpod_ed25519}"
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -22,7 +22,7 @@ case "$cmd" in
   up)
     need
     "$SSH" "${opts[@]}" -p "$port" "root@$ip" "mkdir -p /workspace/ksx-gpu"
-    "$SCP" "${opts[@]}" -P "$port" "$HERE/tei_compat.py" "$HERE/setup.sh" "$HERE/idle_stop.sh" "root@$ip:/workspace/ksx-gpu/"
+    "$SCP" -O "${opts[@]}" -P "$port" "$HERE/tei_compat.py" "$HERE/setup.sh" "$HERE/idle_stop.sh" "root@$ip:/workspace/ksx-gpu/"
     "$SSH" "${opts[@]}" -p "$port" "root@$ip" "bash /workspace/ksx-gpu/setup.sh"
     echo "다음: bash $0 tunnel $ip $port  (새 창에서, 열어 둔 채로)";;
   tunnel)
@@ -33,7 +33,7 @@ case "$cmd" in
   llm)
     need; key="${4:?모델 키 — infra/gpu/runpod/models.tsv}"
     "$SSH" "${opts[@]}" -p "$port" "root@$ip" "mkdir -p /workspace/ksx-gpu"
-    "$SCP" "${opts[@]}" -P "$port" "$HERE/llm.sh" "$HERE/llm_activity.sh" "$HERE/models.tsv" "root@$ip:/workspace/ksx-gpu/"
+    "$SCP" -O "${opts[@]}" -P "$port" "$HERE/llm.sh" "$HERE/llm_activity.sh" "$HERE/idle_stop.sh" "$HERE/models.tsv" "root@$ip:/workspace/ksx-gpu/"
     "$SSH" "${opts[@]}" -p "$port" "root@$ip" "bash /workspace/ksx-gpu/llm.sh $key";;
   llmcheck)
     curl -fsS "http://127.0.0.1:${LLM_PORT:-8000}/v1/models"; echo

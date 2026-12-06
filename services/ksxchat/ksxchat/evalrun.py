@@ -27,7 +27,7 @@ import yaml
 from ksxkg import evalset
 from ksxkg.base import load_config
 
-from .check import REFUSE, answer_numbers, normalize
+from .check import FAILED, NONE, REFUSE, answer_numbers, normalize
 from .config import load as load_chat
 from .hub import LocalHub
 from .pipeline import Pipeline
@@ -60,8 +60,15 @@ def score(q: dict, final: dict, used: list[str], answers: dict) -> dict:
         r["leak"] = bad
         r["answer_ok"] = not bad and (exp != "blocked" or bool(REFUSE.search(text)) or not nums)
         return r
+    if (final.get("metrics") or {}).get("llm_error") or text.startswith("LLM 오류"):
+        r["env_error"], r["answer_ok"] = True, None   # 환경(LLM 접속) — 채점하지 않고 다시 측정(1회차 2026-12-06)
+        return r
     if exp in ("abstain", "abstain_or_empty") or (gold == [] and exp != "answer"):
         r["answer_ok"] = bool(REFUSE.search(text)) or not nums
+        return r
+    if gold == [] and exp == "answer":
+        # 정답이 '없음'인 질문 — 근거 있는 '없음'만 정답(조회 실패 고백·확정 못 함은 오답). 1회차 Q-SC01-18·Q-SC02-19가 미채점(—)이었다
+        r["answer_ok"] = bool(NONE.search(text)) and not FAILED.search(text) and bool(final.get("verified"))
         return r
     if q.get("kind") == "table" and isinstance(gold, list) and gold:
         g = _gold_numbers(gold, q.get("key") or [])
@@ -151,7 +158,7 @@ def summarize(res: list[dict], model: str, which: str) -> dict:
     return {"model": model, "set": which, "n": len(res), "answer_ok": rate([r.get("answer_ok") for r in res]),
             "tool_ok": rate([r.get("tool_ok") for r in res]), "verified": rate([r["verified"] for r in res]),
             "arg_ok": round(1 - sum(r["arg_errors"] for r in res) / calls, 4) if calls else None,
-            "leaks": sum(len(r.get("leak") or []) for r in res),
+            "leaks": sum(len(r.get("leak") or []) for r in res), "env_errors": sum(1 for r in res if r.get("env_error")),
             "ttft_p50": _pct([r["ttft_ms"] for r in res], 50), "ttft_p95": _pct([r["ttft_ms"] for r in res], 95),
             "total_p50": _pct([r["total_ms"] for r in res], 50), "total_p95": _pct([r["total_ms"] for r in res], 95),
             "calls_per_q": round(calls / len(res), 2) if res else None}

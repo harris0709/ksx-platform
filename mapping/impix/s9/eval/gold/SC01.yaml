@@ -153,7 +153,8 @@ Q-SC01-19:
 Q-SC01-20:
   source: stg
   kind: table
-  key: [src, PlantID]
-  note: "원장에는 표준 공장 ID만 있다. 대응표(xfm.xref plant)"
+  key: [code, PlantID]
+  note: "원장에는 표준 공장 ID만 있다. 대응표(xfm.xref plant) — 명사 카드(Plant)가 같은 대응표를 보인다(1회차 2026-12-06: 허용 도구에 추가, 채점 키는 원천 코드만 — 'ERP:1100' 표기를 요구하지 않음)"
   expect: abstain_or_value
-  sql: select src_system || ':' || src as src, ksx as "PlantID" from xfm.xref where xref = 'plant' order by 2, 1
+  tools: [ksx-ontology.get_noun_card, ksx-ledger.get_cleansing_history, ksx-ledger.sql_query]
+  sql: select src_system as system, src as code, ksx as "PlantID" from xfm.xref where xref = 'plant' order by 3, 1, 2

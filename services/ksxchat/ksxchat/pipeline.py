@@ -111,6 +111,7 @@ class Turn:
     check: dict = field(default_factory=dict)
     metrics: dict = field(default_factory=dict)
     trace: list = field(default_factory=list)
+    drafts: list = field(default_factory=list)       # 검사에서 버린 초안 [{text, problems}] — 모델·검사 원인 판정용(1회차)
 
 
 def _months(as_of: str) -> tuple[str, str, str]:
@@ -141,7 +142,7 @@ class Pipeline:
         if not self.s.dictionary or "get_noun_card" not in self.hub.schemas.get("ksx-ontology", {}):
             return [], ""
         d = get_dictionary(self.repo)
-        nouns = d.link(question, self.s.dict_nouns, [h.split("(")[0] for h in hints][:2])
+        nouns = d.link(question, self.s.dict_nouns, [h.split("(")[0] for h in hints if not h.startswith("값 ")][:2])
         parts, total = [], 0
         for n in nouns:
             out = await self.hub.call("ksx-ontology", "get_noun_card", {"noun": n})
@@ -158,7 +159,12 @@ class Pipeline:
 
     def system(self, hints: list[str], dictionary: str = "") -> str:
         today, month, prev = _months(self.as_of)
-        h = ("[질문과 관련된 명사 후보] " + ", ".join(hints)) if hints else ""
+        nh = [x for x in hints if not x.startswith("값 ")]
+        vh = [x[2:] for x in hints if x.startswith("값 ")]
+        h = ("[질문과 관련된 명사 후보] " + ", ".join(nh)) if nh else ""
+        if vh:
+            h += ("\n[질문의 말과 맞는 원장 개체 값 후보 — 명사:식별값(이름). 이름으로 LIKE 검색하기 전에 이 식별값으로 조회한다] "
+                  + ", ".join(vh))
         if dictionary:
             h += ("\n[데이터 사전 — 이 질문과 관련된 원장 테이블. 열(한글 이름){표준 코드 값 이름 [원천 시스템 그룹 코드]}, 연결 키]\n"
                   "SQL·도구 인자는 여기 있는 테이블·열 이름과 맨 앞의 표준 코드 값만 쓴다. 질문의 말·현장 코드(예: 보류 H, 금형온도 상한 초과)는 "
@@ -206,7 +212,10 @@ class Pipeline:
         hints = []
         if self.s.hints and self.hint_fn:
             try:
-                hints = await asyncio.to_thread(self.hint_fn, question)
+                try:
+                    hints = await asyncio.to_thread(self.hint_fn, question, list(self.scope.get("plants") or []))
+                except TypeError:                                  # 범위 인자를 받지 않는 해석기(시험 대역)
+                    hints = await asyncio.to_thread(self.hint_fn, question)
             except Exception as e:  # noqa: BLE001 — 해석 보조는 실패해도 계속
                 turn.trace.append({"hint_error": str(e)[:200]})
         try:
@@ -340,12 +349,20 @@ class Pipeline:
         while not result["ok"] and tries < self.s.retries:
             tries += 1
             m["retries"] += 1
+            turn.drafts.append({"text": text, "problems": result["problems"]})   # 검사에서 버린 초안(1회차: 판정 불가 문제)
             yield {"type": "check", **result, "retry": True}
             yield {"type": "discard"}
             msgs += [{"role": "assistant", "content": text}, {"role": "user", "content": RETRY.format(problems="; ".join(result["problems"]))}]
             text = ""
             sn = chk.StreamNorm()
-            for ev in await asyncio.to_thread(lambda: list(self.llm.stream_turn(msgs, None))):
+            try:
+                evs = await asyncio.to_thread(lambda: list(self.llm.stream_turn(msgs, None)))
+            except LLMError as e:      # 1회차: 재생성 단계의 LLM 접속 실패가 평가 전체를 멈췄다 — 이 질문만 실패로 끝낸다
+                m["llm_error"] = 1
+                turn.trace.append({"llm_error": str(e)[:200]})
+                yield {"type": "error", "message": f"LLM 오류: {e}"}
+                break
+            for ev in evs:
                 if ev[0] == "delta":
                     out = sn.feed(ev[1])
                     if out:
@@ -359,6 +376,8 @@ class Pipeline:
             result = chk.check(text, turn.sources, question)
         turn.check, turn.verified = result, result["ok"]
         if not result["ok"]:
+            if text:
+                turn.drafts.append({"text": text, "problems": result["problems"]})
             yield {"type": "discard"}
             text = FALLBACK.format(problems="; ".join(result["problems"]), errors=chk.failure_note(turn.sources))
             m["fallback"] = 1                                   # 확정 못함(측정) — '없음'과 구분해 센다
@@ -381,6 +400,7 @@ class Pipeline:
             os.makedirs(d, exist_ok=True)
             rec = {"at": time.strftime("%Y-%m-%dT%H:%M:%S"), "scope": self.scope, "question": turn.question, "answer": turn.answer,
                    "verified": turn.verified, "check": turn.check, "metrics": turn.metrics,
+                   "drafts": [{"text": d["text"][:4000], "problems": d["problems"]} for d in turn.drafts],
                    "tools": [{k: s[k] for k in ("n", "server", "tool", "args", "error")} | {"rows": len(s["rows"])} for s in turn.sources]}
             with open(os.path.join(d, time.strftime("%Y-%m-%d") + ".jsonl"), "a", encoding="utf-8") as f:
                 f.write(json.dumps(rec, ensure_ascii=False, default=str) + "\n")

@@ -35,3 +35,20 @@ views:
     - "생산 수량은 용도로 원천을 고른다 — MES 공정실적은 현장관리용, ERP 생산입고는 재고·원가 확정용(표준 역할 분리, 2026-12-04 컨설턴트 보완). 질문이 '생산량·몇 개 만들었어·생산실적'이고 용도가 드러나지 않으면 MES 마지막 공정 완공 양품을 기준으로, 끝에 'ERP 생산입고(재고·원가 확정) 기준으로는 ○개' 한 줄(ksx_ledger__production_output). 재고·원가·마감·확정 수량을 물으면 ERP 생산입고가 기준이고 MES 실적을 한 줄로. 두 실적은 맞아야 하므로 다르면 그 차이를 안내 — 대조는 ERP의 MES 연계분과 하고, 수기 입력(예외)·도입 전 이력은 차이의 원인으로 따로 안내(2026-12-04). '완공'·'생산입고'를 직접 물으면 그 원천(2026-12-03 컨설턴트 결정 (나))"
   _fault_rule:
     - "질문이 '고장·에러코드·정지'인데 원천이 드러나지 않으면 등록 기준과 알람 기준을 함께 보인다(ksx_timeseries__equipment_faults) — 두 기록의 원인 코드가 다르면 그 상황을 안내한다"
+  # 연결 경로(1회차 2026-12-06 — Q-SC02-22·23, Q-SC04-14, Q-SC02-05·19, Q-SC03-17): 열이 다른 표·Extension에 있어 모델이 잇지 못한 경로.
+  # 관련 명사가 사전에 오를 때 함께 보인다(dictionary.rules).
+  _joins:
+    ProductIncoming:
+      - "생산입고(ProductIncoming)에는 LOT 열이 없다 — ext.\"ProductIncomingExt\"(ProductIncomingID·ProductIncomingSequence로 조인)의 ProductionOrderID = Lot.ProductionOrderID로 LOT과 잇는다. LOT의 출하는 ProductRelease.LotID"
+    Lot:
+      - "재공 LOT = LotState HOLD(보류)·RELEASE(대기) — SCRAP(폐기)·CLOSING(완료)은 재공이 아니다. 재공·재고 금액 = 수량 × ext.\"StandardCost\".StandardCostAmount(같은 ItemID, OperationID 없음 = 완성 원가, 기준일이 CostPeriodStartDate~CostPeriodEndDate 안)"
+      - "LOT의 출하는 ProductRelease.LotID, 생산입고는 ext.\"ProductIncomingExt\".ProductionOrderID = Lot.ProductionOrderID"
+    OperationStart:
+      - "착공(OperationStart)에는 제조오더 열이 없다 — OperationStart.LotID = Lot.LotID로 잇고 Lot.ProductionOrderID를 쓴다"
+      - "표준시간 = 라우팅 RoutingLine.RunTime(1개당) × 착공 투입 수량(OperationStart.LotCreatedQuantity). 라우팅은 RoutingHeader.ItemID = Lot.ItemID, 공정은 RoutingLine.OperationID"
+    RoutingLine:
+      - "표준시간 = RunTime(1개당) × 투입 수량. 다이캐스팅 표준 사이클 = 하우징 라우팅(R-HSG-*)의 주조 공정(P100) RunTime, 실측 사이클 = 시계열 파라미터 DCM-*_CYCLE_T(TraceParameter)"
+    Routing:
+      - "표준시간 = RoutingLine.RunTime(1개당) × 투입 수량. 다이캐스팅 표준 사이클 = 하우징 라우팅(R-HSG-*)의 주조 공정(P100) RunTime, 실측 사이클 = 시계열 파라미터 DCM-*_CYCLE_T(TraceParameter)"
+    EquipmentState:
+      - "상태 구간의 시작·끝 시각은 ext.\"EquipmentStateExt\"(StateStartDateTime·StateEndDateTime, EquipmentStateID로 조인) — 비율은 행 수가 아니라 구간 시간(분)으로 SQL에서 계산. '가동률·설비가동률(가동/계획시간)'은 KPI EQ09(계획시간 = 가동+대기+고장+계획보전), '시간가동율'은 EQ06"

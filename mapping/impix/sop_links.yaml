@@ -22,6 +22,7 @@ terms:
   - {term: "고장 정지", docs: [SOP-EQ-010, SOP-EQ-034], answer: "작업자가 MES에 등록한 정지 구간과 정지 원인", source: "MES tb_eqp_stat.stat_cd = 3, err_cd", standard: "EquipmentState = DOWN, ErrorCode", result: 일치}
   - {term: "정지 원인 '온도 이상'", docs: [SOP-EQ-010], answer: "정지 등록 화면의 원인 '온도 이상'", source: "MES err_cd = E03", standard: "EquipmentErrorCode EQ-003", result: 일치}
   - {term: "금형온도 상한 초과 알람", docs: [SOP-EQ-010, SOP-DC-001], answer: "온도 이상에 속하는 알람", source: "MES ALM_CD = A101", standard: "EquipmentErrorCode EQ-003-01(EQ-003 하위)", result: 일치, note: "재고 거래 유형 A101(실사 조정 감소)과 다른 목록"}
+  - {term: "설비가동률(가동률)", docs: [SOP-EQ-034], answer: "가동시간 ÷ 계획시간(가동+대기+고장+계획보전) — 대기·계획보전도 계획시간에 넣는다", source: "MES 설비 상태 이력 tb_eqp_stat stat_cd 1 ÷ (1+2+3+4, 셋업 5)", standard: "KPI EQ09(EquipmentState 구간 시간, ext.EquipmentStateExt)", result: 연결 추가, note: "시간 가동률(EQ06, 부하시간 = 가동+고장+셋업)과 다르다(2026-12-06 결정)"}
   - {term: 계획보전, docs: [SOP-EQ-033], answer: "토요일 19시 MES 설비 상태를 '계획보전'으로 바꾼다", source: "MES tb_eqp_stat.stat_cd = 4", standard: "EquipmentState = PM", result: 일치}
   - {term: 불량·보류창고, docs: [SOP-IM-020, SOP-QA-006], answer: "2공장 불량·보류창고", source: "ERP 창고 W900", standard: "WarehouseLocation W900(2공장)", result: 일치}
   - {term: 스펙아웃, docs: [SOP-DC-001, SOP-EQ-010], answer: "설비 조건이 규격을 벗어나 MES가 표시한 것", source: "MES 설비 파라미터 이력(규격 이탈 판정)", standard: "TraceParameter 판정", result: 일치}
@@ -85,7 +86,7 @@ docs:
     links: ['Department:D130', 'Equipment:DCM-01', 'Equipment:DCM-02', 'Equipment:CNC-03', 'Equipment:LKT-01']
   SOP-EQ-034:
     standard: STD-EQ-03
-    standard_version: 2
+    standard_version: 3
     basis: 참조 작성
     nouns: [Equipment, OperationEquipment, EquipmentParameter, EquipmentState, OperationEnd]
     links: ['Department:D130', 'Equipment:DCM-01', 'Equipment:CNC-01', 'Equipment:ASM-01', 'Equipment:LKT-01']

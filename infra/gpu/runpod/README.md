@@ -22,6 +22,10 @@ S9 개발·검증용 GPU는 RunPod 시간제로 쓴다(`mapping/impix/S9_판단�
 6. 도구가 GPU를 쓰게: `export EMBED_URL=http://host.docker.internal:8082 RERANK_URL=http://host.docker.internal:8082`
    → `cd infra/docker-compose && docker compose --profile tools run --rm -e S5_PLAN -e EMBED_URL -e RERANK_URL s5-tools sync`
 7. 끝나면 **⋮ → Terminate Pod**(Stop 아님 — 멈춘 Pod도 디스크 요금이 나간다). 잊어도 30분 유휴면 스스로 멈춘다(그 뒤 Terminate).
+   - 대화 AI(S9)만 쓸 때(임베딩은 PC): 3 대신 `gpu.sh llm <IP> <PORT> <모델 키>` — **유휴 자동 정지도 함께 켜진다**(2026-12-06부터).
+     출력에 `⚠ 유휴 자동 정지가 Pod를 멈출 수 없음`이 보이면 자동 정지가 동작하지 않으니 끝날 때 반드시 직접 Terminate.
+   - 확인: `gpu.sh log <IP> <PORT>`의 `---` 아래(idle.log) 첫 줄 "유휴 자동 정지 시작"
+   - 볼륨 없이 띄운 Pod는 가상환경·모델이 없어 `llm` 첫 실행이 15~20분(vLLM 설치 + 모델 받기) — 정상
 
 ## 종료 점검표 (개발·검증 끝날 때 — D-1)
 결과가 PC·GitHub에 있는지 → (미세조정했다면) 결과물 내려받기 → Pod 삭제 → 볼륨 `ksx-models` 삭제 → SSH 키 회수(Credentials) → 다음 달 청구서 0 확인.
@@ -33,3 +37,6 @@ S9 개발·검증용 GPU는 RunPod 시간제로 쓴다(`mapping/impix/S9_판단�
 | `gpu.sh up` 접속 거부 | Pod가 아직 뜨는 중 / TCP 22 미노출 | 1~2분 뒤 다시, 템플릿에 TCP 22 노출 확인 |
 | 도구에서 `임베딩 서버 접속 실패 host.docker.internal` | 터널이 127.0.0.1에만 열림 | `GPU_BIND=0.0.0.0 bash …/gpu.sh tunnel …`(Windows 방화벽 허용 확인) |
 | 30분 뒤 Pod가 멈춤 | 유휴 자동 정지(정상) | 콘솔에서 Start → `gpu.sh up` 다시(1분) |
+| Pod가 며칠 켜져 있음(2026-12-06 실측 3일·약 $66) | `gpu.sh llm`만 쓰면 자동 정지가 켜지지 않았음 / 요청이 없으면 유휴가 0분으로 셈 | 둘 다 고침 — `llm`이 자동 정지를 켜고, 시작 시각부터 센다. 경고(⚠)가 나오면 직접 Terminate |
+| `gpu.sh up`·`llm`이 `Warning: Permanently added` 뒤 멈춤 | 새 Pod의 SSH에 SFTP가 없어 최신 scp가 대기 | `scp -O`(구식 방식)로 고침 — 예전 스크립트면 Ctrl+C 후 최신으로 |
+| 평가에서 `LLM 접속 실패 … Network is unreachable` | 터널을 열기 전에 평가 시작 | 창 B 터널(`GPU_BIND=0.0.0.0`)을 먼저 열고 `llmcheck` 후 평가 — 이제 그 문항만 '환경'으로 적고 계속 |

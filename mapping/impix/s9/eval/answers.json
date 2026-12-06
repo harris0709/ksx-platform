@@ -3207,19 +3207,23 @@
 "Q-SC01-20": [
 {
 "PlantID": "P1",
-"src": "ERP:1100"
+"code": "1100",
+"system": "ERP"
 },
 {
 "PlantID": "P1",
-"src": "MES:IMP1"
+"code": "IMP1",
+"system": "MES"
 },
 {
 "PlantID": "P2",
-"src": "ERP:1200"
+"code": "1200",
+"system": "ERP"
 },
 {
 "PlantID": "P2",
-"src": "MES:IMP2"
+"code": "IMP2",
+"system": "MES"
 }
 ],
 "Q-SC02-01": [
@@ -5246,10 +5250,9 @@
 ],
 "Q-SC04-06": [
 {
-"dow": 6.0,
+"dow": "토요일",
 "hours": 2.0,
-"n": 68.0,
-"start_time": "19:00"
+"start_time": "19시"
 }
 ],
 "Q-SC04-07": [

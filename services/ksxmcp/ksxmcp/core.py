@@ -183,3 +183,26 @@ def db_error(e: DbError) -> ToolError:
 
 def yaml_load(path: str):
     return yaml.safe_load(open(path, encoding="utf-8"))
+
+
+def cleansing_notice(ctx: Context, nouns, where: str | None = None) -> dict | None:
+    """0행 결과의 명사(표)에 S3 정제로 보정·격리된 원천 행이 있으면 건수를 알린다 — 원장에는 이미 고친 값만 있어
+    원천 문제(고아 참조·단위 오류 값 …)를 원장 조회로 물으면 0행 → '없음'이 된다(1회차 Q-SC02-13·Q-SC03-07, 2026-12-06).
+    where: row_data 조건(예: 파라미터 하나). 정제 기록을 읽을 수 없으면 None(안내일 뿐 — 결과는 그대로)."""
+    names = sorted({n for n in nouns if n and re.fullmatch(r"\w+", n)})
+    if not names:
+        return None
+    vals = ", ".join("'" + n + "'" for n in names)
+    sql = (f"select split_part(model, '_', 1) as noun, rule_id, action, count(*) as n from audit.cleansing_history "
+           f"where split_part(model, '_', 1) in ({vals})" + (f" and {where}" if where else "") + " group by 1, 2, 3 order by 1, 2")
+    try:
+        rows = ledger_rows(ctx, sql)
+    except Exception:  # noqa: BLE001 — 안내일 뿐
+        return None
+    if not rows:
+        return None
+    tot = sum(int(r["n"]) for r in rows)
+    first = rows[0]
+    return {"rows": rows, "note": f"이 0행은 정제 후 원장 기준 — S3 정제로 원천 {tot}행이 보정·격리됨("
+            + ", ".join(f"{r['noun']} {r['rule_id']} {r['action']} {r['n']}행" for r in rows[:6])
+            + f"). 원천의 문제(고아 참조·이상값 등)를 묻는 질문이면 get_cleansing_history(noun='{first['noun']}')로 확인한다"}

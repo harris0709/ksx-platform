@@ -330,6 +330,45 @@ def test_rule_basis_resolves_company_sop():
     assert ontology.rule_basis(ctx, "A-001") == []
 
 
+def test_round1_tool_guidance():
+    """시스템 검증 1회차(2026-12-06) 도구 보강 — 없는 ID는 not_found, 열 제안에 소속 표, LIKE 조건 값 확인, 정제 격리 안내."""
+    from ksxmcp import core
+    ctx = _ctx(["P1"])
+    seen = []
+
+    def fake(_ctx, sql, **kw):
+        seen.append(sql)
+        if "ilike '%200E%'" in sql:
+            return [{"v": "H261005A1"}]
+        if "cleansing_history" in sql:
+            return [{"noun": "Lot", "rule_id": "R04", "action": "nullify", "n": 3}] if "'Lot'" in sql else []
+        if 'like' in sql.lower() and '"OperationName"' in sql:
+            return []
+        return []
+    old_l, old_c, old_cat = ledger.ledger_rows, core.ledger_rows, ledger.catalog
+    ledger.ledger_rows, core.ledger_rows = fake, fake
+    ledger.catalog = lambda c: {"ksx.EquipmentState": ["EquipmentStateID", "EquipmentState"],
+                                "ext.EquipmentStateExt": ["EquipmentStateID", "StateStartDateTime", "StateEndDateTime"]}
+    try:
+        try:
+            ledger.need_value(ctx, 'ksx."Lot"', "LotID", "200EA", "LOT ID")
+            raise AssertionError("없는 LOT ID인데 통과")
+        except ToolError as e:
+            assert e.code == "not_found" and e.detail["suggest"] == ["H261005A1"]
+        sg = ledger.suggest(ctx, 'column "StateStartDateTime" does not exist')
+        assert 'ext."EquipmentStateExt"."StateStartDateTime"' in sg, sg
+        ledger.table_columns = (lambda c, q, f=ledger.table_columns: {'ksx."OperationEquipment"': ["OperationName", "PlantID"]})
+        miss = ledger.unmatched_values(ctx, 'SELECT * FROM ksx."OperationEquipment" WHERE "OperationName" ILIKE \'%CNC 가공%\'')
+        assert miss == {"OperationName": ["%CNC 가공%"]}, miss
+        cl = core.cleansing_notice(ctx, ["Lot", "ProductionOrder"])
+        assert cl and "R04" in cl["note"] and "get_cleansing_history(noun='Lot')" in cl["note"]
+        assert core.cleansing_notice(ctx, ["Equipment"]) is None
+    finally:
+        ledger.ledger_rows, core.ledger_rows, ledger.catalog = old_l, old_c, old_cat
+        import importlib
+        importlib.reload(ledger)
+
+
 if __name__ == "__main__":     # 맨 끝에 둔다 — 중간에 두면 그 아래 시험은 스크립트 실행(CI)에서 빠진다
     for name, fn in list(globals().items()):
         if name.startswith("test_"):

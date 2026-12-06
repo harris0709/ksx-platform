@@ -25,6 +25,15 @@ nohup env HF_HOME="$HF_HOME" /workspace/venv-vllm/bin/vllm serve "$hf" --served-
 # 유휴 자동 정지와 함께: LLM 요청이 있으면 last_request를 갱신한다(임베딩 요청만 보던 것을 보완)
 pkill -f llm_activity.sh 2>/dev/null || true
 nohup bash "$W/llm_activity.sh" >/dev/null 2>&1 &
+# 유휴 자동 정지는 LLM만 올려도 반드시 켠다 — 전에는 gpu.sh up(임베딩)에서만 켜져, 임베딩을 PC로 옮긴 뒤
+# llm만 올린 Pod가 3일 동안 켜져 있었다(2026-12-06). 정지 수단(runpodctl·Pod ID)이 없으면 크게 알린다.
+pkill -f idle_stop.sh 2>/dev/null || true
+nohup env LAST_FILE="$W/last_request" bash "$W/idle_stop.sh" > "$W/idle.log" 2>&1 &
+if command -v runpodctl >/dev/null && [ -n "${RUNPOD_POD_ID:-}" ]; then
+  echo "[llm] 유휴 자동 정지 켜짐: ${IDLE_MIN:-30}분 무요청이면 Pod 정지(Pod $RUNPOD_POD_ID) — 끝나면 콘솔에서 Terminate"
+else
+  echo "[llm] ⚠ 유휴 자동 정지가 Pod를 멈출 수 없음(runpodctl 또는 RUNPOD_POD_ID 없음) — 끝나면 반드시 콘솔에서 Terminate"
+fi
 echo "[llm] 올리는 중(처음은 모델 받기 — 크기에 따라 5~20분) — 진행: tail -f $W/llm.log"
 for i in $(seq 1 240); do
   if curl -fsS http://127.0.0.1:8000/v1/models >/dev/null 2>&1; then echo "[llm] 준비됨: $(curl -fsS http://127.0.0.1:8000/v1/models | head -c 200)"; nvidia-smi --query-gpu=name,memory.used,memory.total --format=csv,noheader; exit 0; fi
