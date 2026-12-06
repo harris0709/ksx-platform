@@ -28,7 +28,7 @@ def test_standard_set():
         assert "\n## 작성·보완 가이드" in s["body"] and "보유 문서 점검" in s["body"], sid
         assert set(cli.PARAM.findall(manual)) == {p["name"] for p in s["meta"].get("params") or []}, sid
         assert cli.it_marks(manual) == [], (sid, cli.it_marks(manual))
-        assert s["meta"]["version"] == 2
+        assert s["meta"]["version"] == (3 if sid == "STD-EQ-03" else 2), sid   # EQ-03 3판: 설비가동률·시간 가동률 구분(2026-12-06)
 
 
 def test_it_marks():
@@ -99,14 +99,14 @@ def test_word_markdown():
 
 
 def test_links_xlsx(tmp_path=None):
-    """SOP 연결표 Excel: 시트 5개, 문서 36 · 업무 용어 17 · 회사 기준값(현업 결정 대상 23), 현업 확인란은 노란 칸."""
+    """SOP 연결표 Excel: 시트 5개, 문서 36 · 업무 용어 18 · 회사 기준값(현업 결정 대상 23), 현업 확인란은 노란 칸."""
     import tempfile
     from openpyxl import load_workbook
     from sopkit import links_xlsx
     out = links_xlsx.build(STD, CO, str(tmp_path or tempfile.mkdtemp()))
     wb = load_workbook(out)
     assert wb.sheetnames == ["안내", "① 문서 대응", "② 업무 용어 대조", "③ 회사 기준값", "④ 연결 개체"]
-    assert wb["① 문서 대응"].max_row == 37 and wb["② 업무 용어 대조"].max_row == 18 and wb["④ 연결 개체"].max_row == 37
+    assert wb["① 문서 대응"].max_row == 37 and wb["② 업무 용어 대조"].max_row == 19 and wb["④ 연결 개체"].max_row == 37
     p = wb["③ 회사 기준값"]
     assert sum(1 for r in p.iter_rows(min_row=2, values_only=True) if r[8] == "현업 결정 대상") == 23
     t = wb["② 업무 용어 대조"]

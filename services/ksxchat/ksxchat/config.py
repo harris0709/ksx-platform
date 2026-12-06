@@ -61,7 +61,22 @@ def hint_fn(plan: str, repo: str, k: int = 5):
         return None
     q, emb = Qdrant(s["qdrant"], s.get("qdrant_key", "")), Embedder(s["embed"], s["dim"], s["batch"])
 
-    def fn(question: str) -> list[str]:
-        hits = q.search("noun_cards", emb([question])[0], k, None)
-        return [f"{h['payload'].get('noun')}({h['payload'].get('ko')})" for h in hits]
+    def fn(question: str, plants: list[str] | None = None) -> list[str]:
+        vec = emb([question])[0]
+        hits = q.search("noun_cards", vec, k, None)
+        out = [f"{h['payload'].get('noun')}({h['payload'].get('ko')})" for h in hits]
+        # 개체 값 후보(nodes 색인) — 질문의 말 → 원장 값(1회차 Q-SC01-03: 'CNC 가공' → Operation:P200을 몰라 공정명 LIKE로 0행).
+        # 범위 밖 공장의 개체는 알려 주지 않는다(plant 없는 개체 = 사업장 공통). 색인이 없으면 명사 후보만.
+        try:
+            vals = []
+            for h in q.search("nodes", vec, 8, None):
+                pl = h.get("payload") or {}
+                if plants and pl.get("plant") and pl["plant"] not in plants:
+                    continue
+                if pl.get("key"):                                    # key = 명사:식별값(예: Operation:P200)
+                    vals.append(f"값 {pl['key']}" + (f"({pl['name']})" if pl.get("name") else ""))
+            out += vals[:3]
+        except Exception:  # noqa: BLE001
+            pass
+        return out
     return fn

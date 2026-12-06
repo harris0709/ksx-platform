@@ -13,7 +13,7 @@ import re
 
 from ksxkg.base import DbError
 
-from .core import Context, ToolError, db_error, ledger_rows, result
+from .core import Context, ToolError, cleansing_notice, db_error, ledger_rows, result
 
 TS = re.compile(r"^\d{4}-\d{2}-\d{2}([ T]\d{2}:\d{2}(:\d{2})?)?$")
 
@@ -178,6 +178,10 @@ select min(t) as start, max(t) as "end", count(*) as n, round(max(v), 3) as max,
 from g group by grp order by 1"""
     res = {"parameter_resolved": note} if note else {}
     rows = _rows(ctx, sql)
+    if not rows:
+        cl = cleansing_notice(ctx, ["TraceParameter"], "row_data->>'ParameterID' = " + _lit(p["ParameterID"]))
+        if cl:
+            res.update({"cleansing": cl["rows"], "cleansing_note": cl["note"]})
     if with_lots:
         # 이탈 측정이 그 설비에서 LOT 가공(착공~완공) 중에 있었던 LOT — S7 R-020(스펙아웃 LOT)과 같은 판단
         lots = _rows(ctx, f"""

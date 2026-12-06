@@ -284,6 +284,9 @@ class Dictionary:
             out += self.views.get("_yield_rule") or []
         if {"Lot", "LotInventory", "Inventory", "ProductRelease"} & set(nouns):
             out += self.views.get("_inventory_rule") or []
+        joins = self.views.get("_joins") or {}
+        for n in nouns:                                  # 연결 경로(1회차 2026-12-06) — 다른 표·Extension에 있는 열
+            out += [x for x in joins.get(n) or [] if x not in out]
         return out
 
 

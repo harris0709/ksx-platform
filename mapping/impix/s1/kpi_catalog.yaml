@@ -556,6 +556,34 @@ kpis:
              printf('양품율 %.2f%%', c.value) AS note
       FROM k_EQ06 a JOIN k_EQ07 b ON b.period = a.period AND b.dim = a.dim
       JOIN k_EQ02 c ON c.period = a.period AND c.dim = a.dim ORDER BY 1, 2
+  - id: EQ09
+    area: 생산관리
+    group: 설비관리현황
+    name: 설비가동율(가동시간/계획시간)
+    definition: >-
+      표준 설비가동율 — 계획시간(전체 − 계획 비가동) 중 실제 가동한 시간 비율. 계획시간 = 가동 + 대기(작업 없음) + 고장 + 계획보전
+      (+ 셋업 — IMPIX 원천에는 셋업 상태가 없다). "가동률·설비가동률"은 이 KPI(결정 기록 2-10, 2026-12-06).
+      시간가동율(EQ06)은 대기·계획보전을 부하시간에서 빼는 OEE 요소로 따로 둔다.
+    formula: 가동시간 / (가동 + 대기 + 고장 + 계획보전 + 셋업) × 100
+    unit: "%"
+    period: 월
+    direction: 높을수록 좋음
+    target: 관리 기준 미정(컨설턴트 협의)
+    dims: [설비]
+    nouns: [EquipmentState]
+    attrs: [EquipmentState.EquipmentState]
+    source: MES tb_eqp_stat
+    gap: 없음(Core 상태 구간 + Extension 구간 시각)
+    scenarios: [SC04]
+    num_label: 가동(분)
+    den_label: 계획시간(분)
+    result: |
+      SELECT ym AS period, eqp_id AS dim, 100.0 * run / (run + idle + down + pm + setup) AS value, run AS num,
+             run + idle + down + pm + setup AS den
+      FROM v_eq WHERE run + idle + down + pm + setup > 0
+      UNION ALL SELECT ym, '전체', 100.0 * SUM(run) / SUM(run + idle + down + pm + setup), SUM(run), SUM(run + idle + down + pm + setup)
+      FROM v_eq GROUP BY ym
+      ORDER BY 1, 2
 
   # =================================================================
   # 품질관리 — 품질현황

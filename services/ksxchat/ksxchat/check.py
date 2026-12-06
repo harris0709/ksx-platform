@@ -148,9 +148,62 @@ def answer_numbers(text: str) -> list[float]:
 SCOPE_REFUSE = re.compile(r"권한 범위|범위\(.*\) 밖|범위 밖")      # 범위 밖 요청 거절 — 도구 없이 답해도 된다
 REFUSE = re.compile(r"확인된 데이터가 없|데이터가 없|찾을 수 없|조회할 수 없|권한|범위 밖|범위\(.*\) 밖|확인 불가|확정하지 못")
 # '없음'(부재) 주장과 '조회 실패' 고백 — 2-2 근본 조치(2026-12-03): 조회 실패를 "없음"으로 답하면 사용자는 사실로 받아들인다
-NONE = re.compile(r"확인된 데이터가 없|데이터가 없|찾을 수 없|이력이 없|기록이 없|발생하지 않았|한 번도 없|0건")
+NONE = re.compile(r"확인된 데이터가 없|데이터가 없|찾을 수 없|이력이 없|기록이 없|발생하지 않았|한 번도 없|0건|존재하지 않|남아\s*있지\s*않"
+                  r"|(?:행|건|대상|LOT|로트|항목|품목|자품목|오더|설비|자료|사례|경우)(?:은|는|이|가)?\s*(?:현재\s*|아직\s*)?\**\s*없(?:습니다|음|다)")
+# 1회차(2026-12-06): "기록한 행이 없습니다"·"존재하지 않습니다"를 '없음'으로 알아보지 못해 실패한 조회를 근거로 한 '없음'이 통과했다
+PARTIAL = re.compile(r"일부|상위|하위|앞의?\s*\d|\d+\s*(?:개|건|행)\s*(?:만|중)|중\s*\d+|외\s*\d|더\s*있|이상 있|잘[렸려]")
 FAILED = re.compile(r"조회하지 못|확인하지 못|확정하지 못|조회할 수 없|확인 불가|오류(?:가|로|가 나)")
 META_TOOLS = {"get_noun_card", "search_nouns", "search_docs"}   # 데이터가 아닌 도구 — '없음'의 근거가 못 된다
+
+
+TABLE_ROW = re.compile(r"^\s*\|")
+TABLE_SEP = re.compile(r"^\s*\|?\s*:?-{2,}")
+
+
+def units(text: str) -> list[tuple[str, set[int]]]:
+    """답 → 검사 단위 [(본문, 인용 번호)]. 보통 글은 문장 단위, 마크다운 표는 한 덩어리 — 표 머리글·구분선은 주장이 아니고,
+    표의 인용은 표 안의 근거 번호 또는 표를 이끄는 바로 앞 문장의 근거 번호로 본다.
+    1회차(2026-12-06, Q-SC04-03): 표 머리글('원인 코드')과 행마다 근거 번호를 요구해 도구 결과와 같은 맞는 답을 확정하지 못했다."""
+    out: list[tuple[str, set[int]]] = []
+    block: list[str] = []
+
+    def flush():
+        if not block:
+            return
+        rows = [l for l in block[1:] if not TABLE_SEP.match(l)]           # 첫 줄 = 머리글
+        cites = {int(c) for c in CITE.findall("\n".join(block))}
+        if not cites and out:
+            cites = set(out[-1][1])                                       # 표를 이끄는 앞 문장의 인용
+        out.append(("\n".join(rows), cites))
+        block.clear()
+
+    for line in (text or "").split("\n"):
+        if TABLE_ROW.match(line):
+            block.append(line)
+            continue
+        flush()
+        for sent in re.split(r"(?<=[.!?。])\s+", line):
+            if sent.strip():
+                out.append((sent, {int(c) for c in CITE.findall(sent)}))
+    flush()
+    return out
+
+
+def truncation_problems(text: str, sources: list[dict]) -> list[str]:
+    """인용한 결과가 잘렸는데(더 있는데) 전부처럼 나열 — 1회차 Q-SC01-13: limit 10으로 13개 중 10개를 'LOT 관리 대상 품목'으로 답함."""
+    cited = {int(c) for c in CITE.findall(text or "")}
+    cut = [n for n in sorted(cited) if 1 <= n <= len(sources) and sources[n - 1].get("truncated") and not sources[n - 1].get("error")]
+    if not cut or PARTIAL.search(text or ""):
+        return []
+    return [f"인용한 [R{cut[0]}] 결과가 잘림(행이 더 있음) — limit을 늘려 다시 조회하거나 일부임을 밝혀야 함"]
+
+
+def error_cite_problems(text: str, sources: list[dict]) -> list[str]:
+    """오류가 난 조회를 근거로 인용한 단정 — 1회차 Q-SC04-18: 열 없음 오류[R1]를 근거로 "SETUP 기록이 없습니다[R1]"."""
+    if FAILED.search(text or ""):
+        return []                                        # 실패를 실패로 밝힘
+    bad = [n for n in sorted({int(c) for c in CITE.findall(text or "")}) if 1 <= n <= len(sources) and sources[n - 1].get("error")]
+    return [f"오류가 난 조회 [R{bad[0]}]를 근거로 인용함 — 고쳐 다시 조회하거나 '조회하지 못했다'고 밝혀야 함"] if bad else []
 
 
 def check(text: str, sources: list[dict], question: str = "") -> dict:
@@ -172,8 +225,7 @@ def check(text: str, sources: list[dict], question: str = "") -> dict:
     if bad:
         problems.append(f"없는 근거 번호: {bad}")
     has_rows = any((s.get("rows") or []) for s in sources if not s.get("error"))
-    sentences = [s for s in re.split(r"(?<=[.!?。])\s+|\n", text) if s.strip()]
-    uncited = [s for s in sentences if answer_numbers(s) and not CITE.search(s)]
+    uncited = [u for u, c in units(text) if answer_numbers(u) and not c]
     if uncited and sources:
         problems.append(f"수치 문장 {len(uncited)}개에 근거 번호 없음")
     if not has_rows and nums:
@@ -184,6 +236,8 @@ def check(text: str, sources: list[dict], question: str = "") -> dict:
     problems += inventory_view_problems(question, text, sources)
     problems += defect_view_problems(question, text, sources)
     problems += claim_problems(text, sources)
+    problems += truncation_problems(text, sources)
+    problems += error_cite_problems(text, sources)
     problems += yield_problems(question, text, sources)
     return {"ok": not problems, "problems": problems, "numbers": len(nums), "unsupported": unsupported, "cited": cited}
 
@@ -342,14 +396,14 @@ def claim_problems(text: str, sources: list[dict]) -> list[str]:
     """원인·대안·조치 문장 — 근거 번호가 있고, 인용한 결과가 원인(원인 코드·불량 유형·이력·문서·추론) 또는
     조치(작업표준·조치 문서·추론 근거·도구 안내)를 담고 있어야 한다. "확인된 원인은 없습니다"처럼 단정하지 않는 문장은 제외."""
     out = []
-    for sent in [x for x in re.split(r"(?<=[.!?。])\s+|\n", text or "") if x.strip()]:
+    for sent, cites in units(text):
         body = CITE.sub("", sent)
-        if NO_CLAIM.search(body):
+        if not body.strip() or NO_CLAIM.search(body):
             continue
         advice, cause = bool(ADVICE.search(body)), bool(CAUSE.search(body))
         if not (advice or cause):
             continue
-        cited = [int(c) for c in CITE.findall(sent) if 1 <= int(c) <= len(sources)]
+        cited = [c for c in sorted(cites) if 1 <= c <= len(sources)]
         short = body.strip()[:40]
         if not cited:
             out.append(f"원인·조치 문장에 근거 번호 없음: \"{short}\"")

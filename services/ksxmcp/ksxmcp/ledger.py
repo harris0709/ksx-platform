@@ -16,7 +16,7 @@ import re
 
 from ksxkg.base import DbError
 
-from .core import Context, ToolError, db_error, ledger_rows, result, yaml_load
+from .core import Context, ToolError, cleansing_notice, db_error, ledger_rows, result, yaml_load
 
 WRITE = re.compile(r"\b(insert|update|delete|merge|truncate|alter|drop|create|grant|revoke|copy|vacuum|analyze|"
                    r"reindex|cluster|lock|comment|call|do|set|reset|refresh|listen|notify|prepare|execute|discard)\b", re.I)
@@ -182,6 +182,7 @@ def fix_idents(sql: str, cat: dict) -> str:
 
 EQ_LIT = re.compile(r'"(\w+)"\s*(?:=|<>|!=)\s*\'([^\']*)\'')
 IN_LIT = re.compile(r'"(\w+)"\s+(?:not\s+)?in\s*\(([^)]*)\)', re.I)
+LIKE_LIT = re.compile(r'"(\w+)"\s+(i?like)\s+\'([^\']*)\'', re.I)   # 1회차 Q-SC01-03: 공정명 LIKE '%CNC%' 0행을 '없음'으로
 
 
 def source_code_literals(ctx: Context, sql: str) -> list[str]:
@@ -266,7 +267,15 @@ def suggest(ctx: Context, msg: str) -> list[str]:
     name = m.group(1).split(".")[-1]
     cat = catalog(ctx)
     pool = list(cat) + sorted({c for cs in cat.values() for c in cs})
-    return difflib.get_close_matches(name, pool, n=5, cutoff=0.5)
+    out = []
+    for x in difflib.get_close_matches(name, pool, n=5, cutoff=0.5):
+        if x in cat:
+            out.append(x)
+            continue
+        # 열 이름은 소속 표와 함께 — 1회차 Q-SC04-18: 없다는 열(StateStartDateTime)을 표 없이 제안해 같은 표로 다시 부름(ext 확장 표에 있음)
+        owners = [t for t, cs in cat.items() if x in cs]
+        out += [f'{t.split(".", 1)[0]}."{t.split(".", 1)[1]}"."{x}"' for t in owners[:2]] or [x]
+    return out[:6]
 
 
 def table_columns(ctx: Context, sql: str) -> dict:
@@ -310,6 +319,14 @@ def sql_query(ctx: Context, sql: str, limit: int = DEFAULT_LIMIT) -> dict:
             prov["unmatched_values"] = miss
             prov["absence"] = ("조건 값이 원장에 없음: " + ", ".join(f"{c} {', '.join(repr(v) for v in vs)}" for c, vs in miss.items())
                                + " — 이 0행은 '데이터 없음'의 근거가 아니다. filter_values의 실제 값으로 다시 조회하거나 '조건 값을 확인하지 못했다'고 답한다")
+        try:
+            tabs = table_columns(ctx, s)
+        except Exception:  # noqa: BLE001
+            tabs = {}
+        cl = cleansing_notice(ctx, [t.split(".", 1)[-1].strip('"') for t in tabs])
+        if cl:
+            prov["cleansing"] = cl["rows"]
+            prov["cleansing_note"] = cl["note"]
     return result(rows[:limit], prov, ctx.scope.describe(), len(rows) > limit)
 
 
@@ -317,20 +334,21 @@ COND = re.compile(r'(?:"?(\w+)"?\s*\.\s*)?"(\w+)"\s*(?:=|<>|!=|\bin\s*\(|\blike\
 
 
 def unmatched_values(ctx: Context, sql: str) -> dict:
-    """0행 결과의 조건 값(열 = '값', 열 in ('값', …)) 중 그 열에 한 번도 없는 값 → {열: [값]}. 조회 계정·RLS로 보므로
+    """0행 결과의 조건 값(열 = '값', 열 in ('값', …), 열 like '패턴') 중 그 열에 한 번도 없는 값 → {열: [값]}. 조회 계정·RLS로 보므로
     범위 밖 값도 '없음'(사용자에게는 확인할 수 없는 값). 각 값이 있는데 조합이 0행이면 빈 사전 — 그것은 진짜 '없음'."""
     tabs = table_columns(ctx, sql)
     pairs = [(m.group(1), m.group(2)) for m in EQ_LIT.finditer(sql)]
     for m in IN_LIT.finditer(sql):
         pairs += [(m.group(1), v) for v in re.findall(r"'([^']*)'", m.group(2))]
+    pairs = [(c, v, "=") for c, v in pairs] + [(m.group(1), m.group(3), m.group(2).lower()) for m in LIKE_LIT.finditer(sql)]
     out: dict = {}
-    for col, v in pairs[:12]:
+    for col, v, op in pairs[:12]:
         tab = next((t for t, cols in tabs.items() if col in cols), None)
         if not tab or v in out.get(col, []):
             continue
         lit = "'" + v.replace("'", "''") + "'"
         try:
-            hit = ledger_rows(ctx, f'select 1 as x from {tab} where cast("{col}" as text) = {lit} limit 1')
+            hit = ledger_rows(ctx, f'select 1 as x from {tab} where cast("{col}" as text) {op} {lit} limit 1')
         except DbError:
             continue
         if not hit:
@@ -562,6 +580,8 @@ def lot_quantity(ctx: Context, lotID: str | None = None, itemID: str | None = No
     출고수량은 ERP 출고(ProductRelease ← erp.tb_sd_dlv), 재고는 ERP LOT 재고(LotInventory ← erp.tb_mm_stock_lot)가 기준."""
     if not lotID and not itemID:
         raise ToolError("invalid_args", "lotID 또는 itemID 중 하나는 필요")
+    need_value(ctx, 'ksx."Lot"', "LotID", lotID, "LOT ID")
+    need_value(ctx, 'ksx."ItemMaster"', "ItemID", itemID if not lotID else None, "품목 ID")
     lit = lambda v: "'" + str(v).replace("'", "''") + "'"
     w = f'k."LotID" = {lit(lotID)}' if lotID else f'k."ItemID" = {lit(itemID)}'
     sql = f"""
@@ -671,6 +691,22 @@ order by 1, y.q desc nulls last"""
     return result(rows, prov, ctx.scope.describe(), False)
 
 
+def need_value(ctx: Context, table: str, col: str, value, label: str):
+    """ID 인자가 원장(범위 안)에 있는지 — 없으면 0행 대신 not_found(+ 비슷한 값). 1회차 Q-SC02-18: lot_yield(lotID="200EA")가
+    0행을 돌려줘 "데이터가 없습니다"로 답함(LOT 크기를 ID로 넣음)."""
+    if value in (None, ""):
+        return
+    v = str(value).replace("'", "''")
+    try:
+        if ledger_rows(ctx, f'select 1 as x from {table} where "{col}" = \'{v}\' limit 1'):
+            return
+        near = [r["v"] for r in ledger_rows(ctx, f'select distinct "{col}" as v from {table} where "{col}" ilike \'%{v[:4]}%\' order by 1 limit 5')]
+    except DbError:
+        return                                             # 확인하지 못하면 원래 동작(조회)대로
+    raise ToolError("not_found", f"{label} '{value}'은(는) 원장(사용자 범위)에 없음 — {label} 값으로 다시(수량·크기는 ID가 아니다)",
+                    suggest=near)
+
+
 def lot_yield(ctx: Context, lotID: str | None = None, itemID: str | None = None, **kw) -> dict:
     """LOT 추적 수율(2026-12-04 컨설턴트 승인) — 투입 LOT(하우징)을 계보로 완제품 LOT까지 따라가 최종 공정 양품 ÷ 첫 공정 투입.
     계보: 생산실적투입품목(ProductionPerformanceItem.LotID = 투입 LOT) ↔ 생산실적(ProductionPerformance.LotID = 완제품 LOT).
@@ -678,6 +714,8 @@ def lot_yield(ctx: Context, lotID: str | None = None, itemID: str | None = None,
     포장 A400) 완공 양품. 공정 양품율·직행률(FPY)은 KPI PR03(get_kpi) — 이것은 같은 LOT을 끝까지 따라간 실적치.
     기간(from·to)은 최종 공정 완공일."""
     f, t = _day(kw.get("from"), "from"), _day(kw.get("to"), "to")
+    need_value(ctx, 'ksx."Lot"', "LotID", lotID, "LOT ID")
+    need_value(ctx, 'ksx."ItemMaster"', "ItemID", itemID, "품목 ID")
     lit = lambda v: "'" + str(v).replace("'", "''") + "'"
     w = []
     if lotID:

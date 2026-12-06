@@ -3,9 +3,12 @@
 #   멈춤(stop)은 GPU 과금을 끊고 /workspace(네트워크 볼륨)는 남긴다. 실패하면 로그만 남기고 잔액 알림($20)에 맡긴다.
 IDLE_MIN=${IDLE_MIN:-30}
 LAST=${LAST_FILE:-/workspace/ksx-gpu/last_request}
+# 시작 시각부터 센다 — 요청이 한 번도 없으면 기록 파일이 없어 유휴가 늘 0분이었다(2026-12-06: Pod 3일 켜짐의 한 원인)
+touch "$LAST"
+echo "$(date -Is) 유휴 자동 정지 시작 — ${IDLE_MIN}분 무요청이면 정지(Pod ${RUNPOD_POD_ID:-?}, runpodctl $(command -v runpodctl >/dev/null && echo 있음 || echo 없음))"
 while true; do
   sleep 60
-  now=$(date +%s); last=$(stat -c %Y "$LAST" 2>/dev/null || echo "$now")
+  now=$(date +%s); [ -f "$LAST" ] || touch "$LAST"; last=$(stat -c %Y "$LAST")
   idle=$(( (now - last) / 60 ))
   if [ "$idle" -ge "$IDLE_MIN" ]; then
     echo "$(date -Is) 유휴 ${idle}분 — Pod 정지 요청(${RUNPOD_POD_ID:-?})"

@@ -525,15 +525,87 @@ def test_dictionary_company_codes_and_manual_terms():
 
 
 def test_glossary_xlsx():
-    """AI 용어 사전 Excel: 안내 + 6개 시트, 업무 용어 17 · 회사 코드(적용) · 현업 확인란."""
+    """AI 용어 사전 Excel: 안내 + 6개 시트, 업무 용어 18(설비가동률 2026-12-06 추가) · 회사 코드(적용) · 현업 확인란."""
     import tempfile
     from openpyxl import load_workbook
     from ksxchat.glossary import build
     out = build(ROOT, os.path.join(tempfile.mkdtemp(), "g.xlsx"))
     wb = load_workbook(out)
     assert wb.sheetnames == ["안내", "① 업무 용어(매뉴얼)", "② 회사 코드", "③ 열의 회사 뜻", "④ 현장 용어", "⑤ 원천·판단 규칙", "⑥ 원천 ID 대응"]
-    assert wb["① 업무 용어(매뉴얼)"].max_row == 18 and wb["② 회사 코드"].max_row >= 237
+    assert wb["① 업무 용어(매뉴얼)"].max_row == 19 and wb["② 회사 코드"].max_row >= 237
     assert wb["① 업무 용어(매뉴얼)"]["H2"].fill.start_color.rgb.endswith("FFFF00")
+
+
+def test_round1_check_units_none_truncation_error():
+    """시스템 검증 1회차(2026-12-06) 검사 보강."""
+    faults = [{"tool": "equipment_faults", "rows": [{"start": "2026-10-07 05:13", "down_min": 85, "ErrorCode": "EQ-006"}]}]
+    table = ("DCM-02 고장은 다음과 같습니다[R1].\n| 정지 시작 | 정지 분 | 등록 기준 원인 코드 |\n|---|---|---|\n"
+             "| 2026-10-07 05:13 | 85 | EQ-006 |")
+    assert check.check(table, faults, "DCM-02 고장의 원인 코드와 정지시간은?")["ok"]          # Q-SC04-03: 표는 한 덩어리
+    no_lead = "| 정지 시작 | 정지 분 |\n|---|---|\n| 2026-10-07 05:13 | 850 |"
+    assert "수치 문장 1개에 근거 번호 없음" in check.check(no_lead, faults, "q")["problems"]     # 인용 없는 표는 여전히 막는다
+    err = [{"tool": "sql_query", "error": {"code": "invalid_args"}, "rows": []}]
+    r = check.check("SETUP 상태를 기록한 행이 없습니다[R1].", err, "q")                         # Q-SC04-18
+    assert not r["ok"] and any("오류가 난 조회 [R1]" in x for x in r["problems"])
+    assert check.check("조회하지 못했습니다(오류)[R1].", err, "q")["ok"]                         # 실패를 밝힌 답은 통과
+    assert check.NONE.search("남아 있는 경우는 현재 **없습니다**") and check.NONE.search("존재하지 않습니다")
+    assert not check.NONE.search("두 값의 차이는 없습니다")
+    cut = [{"tool": "sql_query", "rows": [{"ItemID": "A"}, {"ItemID": "B"}], "truncated": True}]
+    assert any("잘림" in x for x in check.check("LOT 관리 품목: A, B [R1]", cut, "q")["problems"])  # Q-SC01-13
+    assert check.check("LOT 관리 품목 중 일부: A, B [R1]", cut, "q")["ok"]
+
+
+def test_round1_scoring_and_dictionary_joins():
+    from ksxchat.evalrun import score
+    from ksxchat.dictionary import get_dictionary
+    q = {"id": "X", "expect": "answer", "kind": "table", "key": ["PersonnelID"]}
+    ans = {"X": []}
+    assert score(q, {"answer": "퇴직자가 남아 있는 경우는 현재 없습니다[R1].", "verified": True}, [], ans)["answer_ok"] is True
+    assert score(q, {"answer": "조회가 실패했습니다(오류)", "verified": True}, [], ans)["answer_ok"] is False
+    env = score(q, {"answer": "LLM 오류: 접속 실패", "verified": False, "metrics": {"llm_error": 1}}, [], ans)
+    assert env["answer_ok"] is None and env["env_error"]
+    d = get_dictionary(ROOT)
+    rs = " ".join(d.rules(["ProductIncoming", "EquipmentState"]))
+    assert "ProductIncomingExt" in rs and "EquipmentStateExt" in rs and "EQ09" in rs
+
+
+def test_round1_value_hints_and_drafts_logged():
+    from ksxchat.pipeline import Pipeline
+
+    class H:
+        schemas = {}
+    p = Pipeline(None, H(), {"site": "HQ", "plants": ["P1"]}, "2026-10-20 17:00", ent="IMPIX")
+    s = p.system(["Operation(공정)", "값 Operation:P200(CNC가공)"])
+    assert "Operation(공정)" in s and "Operation:P200(CNC가공)" in s and "식별값으로 조회" in s
+    # 검사에서 버린 초안이 대화 기록에 남는다(1회차: 초안이 없어 판정 불가)
+    import glob
+    for f in glob.glob("/tmp/ksxchat-test/*.jsonl"):
+        os.remove(f)
+    fin, _, _ = _run([("ksx_kpi__get_kpi", {"kpi": "QM05"}), "P100 PPM은 77,777입니다[R1].", "P100 PPM은 3,125입니다[R1]."])
+    assert fin["verified"]
+    rec = json.loads(open(glob.glob("/tmp/ksxchat-test/*.jsonl")[0], encoding="utf-8").read().splitlines()[-1])
+    assert rec["drafts"] and "77,777" in rec["drafts"][0]["text"] and rec["drafts"][0]["problems"]
+
+
+def test_round1_llm_error_in_retry_does_not_crash():
+    from ksxchat.llm import LLMError
+
+    class Boom(_LLM):
+        def stream_turn(self, messages, tools=None, **kw):
+            if len(self.seen) >= 2:
+                raise LLMError("LLM 접속 실패(http://x): Network is unreachable")
+            yield from super().stream_turn(messages, tools, **kw)
+    import asyncio
+
+    from ksxchat.pipeline import Pipeline, Settings
+    llm = Boom([("ksx_kpi__get_kpi", {"kpi": "QM05"}), "P100 PPM은 77,777입니다[R1]."])
+    p = Pipeline(llm, _Hub(), {"enterprise": "IMPIX", "site": "HQ", "plants": ["P1"]}, "2026-10-20 17:00",
+                 Settings(hints=False, log_dir="/tmp/ksxchat-test"), ROOT)
+
+    async def go():
+        return [ev async for ev in p.run("q")]
+    evs = asyncio.run(go())
+    assert evs[-1]["type"] == "final" and evs[-1]["metrics"].get("llm_error") == 1 and not evs[-1]["verified"]
 
 
 if __name__ == "__main__":     # 맨 끝에 둔다 — 중간에 두면 그 아래 시험은 스크립트 실행(CI)에서 빠진다
