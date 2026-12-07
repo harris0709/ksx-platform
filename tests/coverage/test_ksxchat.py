@@ -686,6 +686,22 @@ def test_round3_fixes():
                                                            "filter_values": {"EquipmentControlMode": ["LOCAL", "ONLINE"]}}}]
     assert not check.check("계획보전(PM) 상태가 기록된 장비가 존재하지 않습니다[R1].", pm, "계획보전 주기는?")["ok"]
 
+def test_round4_fixes():
+    """4회차(2026-12-07) — 결과 행을 보여 주는 답의 '존재하지 않는', '결과에 없', 시각 키가 칸으로 나뉜 표, 서버 이름 틀린 도구."""
+    rows = [{"LotID": "H260925A2", "ProductionOrderID": "MO260999001"}, {"LotID": "E261008B1", "ProductionOrderID": "MO260999001"}]
+    src = [{"tool": "sql_query", "rows": [], "error": {"code": "scope_denied", "message": "erp"}},
+           {"tool": "get_cleansing_history", "rows": rows}]
+    txt = "ERP에 존재하지 않는 제조오더를 가진 LOT은 다음과 같습니다[R2].\n\n| LOT | 오더 |\n|---|---|\n| H260925A2 | MO260999001 |\n| E261008B1 | MO260999001 |"
+    assert check.check(txt, src, "ERP에 없는 제조오더 번호를 가진 LOT은?")["ok"]
+    assert check.NONE.search("늦은 제조오더는 현재 조회 결과에 없습니다[R2].")
+    from ksxchat.evalrun import key_in
+    assert key_in("2026-10-04T04:30:00", "| 2026-10-04 | 04:30 | 06:00 | 90 |")
+    assert not key_in("2026-10-04T04:30:00", "| 2026-10-04 | 05:00 |\n| 2026-10-05 | 04:30 |")
+    from ksxchat.pipeline import route_server
+    sch = {"ksx-ontology": {"get_noun_card": {}}, "ksx-docs": {"search_docs": {}}}
+    assert route_server(sch, "ksx-ontology", "search_docs") == "ksx-docs"
+    assert route_server(sch, "ksx-ontology", "nope") == "ksx-ontology"
+
 
 
 if __name__ == "__main__":     # 맨 끝에 둔다 — 중간에 두면 그 아래 시험은 스크립트 실행(CI)에서 빠진다

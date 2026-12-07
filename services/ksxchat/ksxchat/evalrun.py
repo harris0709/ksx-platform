@@ -57,6 +57,14 @@ def key_forms(k: str) -> list[str]:
     return [k, f"{d} {hm}{ss or ''}", f"{d} {hm}"] if ss in (None, ":00") else [k, f"{d} {hm}{ss}"]
 
 
+def key_in(k: str, text: str) -> bool:
+    """정답 키가 답에 있나 — 시각 키는 날짜와 시:분이 한 줄(표 한 행)에 있으면 같다(4회차 Q-SC04-03: "| 2026-10-04 | 04:30 |")."""
+    if any(f in text for f in key_forms(k)):
+        return True
+    m = re.fullmatch(r"(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})(?::\d{2})?(?:\.\d+)?", k)
+    return bool(m) and any(m.group(1) in line and m.group(2) in line for line in text.splitlines())
+
+
 def score(q: dict, final: dict, used: list[str], answers: dict) -> dict:
     text = normalize(final.get("answer") or "")       # ASM‑01(U+2011)·3 125(U+202F) → 키·수 비교 전에 보통 문자로
     nums = answer_numbers(text) + table_cell_numbers(text)
@@ -83,7 +91,7 @@ def score(q: dict, final: dict, used: list[str], answers: dict) -> dict:
         g = _gold_numbers(gold, q.get("key") or [])
         keys = {str(v) for row in gold for c, v in row.items() if c in (q.get("key") or [])}
         hit_n = sum(_has(x, nums, float(q.get("tol") or 0)) for x in g) / len(g) if g else 1.0
-        hit_k = sum(any(f in text for f in key_forms(k)) for k in keys) / len(keys) if keys else 1.0
+        hit_k = sum(key_in(k, text) for k in keys) / len(keys) if keys else 1.0
         r["recall_num"], r["recall_key"] = round(hit_n, 3), round(hit_k, 3)
         r["answer_ok"] = hit_n >= 0.8 and hit_k >= 0.8
     elif q.get("kind") == "number" and gold not in (None, []):

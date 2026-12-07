@@ -115,6 +115,15 @@ class Turn:
 
 
 
+def route_server(schemas: dict, srv: str, tool: str) -> str:
+    """서버 이름을 틀린 호출(ksx_ontology__search_docs) — 그 도구 이름이 다른 서버 하나에만 있으면 그 서버로.
+    4회차 Q-SC03-17·Q-SC04-06: search_docs를 ksx-ontology에서 찾다 '도구 없음'."""
+    if tool in schemas.get(srv, {}):
+        return srv
+    owners = [s for s, ts in schemas.items() if tool in ts]
+    return owners[0] if len(owners) == 1 else srv
+
+
 MIN_TOOL_LIMIT = 200
 
 
@@ -332,6 +341,7 @@ class Pipeline:
                     m["arg_errors"] += 1
                     args, out = {}, {"error": {"code": "invalid_args", "message": f"인자 JSON 오류: {e}"}}
                 else:
+                    srv = route_server(self.hub.schemas, srv, tool)
                     args = floor_limit(tool, args)
                     key = json.dumps([srv, tool, args], sort_keys=True, ensure_ascii=False)
                     same = ok.get((srv, tool), 0)                     # 결과를 낸 호출만 센다(오류로 고쳐 부르는 것은 막지 않음)
