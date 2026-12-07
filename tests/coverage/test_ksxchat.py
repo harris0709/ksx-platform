@@ -543,7 +543,10 @@ def test_round1_check_units_none_truncation_error():
              "| 2026-10-07 05:13 | 85 | EQ-006 |")
     assert check.check(table, faults, "DCM-02 고장의 원인 코드와 정지시간은?")["ok"]          # Q-SC04-03: 표는 한 덩어리
     no_lead = "| 정지 시작 | 정지 분 |\n|---|---|\n| 2026-10-07 05:13 | 850 |"
-    assert "수치 문장 1개에 근거 번호 없음" in check.check(no_lead, faults, "q")["problems"]     # 인용 없는 표는 여전히 막는다
+    two = faults + [{"tool": "alarm_history", "rows": [{"start": "2026-10-07 05:13"}]}]
+    assert "수치 문장 1개에 근거 번호 없음" in check.check(no_lead, two, "q")["problems"]       # 결과가 여럿인데 인용 없는 표는 막는다
+    p1 = check.check(no_lead, faults, "q")["problems"]                                          # 결과가 하나뿐이면 그 결과가 근거(2회차)
+    assert not any("근거 번호 없음" in x for x in p1) and "인용한 근거에 없는 수치: 850" in p1         # 숫자는 여전히 결과에 있어야
     err = [{"tool": "sql_query", "error": {"code": "invalid_args"}, "rows": []}]
     r = check.check("SETUP 상태를 기록한 행이 없습니다[R1].", err, "q")                         # Q-SC04-18
     assert not r["ok"] and any("오류가 난 조회 [R1]" in x for x in r["problems"])
@@ -619,6 +622,30 @@ def test_compact_long_single_row_terminates():
     assert len(out["s"]) == 3000 and '"row_cut": true' not in out["s"][:0] and out["s"].startswith('{"rows": [{"a": "xxx')
     many = check.compact({"rows": [{"a": i} for i in range(500)]}, 20, 3000)
     assert '"truncated": true' in many and len(many) <= 3000
+
+
+def test_round2_citation_scope():
+    """2회차(2026-12-07): 문단 끝·'근거:' 줄·【R1】 인용, 결과 하나뿐인 답 — 맞는 초안이 문장마다 근거 번호가 없어 막혔다."""
+    rows6 = [{"EquipmentID": f"CNC-0{i}"} for i in range(1, 7)]
+    src = [{"tool": "sql_query", "rows": []}] * 3 + [{"tool": "sql_query", "rows": rows6}]
+    t = "CNC 가공 공정에 배정된 설비는 총 6대이며, 설비명은 다음과 같습니다.\n- CNC-01\n- CNC-02\n\n사용 대수 열은 비어 있습니다[R4]."
+    assert check.check(t, src, "CNC 가공 공정에 배정된 사용 중 설비와 대수는?")["ok"]                # Q-SC01-03
+    al = [{"tool": "alarm_history", "rows": [{"t": "2026-10-04 04:30"}, {"t": "2026-10-05 05:00"}]}, {"tool": "x", "rows": [{"a": 1}]}]
+    t = "발생 횟수는 **2회**이며, 발생 시각은 다음과 같습니다.\n\n| 발생 시각 |\n|---|\n| 2026-10-04 04:30 |\n\n**근거**: [R1]"
+    assert check.check(t, al, "A101 알람의 발생 횟수와 시간대 분포는?")["ok"]                          # Q-SC04-08 근거 줄
+    so = [{"tool": "spec_out_windows", "rows": [{"lot": "H261003A1"}, {"lot": "H261005A1"}], "provenance": {"spec": {"USL": 240}}},
+          {"tool": "x", "rows": [{"a": 1}]}]
+    assert check.check("USL 240 °C 초과 구간에 주조된 LOT은 2개입니다【R1】", so, "q")["ok"]               # Q-SC03-02 전각 괄호
+    assert check.norm_cites("값[R1, R2] 그리고 【R3】") == "값[R1][R2] 그리고 [R3]"
+    two = [{"tool": "a", "rows": [{"v": 777}]}, {"tool": "b", "rows": [{"v": 999}]}]
+    assert "인용한 근거에 없는 수치: 777" in check.check("값은 777입니다.\n\n다른 값은 999입니다[R2].", two, "q")["problems"]
+    ef = [{"tool": "equipment_faults", "rows": [{"원인코드": "EQ-003", "정지분": 90}]}]
+    r = check.check("DCM-02는 90분 정지했습니다[R1]. 금형 냉각수 부족 때문으로 보입니다.", ef, "DCM-02 정지 원인은?")
+    assert not r["ok"]                                                                          # 짐작한 원인은 옆 인용에 묻어가지 않는다
+    assert check.NONE.search("현재 조회 결과가 없습니다[R3]")                                     # Q-SC02-19 채점
+    guess = [{"tool": "sql_query", "rows": [], "provenance": {"unmatched_values": {"EquipmentState": ["SETUP"]},
+                                                               "filter_values": {"EquipmentState": ["DOWN", "IDLE", "PM", "RUN"]}}}]
+    assert check.check("셋업 상태 기록은 없습니다[R1]. 상태 값은 DOWN·IDLE·PM·RUN뿐입니다.", guess, "셋업 기록이 있나?")["ok"]  # Q-SC04-18
 
 
 if __name__ == "__main__":     # 맨 끝에 둔다 — 중간에 두면 그 아래 시험은 스크립트 실행(CI)에서 빠진다

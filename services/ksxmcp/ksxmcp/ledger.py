@@ -238,7 +238,10 @@ def check_sql(ctx: Context, sql: str) -> str:
     bad = sorted((tables | {x for x in schemas if x in {"stg", "xfm", "audit", "pg_catalog", "information_schema", "public",
                                                          "ag_catalog", "pgsync", "ksx_graph"}}) - ALLOWED_SCHEMAS)
     if bad:
-        raise ToolError("scope_denied", f"허용되지 않은 스키마 {bad} — 원장(ksx·ext)만 조회한다")
+        src = [b for b in bad if b in ("erp", "mes", "qms", "stg", "xfm", "audit")]
+        raise ToolError("scope_denied", f"허용되지 않은 스키마 {bad} — 원장(ksx·ext)만 조회한다"
+                        + (" · 원천 시스템과 원장의 차이(ERP에 없는 오더·고아 참조·이상값 격리)는 get_cleansing_history, "
+                           "원천 코드 ↔ 표준 코드 대응표는 get_noun_card로 본다" if src else ""))   # 2회차 Q-SC02-13: erp 직접 조회 거절 뒤 포기
     try:
         srcs = source_code_literals(ctx, re.sub(r"--[^\n]*", " ", s))
     except Exception:  # noqa: BLE001 — 코드 대응을 못 읽으면 이 검사는 건너뛴다
@@ -293,7 +296,9 @@ def table_columns(ctx: Context, sql: str) -> dict:
 
 
 def sql_query(ctx: Context, sql: str, limit: int = DEFAULT_LIMIT) -> dict:
-    limit = max(1, min(int(limit), MAX_LIMIT))
+    # 행 상한은 DEFAULT_LIMIT보다 작게 두지 않는다 — LLM이 limit=10을 주고 13행 중 10행을 전부처럼 답했고(1회차 Q-SC01-13),
+    # 잘린 결과를 막으면 다시 조회할 도구가 없어 빈 답이 됐다(2회차 Q-SC01-13·Q-SC02-23). LLM에 넣는 행 수는 대화 쪽이 따로 줄인다.
+    limit = max(min(DEFAULT_LIMIT, MAX_LIMIT), min(int(limit), MAX_LIMIT))
     s = check_sql(ctx, sql)
     try:
         rows = ledger_rows(ctx, f"select * from ({s}) __q limit {limit + 1}")
@@ -481,7 +486,9 @@ def get_cleansing_history(ctx: Context, noun: str | None = None, rule: str | Non
         cond.append(f"rule_id = '{rule}'")
     if lotID:
         cond.append(f"row_data->>'LotID' = '{lotID.replace(chr(39), chr(39) * 2)}'")
-    limit = max(1, min(int(limit), MAX_LIMIT))
+    # 행 상한은 DEFAULT_LIMIT보다 작게 두지 않는다 — LLM이 limit=10을 주고 13행 중 10행을 전부처럼 답했고(1회차 Q-SC01-13),
+    # 잘린 결과를 막으면 다시 조회할 도구가 없어 빈 답이 됐다(2회차 Q-SC01-13·Q-SC02-23). LLM에 넣는 행 수는 대화 쪽이 따로 줄인다.
+    limit = max(min(DEFAULT_LIMIT, MAX_LIMIT), min(int(limit), MAX_LIMIT))
     sql = ("select rule_id, issue_id, action, model, row_data, to_char(logged_at, 'YYYY-MM-DD HH24:MI:SS') as logged_at, run_id "
            f"from audit.cleansing_history where {' and '.join(cond)} order by rule_id, q_id limit {limit + 1}")
     try:
