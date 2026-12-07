@@ -194,12 +194,12 @@
 {
 "LotID": "E261006A1",
 "OperationID": "A200",
-"rate_pct": 10.5
+"rate_pct": 9.5
 },
 {
 "LotID": "H261006A1",
 "OperationID": "P300",
-"rate_pct": 4.2
+"rate_pct": 4.0
 }
 ],
 "CAU-18": [],
