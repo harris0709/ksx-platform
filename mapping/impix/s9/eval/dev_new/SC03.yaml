@@ -6,18 +6,23 @@
   base: Q-SC03-06
   source: ledger
   kind: table
-  key: [ParameterID]
+  key: [first_over]
   tol: 0
   each:
     - { n: "01", p: CNC-01_VIB, name: "MCT 1호 진동" }
     - { n: "02", p: CNC-05_SPDL_LOAD, name: "CNC-05 스핀들부하" }
     - { n: "03", p: LKT-01_TEST_PRESS, name: "누설시험기 1호 시험압력" }
   question: "{name} 값이 관리상한(UCL)을 넘은 첫 시점과 횟수는?"
-  note: "넘은 적이 없으면 0행 — '없음'이 정답"
+  note: "넘은 적이 없으면 0행 — '없음'이 정답. 횟수 = 정상(관리상한 이하)에서 관리상한 초과로 넘어간 횟수(연속 초과는 1회, 측정 누락은 건너뜀) — 결정 #47"
   sql: |
-    select t."ParameterID", min(t."EventDateTime") as first_over, count(*) as n
-    from ksx."TraceParameter" t join ext."EquipmentParameterExt" x using ("ParameterID")
-    where t."ParameterID" = '{p}' and t."ParameterValue" > x."UCL" group by 1
+    with s as (
+      select t."ParameterID", t."EventDateTime", t."ParameterValue" > x."UCL" as over,
+             lag(t."ParameterValue" > x."UCL") over (partition by t."ParameterID" order by t."EventDateTime") as prev
+      from ksx."TraceParameter" t join ext."EquipmentParameterExt" x using ("ParameterID")
+      where t."ParameterID" = '{p}' and t."ParameterValue" is not null)
+    select "ParameterID", min("EventDateTime") filter (where over) as first_over,
+           count(*) filter (where over and not coalesce(prev, false)) as n
+    from s group by 1 having bool_or(over)
 - id: D-SC03-04
   scenario: SC03
   type: 진단
@@ -27,7 +32,7 @@
   kind: number
   tol: 0
   question: "CNC-03 진동이 규격 상한(4.5mm/s)까지 넘은 적이 있어? 몇 번?"
-  note: "관리상한 3.5 초과 71회와 구분 — 규격 상한 초과"
+  note: "관리상한 3.5 초과(정상→초과 63회, 측정 71건)와 구분 — 규격 상한 초과"
   sql: |
     select count(*) as n from ksx."TraceParameter" t join ksx."EquipmentParameter" p using ("ParameterID")
     where t."ParameterID" = 'CNC-03_VIB' and t."ParameterValue" > p."USL"
@@ -42,8 +47,13 @@
   tol: 0
   question: "스핀들부하가 관리상한을 넘은 MCT는 어느 것이고 몇 번이야?"
   sql: |
-    select t."EquipmentID", count(*) as n from ksx."TraceParameter" t join ext."EquipmentParameterExt" x using ("ParameterID")
-    where t."ParameterID" like 'CNC-%_SPDL_LOAD' and t."ParameterValue" > x."UCL" group by 1 order by 1
+    with s as (
+      select t."EquipmentID", t."ParameterValue" > x."UCL" as over,
+             lag(t."ParameterValue" > x."UCL") over (partition by t."ParameterID" order by t."EventDateTime") as prev
+      from ksx."TraceParameter" t join ext."EquipmentParameterExt" x using ("ParameterID")
+      where t."ParameterID" like 'CNC-%_SPDL_LOAD' and t."ParameterValue" is not null)
+    select "EquipmentID", count(*) filter (where over and not coalesce(prev, false)) as n
+    from s group by 1 having bool_or(over) order by 1
 - id: D-SC03-06
   scenario: SC03
   type: 집계

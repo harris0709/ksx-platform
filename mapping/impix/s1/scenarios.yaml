@@ -63,7 +63,7 @@ events:
   - { id: EV1, name: DCM-02 금형온도 상승, when: "2026-10-02 06:10 ~ 10-06 18:00", detail: "USL 240℃ 초과 574회, 최대 267.2℃. 알람 A101 시간당 1건, 고장 E03 2건(10-04, 10-05)" }
   - { id: EV2, name: 하우징 기공 → 조립 후 누설 불량·보류, when: "주조 10-02·03·05·06", detail: "하우징 H261003A1·H261005A1·H261006A1·H261007A1 기공(D-PORO) 6~7EA → 조립 LOT E261003A1·E261005A1·E261006A1·E261007A1 누설 불량 6.8~9.5%로 보류(H)" }
   - { id: EV3, name: 납기 리스크, when: "MO261003001 ~ MO261007001", detail: "보류 LOT 때문에 A100 오더 4건 미완료. 그중 MO261005001·06001·07001은 긴급 납기(1일 단축)" }
-  - { id: EV4, name: CNC-03 공구 마모 징후, when: "2026-10-14 ~ 10-16", detail: "진동 평균 +0.9mm/s, UCL 3.5 초과 71회 → 10-16 10:15 공구마모 고장(E07), 미해제 진동 경고 1건" }
+  - { id: EV4, name: CNC-03 공구 마모 징후, when: "2026-10-14 ~ 10-16", detail: "진동 평균 +0.9mm/s, UCL 3.5 초과 63회(측정 71건) → 10-16 10:15 공구마모 고장(E07), 미해제 진동 경고 1건" }
   - { id: EV5, name: DCM-03 통신 끊김, when: "2026-10-10 02:00 ~ 06:00", detail: "파라미터 수집 공백 4시간, 알람 A900" }
   - { id: EV6, name: LKT-02 단위 오류 스파이크, when: "2026-10-11 09:00 ~ 10:00", detail: "누설량 값 ×1000(7건) — 단위 오류" }
   - { id: EV7, name: 보류 LOT 특채 출하 → 고객 라인 중단, when: "2026-10-08 ~ 10-13", detail: "MES 보류(H) LOT E261003A1 179EA를 ERP에서 수기 특채 입고(PR261008SP1, src=MAN) → 10-08 C001 출하(SO260928001) → 10-12 고객 라인 40분 중단 클레임 CL2610-001(1,500만원), 10-13 선별 누수 9EA(CL2610-002, 회신 기한 10-19 미회신)" }
@@ -128,7 +128,7 @@ questions:
   - { id: Q-SC03-03, sc: SC03, type: 조회, q: "핵심(A등급) 파라미터와 규격은?", criteria: "ParameterGrade=CRITICAL", nouns: [EquipmentParameter], answer: "금형온도 180~240℃, 사출압력 600~900bar, 누설량 0~2.0cc/min" }
   - { id: Q-SC03-04, sc: SC03, type: 집계, q: "설비별 파라미터 수집 누락률은?", criteria: "NULL·공백 구간 / 기대 수집 건수", nouns: [TraceParameter, EquipmentParameter] }
   - { id: Q-SC03-05, sc: SC03, type: 진단, q: "10-10 DCM-03 데이터 공백 구간과 원인은?", criteria: "수집 간격 > 30분, 같은 시각 알람", nouns: [TraceParameter, Alarm], answer: "02:00~06:00, PLC 통신 끊김(A900)" }
-  - { id: Q-SC03-06, sc: SC03, type: 진단, q: "CNC-03 진동이 관리상한(3.5mm/s)을 넘기 시작한 시점과 횟수는?", criteria: "TraceParameter > UCL", nouns: [TraceParameter, EquipmentParameter], answer: "2026-10-14 00:10부터, 71회" }
+  - { id: Q-SC03-06, sc: SC03, type: 진단, q: "CNC-03 진동이 관리상한(3.5mm/s)을 넘기 시작한 시점과 횟수는?", criteria: "TraceParameter > UCL", nouns: [TraceParameter, EquipmentParameter], answer: "2026-10-14 00:10부터, 63회(정상→초과, 측정 71건)" }
   - { id: Q-SC03-07, sc: SC03, type: 진단, q: "LKT-02 누설량의 비정상 스파이크와 원인은?", criteria: "규격의 10배 초과 값", nouns: [TraceParameter], answer: "10-11 09:00~10:00 7건, 단위 오류(×1000)" }
   - { id: Q-SC03-08, sc: SC03, type: 진단, q: "LOT별 평균 금형온도와 해당 하우징 기공 불량률의 관계는?", criteria: "주조 구간 평균 vs D-PORO 비율", nouns: [TraceParameter, Lot, ProductionPerformanceQuality] }
   - { id: Q-SC03-09, sc: SC03, type: 집계, q: "다이캐스팅기 4대의 일평균 금형온도 추이는?", criteria: "설비·일자별 평균", nouns: [TraceParameter, Equipment] }

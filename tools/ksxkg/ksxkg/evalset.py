@@ -375,6 +375,9 @@ def build(cfg: Config, write: bool = False) -> bool:
         if changed and not write:
             ok = False
             msgs.append(f"정답이 커밋된 answers.json과 다름 {len(changed)}건: {', '.join(changed[:10])}")
+            # 바뀐 새 정답(홀드아웃은 봉인 — 값을 보이지 않는다). 정답 질의를 고친 뒤 CI에서 새 값을 확인할 수 있게(2026-12-07)
+            hold = {x["id"] if isinstance(x, dict) else x for x in (holdout or [])}
+            msgs += [f"  새 정답 {i}: " + json.dumps(answers.get(i), ensure_ascii=False)[:400] for i in changed[:10] if i not in hold]
     elif not write:
         ok = False
         msgs.append("answers.json 없음 — --write로 처음 만든다")

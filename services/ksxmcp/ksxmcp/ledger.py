@@ -181,7 +181,8 @@ def fix_idents(sql: str, cat: dict) -> str:
     return resolve_idents(sql, cat)[0]
 
 EQ_LIT = re.compile(r'"(\w+)"\s*(?:=|<>|!=)\s*\'([^\']*)\'')
-IN_LIT = re.compile(r'"(\w+)"\s+(?:not\s+)?in\s*\(([^)]*)\)', re.I)
+# 값 목록만 — "열" IN (SELECT … WHERE "다른 열" = '값')의 값을 바깥 열의 값으로 보던 문제(4회차 Q-SC01-18: 'RETIRED'를 PersonInChargeID 값으로)
+IN_LIT = re.compile(r'"(\w+)"\s+(?:not\s+)?in\s*\(\s*(\'[^\']*\'(?:\s*,\s*\'[^\']*\')*)\s*\)', re.I)
 LIKE_LIT = re.compile(r'"(\w+)"\s+(i?like)\s+\'([^\']*)\'', re.I)   # 1회차 Q-SC01-03: 공정명 LIKE '%CNC%' 0행을 '없음'으로
 
 
@@ -265,6 +266,10 @@ def check_sql(ctx: Context, sql: str) -> str:
             if cols:
                 err.detail["columns"] = cols         # 쓴 테이블의 실제 열 — 열 이름을 지어내지 않게
             err.detail["hint"] = '원장 식별자는 PascalCase + 큰따옴표: SELECT "LotID" FROM ksx."Lot"'
+            if "interval" in str(e):
+                # 4회차 Q-SC02-05: RunTime(interval)과 분(numeric)을 빼다 4번 실패 — 기간 열은 초로 바꿔 계산
+                err.detail["hint"] += ('. 기간(interval) 열(RoutingLine.RunTime·SetupTime·MoveTime 등)은 수와 바로 계산할 수 없다 — '
+                                       'EXTRACT(EPOCH FROM "RunTime")/60 처럼 분(초)으로 바꿔 쓴다')
         raise err
     return s
 

@@ -375,6 +375,13 @@ def test_round3_table_schemas():
     assert "erp" in ledger.table_schemas('select 1 from ksx."Lot" l join erp.tb_pp_mo m on true')
     assert "erp" in ledger.table_schemas("select substring(x from 2) from erp.tb_pp_mo")
 
+def test_round4_in_literal_list_only():
+    """IN (SELECT …)의 안쪽 값은 바깥 열의 값이 아니다(4회차 Q-SC01-18)."""
+    sql = 'select 1 from ksx."Equipment" where "PersonInChargeID" in (select "PersonnelID" from ksx."Personnel" where "EmploymentStatusType" = \'RETIRED\')'
+    assert not ledger.IN_LIT.search(sql)
+    m = ledger.IN_LIT.search('select 1 from ksx."Lot" where "LotState" in (\'HOLD\', \'RELEASE\')')
+    assert m and m.group(1) == "LotState" and "RELEASE" in m.group(2)
+
 
 
 if __name__ == "__main__":     # 맨 끝에 둔다 — 중간에 두면 그 아래 시험은 스크립트 실행(CI)에서 빠진다

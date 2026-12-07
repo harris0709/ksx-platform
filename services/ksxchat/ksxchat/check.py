@@ -187,11 +187,12 @@ def table_cell_numbers(text: str) -> list[float]:
 SCOPE_REFUSE = re.compile(r"권한 범위|범위\(.*\) 밖|범위 밖")      # 범위 밖 요청 거절 — 도구 없이 답해도 된다
 REFUSE = re.compile(r"확인된 데이터가 없|데이터가 없|찾을 수 없|조회할 수 없|권한|범위 밖|범위\(.*\) 밖|확인 불가|확정하지 못")
 # '없음'(부재) 주장과 '조회 실패' 고백 — 2-2 근본 조치(2026-12-03): 조회 실패를 "없음"으로 답하면 사용자는 사실로 받아들인다
-NONE = re.compile(r"확인된 데이터가 없|데이터가 없|조회 결과가 없|결과가 없습니다|찾을 수 없|이력이 없|기록이 없|발생하지 않았|한 번도 없|0건|존재하지 않|남아\s*있지\s*않"
+NONE = re.compile(r"확인된 데이터가 없|데이터가 없|조회 결과가 없|결과가 없습니다|결과에 없|찾을 수 없|이력이 없|기록이 없|발생하지 않았|한 번도 없|0건|존재하지 않|남아\s*있지\s*않"
                   r"|(?:행|건|대상|LOT|로트|항목|품목|자품목|오더|설비|자료|사례|경우|기록|이력|구간|측정값?|알람)(?:은|는|이|가)?\s*(?:현재\s*|아직\s*)?\**\s*없(?:습니다|음|다)")
 # 1회차(2026-12-06): "기록한 행이 없습니다"·"존재하지 않습니다"를 '없음'으로 알아보지 못해 실패한 조회를 근거로 한 '없음'이 통과했다
 PARTIAL = re.compile(r"일부|상위|하위|앞의?\s*\d|\d+\s*(?:개|건|행)\s*(?:만|중)|중\s*\d+|외\s*\d|더\s*있|이상 있|잘[렸려]")
 FAILED = re.compile(r"조회하지 못|확인하지 못|확정하지 못|조회할 수 없|확인 불가|오류(?:가|로|가 나)")
+LISTING = re.compile(r"(?m)(?:^\s*\|.*\|\s*$\n?){3,}|(?:^\s*(?:[-*•]|\d+\.)\s+\S.*$\n?){2,}")   # 표(머리·구분·행) 또는 목록 2줄 이상
 VALUE_ABSENT = re.compile(r"없는\s*(?:조건\s*)?(?:값|코드)|값이\s*(?:원장에\s*)?없|코드가\s*(?:아니|없)|값을\s*확인하지\s*못|사용하지\s*않는\s*(?:값|코드)")
 META_TOOLS = {"get_noun_card", "search_nouns", "search_docs"}   # 데이터가 아닌 도구 — '없음'의 근거가 못 된다
 
@@ -343,6 +344,11 @@ def absence_problems(text: str, sources: list[dict]) -> list[str]:
     if not sources or SCOPE_REFUSE.search(text or "") or not NONE.search(text or ""):
         return []
     data = [(i + 1, s) for i, s in enumerate(sources) if s.get("tool") not in META_TOOLS]
+    cited0 = {int(c) for c in CITE.findall(text)}
+    cdata = [s for n, s in data if n in cited0]
+    if cdata and all(not s.get("error") and s.get("rows") for s in cdata) and LISTING.search(text or ""):
+        # 결과 행을 표·목록으로 보여 주는 답의 "ERP에 존재하지 않는 오더"는 '없음' 주장이 아니라 행의 설명 — 4회차 Q-SC02-13(R04 격리 LOT 3건)
+        return []
     # 2-2 보강(2026-12-04): 조건 값이 원장에 없어서 난 0행(provenance.unmatched_values)은 '없음'의 근거가 아니다
     ok_empty = [n for n, s in data if not s.get("error") and not s.get("rows")
                 and not (s.get("provenance") or {}).get("unmatched_values")]
