@@ -65,17 +65,17 @@ rules:
       with: { PersonnelID: '(select pp."PersonnelID" from {{ ref(''ProductionPerformance__src'') }} pp where pp."LotID" = m."LotID" and pp."OperationID" = m."OperationID")' },
       note: "착공 작업자 OP01(포장 단말 공용 계정, MES 도입 초기 9/21~22)은 사번이 아님 — 같은 LOT·공정의 완공 작업자로 보정(2026-10-30 결정)" }
   - { id: R07, issue: Q009, model: ProductionPerformance, action: correct,
-      when: 'm."ProducedQuantity" + m."DefectQuantity" <> (select os."LotCreatedQuantity" from {{ ref(''OperationStart__src'') }} os where os."LotID" = m."LotID" and os."OperationID" = m."OperationID")',
-      set: { ProducedQuantity: '(select os."LotCreatedQuantity" from {{ ref(''OperationStart__src'') }} os where os."LotID" = m."LotID" and os."OperationID" = m."OperationID") - m."DefectQuantity"' },
-      note: "완공 양품 +3 과다 입력(E260925B1 A100·A200) — 양품 = 착공 투입 − 불량으로 보정. 다음 공정 투입·공정검사 양품과 일치(2026-10-30 결정)" }
+      when: 'm."ProducedQuantity" <> (select os."LotCreatedQuantity" from {{ ref(''OperationStart__src'') }} os where os."LotID" = m."LotID" and os."OperationID" = m."OperationID")',
+      set: { ProducedQuantity: '(select os."LotCreatedQuantity" from {{ ref(''OperationStart__src'') }} os where os."LotID" = m."LotID" and os."OperationID" = m."OperationID")' },
+      note: "완공 양품 +3 과다 입력(E260925B1 A100·A200) — 생산수량(양품 + 불량) = 착공 투입으로 보정(양품 = 투입 − 불량). 다음 공정 투입·공정검사 양품과 일치(2026-10-30 결정, 2026-12-07 생산수량 표준 정의로 식 갱신 — 결정 #48)" }
   - { id: R07b, issue: Q009, model: OperationEnd, action: correct,
-      when: 'm."ProducedQuantity" + m."DefectQuantity" <> (select os."LotCreatedQuantity" from {{ ref(''OperationStart__src'') }} os where os."LotID" = m."LotID" and os."OperationID" = m."OperationID")',
-      set: { ProducedQuantity: '(select os."LotCreatedQuantity" from {{ ref(''OperationStart__src'') }} os where os."LotID" = m."LotID" and os."OperationID" = m."OperationID") - m."DefectQuantity"' },
-      note: "R07과 같은 완공 기록 — 완공(OperationEnd) 양품도 같은 값으로 보정" }
+      when: 'm."ProducedQuantity" <> (select os."LotCreatedQuantity" from {{ ref(''OperationStart__src'') }} os where os."LotID" = m."LotID" and os."OperationID" = m."OperationID")',
+      set: { ProducedQuantity: '(select os."LotCreatedQuantity" from {{ ref(''OperationStart__src'') }} os where os."LotID" = m."LotID" and os."OperationID" = m."OperationID")' },
+      note: "R07과 같은 완공 기록 — 완공(OperationEnd) 생산수량도 착공 투입으로 보정" }
   - { id: R07c, issue: Q009, model: ProductionPerformanceEquipment, action: correct,
       when: 'm."ProducedQuantity" <> (select pp."ProducedQuantity" from {{ ref(''ProductionPerformance'') }} pp where pp."ProductionPerformanceID" = m."ProductionPerformanceID")',
       set: { ProducedQuantity: '(select pp."ProducedQuantity" from {{ ref(''ProductionPerformance'') }} pp where pp."ProductionPerformanceID" = m."ProductionPerformanceID")' },
-      note: "R07과 같은 완공 기록 — 생산실적 설비의 양품도 보정된 생산실적 값으로" }
+      note: "R07과 같은 완공 기록 — 생산실적 설비의 생산수량도 보정된 생산실적 값으로" }
   - { id: R08, issue: Q010, model: ProductionPerformance, action: correct,
       when: 'm."ExecutionEndDateTime" < m."ExecutionStartDateTime" and (select max(q.insp_dtm) from {{ source(''stg'', ''mes__tb_qc_insp'') }} q where q.lot_no = m."LotID" and q.proc_cd = m."OperationID") >= m."ExecutionStartDateTime"',
       set: { ExecutionEndDateTime: '(select max(q.insp_dtm) from {{ source(''stg'', ''mes__tb_qc_insp'') }} q where q.lot_no = m."LotID" and q.proc_cd = m."OperationID")', ProductionPerformanceDate: 'cast((select max(q.insp_dtm) from {{ source(''stg'', ''mes__tb_qc_insp'') }} q where q.lot_no = m."LotID" and q.proc_cd = m."OperationID") as date)' },

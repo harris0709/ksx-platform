@@ -243,8 +243,8 @@ Q-SC04-21:
       where e."UseIndicator" and x."StateStartDateTime" < :as_of and coalesce(x."StateEndDateTime", :as_of) > '2026-10-01'),
     t as (select "EquipmentID", sum(m) filter (where state = 'RUN') as run, coalesce(sum(m) filter (where state = 'DOWN'), 0) as down from st group by 1),
     p as (
-      select e."EquipmentID", sum(e."ProducedQuantity") as g, sum(e."DefectQuantity") as n,
-             sum((e."ProducedQuantity" + e."DefectQuantity") * extract(epoch from r."RunTime")) / 60 as std_min
+      select e."EquipmentID", sum((e."ProducedQuantity" - e."DefectQuantity")) as g, sum(e."DefectQuantity") as n,
+             sum((e."ProducedQuantity") * extract(epoch from r."RunTime")) / 60 as std_min
       from ksx."OperationEnd" e join ksx."Lot" l using ("LotID")
       join ksx."RoutingHeader" h on h."ItemID" = l."ItemID" join ksx."RoutingLine" r on r."RoutingID" = h."RoutingID" and r."OperationID" = e."OperationID"
       where e."OperationEndTime" >= '2026-10-01' and e."OperationEndTime" < :as_of group by 1),
@@ -287,7 +287,7 @@ Q-SC04-23:
       where s."EquipmentState" = 'RUN' and x."StateStartDateTime" < :as_of and coalesce(x."StateEndDateTime", :as_of) > '2026-10-01'),
     t as (select "EquipmentID", sum(m) as run from st group by 1),
     p as (
-      select e."EquipmentID", sum((e."ProducedQuantity" + e."DefectQuantity") * extract(epoch from r."RunTime")) / 60 as std_min
+      select e."EquipmentID", sum((e."ProducedQuantity") * extract(epoch from r."RunTime")) / 60 as std_min
       from ksx."OperationEnd" e join ksx."Lot" l using ("LotID")
       join ksx."RoutingHeader" h on h."ItemID" = l."ItemID" join ksx."RoutingLine" r on r."RoutingID" = h."RoutingID" and r."OperationID" = e."OperationID"
       where e."OperationEndTime" >= '2026-10-01' and e."OperationEndTime" < :as_of group by 1)
@@ -300,9 +300,9 @@ Q-SC04-24:
   note: "KPI EQ01, 10월: 실제 UPM = 처리수량 ÷ LOT 처리시간(착공~완공, 분), 표준 UPM = 처리수량 ÷ 표준 분"
   sql: |
     select e."EquipmentID",
-           round(sum(e."ProducedQuantity" + e."DefectQuantity") / sum(extract(epoch from e."OperationEndTime" - s."OperationStartTime") / 60), 2) as actual_upm,
-           round(sum(e."ProducedQuantity" + e."DefectQuantity") / sum((e."ProducedQuantity" + e."DefectQuantity") * extract(epoch from r."RunTime") / 60), 2) as std_upm,
-           round(100 * sum((e."ProducedQuantity" + e."DefectQuantity") * extract(epoch from r."RunTime")) / sum(extract(epoch from e."OperationEndTime" - s."OperationStartTime")), 2) as pct
+           round(sum(e."ProducedQuantity") / sum(extract(epoch from e."OperationEndTime" - s."OperationStartTime") / 60), 2) as actual_upm,
+           round(sum(e."ProducedQuantity") / sum((e."ProducedQuantity") * extract(epoch from r."RunTime") / 60), 2) as std_upm,
+           round(100 * sum((e."ProducedQuantity") * extract(epoch from r."RunTime")) / sum(extract(epoch from e."OperationEndTime" - s."OperationStartTime")), 2) as pct
     from ksx."OperationEnd" e join ksx."OperationStart" s using ("LotID", "OperationID") join ksx."Lot" l using ("LotID")
     join ksx."RoutingHeader" h on h."ItemID" = l."ItemID" join ksx."RoutingLine" r on r."RoutingID" = h."RoutingID" and r."OperationID" = e."OperationID"
     where e."EquipmentID" = 'LKT-02' and e."OperationEndTime" >= '2026-10-01' and e."OperationEndTime" < :as_of group by 1

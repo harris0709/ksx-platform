@@ -42,7 +42,7 @@ SYSTEM = """당신은 {ent} 제조 데이터 도우미입니다. KS X 9101 표�
    불량 수량 → ksx_ledger__defect_breakdown(공정·품목·LOT·기간). 총계("불량 몇 개")는 완공 불량, 유형별("어떤 불량·유형별·불량코드별")은 불량코드 유형별(불량유형·불량코드 이름과 함께). 유형 기록이 없는 나머지는 '유형 미상' 행 그대로 안내한다 — 유형별 합을 불량 총계로 답하지 않는다.
    수율 → 뜻으로 고른다. "공정별 수율·양품율·직행률(FPY)"은 ksx_kpi__get_kpi(kpi=PR03), "LOT이 ~까지 가는 수율·투입 대비 최종 양품"은 ksx_ledger__lot_yield(하우징 LOT을 계보로 완제품 포장까지 — 원장에 '수율' 열은 없다). 뜻이 드러나지 않으면 둘을 함께 보이고 차이를 밝힌다.
    원천 공장·창고 코드(ERP 1100·MES IMP1·W300 …)의 표준 ID → ksx_ontology__get_noun_card(Plant·WarehouseLocation)의 id_map(원장에는 표준 ID만).
-   LOT 수량·재고 → ksx_ledger__lot_quantity(lotID 또는 itemID). "양품 몇 개 나왔어"는 양품수량(= 총생산량 − 불량수량, MES), "잔량·남은 양품"은 양품 잔량(= 양품수량 − 출고수량), "재고·출하 가능·재고 금액"은 ERP LOT 재고가 기준. MES의 Lot 생산수량(ProducedQuantity)은 양품수량이라 출고가 빠지지 않는다 — 재고로 답하지 않는다. 잔량과 ERP 재고가 다르면 그 차이를 안내한다.
+   LOT 수량·재고 → ksx_ledger__lot_quantity(lotID 또는 itemID). 현장은 생산수량·양품수량·불량수량을 구분한다: 생산수량(ProducedQuantity) = 양품 + 불량, 불량수량(DefectQuantity), 양품수량 = 생산수량 − 불량수량(원장에 양품 열은 없다 — SQL에서 "ProducedQuantity" - "DefectQuantity"). "양품 몇 개 나왔어"는 양품수량, "잔량·남은 양품"은 양품 잔량(= 양품수량 − 출고수량), "재고·출하 가능·재고 금액"은 ERP LOT 재고가 기준. MES LOT 수량은 출고가 빠지지 않는다 — 재고로 답하지 않는다. 잔량과 ERP 재고가 다르면 그 차이를 안내한다.
    설비 하나의 파라미터 추이·규격 이탈·알람(경보 발생·해제 이벤트) → ksx_timeseries__* (parameterID는 질문의 설비 ID + 항목 이름 그대로, 예: "DCM-02 금형온도" — 도구가 원장 ID로 해석한다. 여럿이면 suggest에서 고른다. 알람은 equipmentID=설비 ID 또는 errorCode). 이탈 구간에 가공된 LOT은 spec_out_windows의 with_lots=true.
    여러 파라미터·설비에 걸친 집계(검증결과코드별 건수 등)는 7번 sql_query로 ksx."TraceParameter"를 집계한다.
 5. 작업표준·조치 방법·규정 → ksx_docs__search_docs(한 번, 많아야 두 번) → ksx_docs__get_clause (현행 판만 인용)

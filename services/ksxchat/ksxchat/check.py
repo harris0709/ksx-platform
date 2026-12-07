@@ -79,8 +79,8 @@ def _num(v) -> float | None:
 
 def derived_numbers(rows) -> set[float]:
     """도구 결과에서 바로 셀 수 있는 값 — 행 수, 열마다 값이 있는 행 수, 열 값별 행 수, 열 합계·평균·구성비(%).
-    한 행 안의 열끼리 더하고 빼는 값은 인정하지 않는다: 실측(MO261005001)에서 이미 양품수량(총생산 − 불량)인 생산수량에서
-    불량을 또 뺀 틀린 값(열 뜻 오해)이 그 규칙으로는 통과된다. 열끼리의 계산은 SQL로 해 결과로 받게 한다."""
+    한 행 안의 열끼리 더하고 빼는 값은 인정하지 않는다(2026-12-04 결정 B) — 열끼리의 계산은 SQL로 해 결과로 받게 한다.
+    (계기였던 MO261005001 '생산수량 − 불량'은 2026-12-07 AI 오류가 아니라 생산수량 칸에 양품을 넣은 매핑 오류로 정정 — 결정 #48)"""
     out: set[float] = set()
     if not isinstance(rows, list) or not rows or not all(isinstance(r, dict) for r in rows):
         return out
@@ -449,7 +449,7 @@ INV_MES = re.compile(r"양품|잔량|현장")
 
 
 def inventory_view_problems(question: str, text: str, sources: list[dict]) -> list[str]:
-    """재고는 ERP LOT 재고(LotInventory)·품목 재고(Inventory)가 기준 — MES Lot 생산수량(양품수량, 출고 미반영)을 재고로
+    """재고는 ERP LOT 재고(LotInventory)·품목 재고(Inventory)가 기준 — MES Lot 생산·양품수량(출고 미반영)을 재고로
     답하지 않는다(2026-12-04 컨설턴트 결정). 양품·잔량을 물으면 MES 양품수량·양품 잔량(lot_quantity)."""
     q = question or ""
     if not INV_Q.search(q) or INV_MES.search(q) or not sources:
@@ -457,7 +457,7 @@ def inventory_view_problems(question: str, text: str, sources: list[dict]) -> li
     cited = {int(c) for c in CITE.findall(text or "")}
     used = set().union(*[source_nouns(s) for i, s in enumerate(sources) if i + 1 in cited and not s.get("error")] or [set()])
     if used and "Lot" in used and not {"LotInventory", "Inventory"} & used:
-        return ["재고를 MES LOT 생산수량(양품수량, 출고 미반영)으로 답함 — 재고는 ERP LOT 재고가 기준(lot_quantity)"]
+        return ["재고를 MES LOT 수량(생산·양품수량, 출고 미반영)으로 답함 — 재고는 ERP LOT 재고가 기준(lot_quantity)"]
     return []
 
 

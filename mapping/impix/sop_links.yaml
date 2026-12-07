@@ -13,9 +13,11 @@ terms:
   - {term: "수기 입고(직접 입력 생산입고)", docs: [SOP-QA-006, SOP-PR-023, SOP-IM-020], answer: "연계 장애 때 생산관리팀이 ERP 생산입고 화면에 직접 입력한다(예외)", source: "ERP tb_pp_rcpt.src = MAN", standard: "ProductIncoming.ProductIncomingOriginType = MANUAL", result: 연결 추가, note: "출처 구분이 원장에 없었음 — 확장 코드 신설(2026-12-04 결정)"}
   - {term: "MES 연계 생산입고", docs: [SOP-PR-023], answer: "포장 완료 때 MES 실적이 ERP 생산입고로 자동으로 넘어간다", source: "ERP tb_pp_rcpt.src = MES", standard: "ProductIncomingOriginType = MES", result: 연결 추가}
   - {term: "MES 도입 전 이력", docs: [SOP-PR-023], answer: "MES 도입 전에 ERP로 옮겨 넣은 생산입고", source: "ERP tb_pp_rcpt.src = HIST", standard: "ProductIncomingOriginType = LEGACY", result: 연결 추가}
-  - {term: 양품수량, docs: [SOP-IM-019], answer: "MES LOT 화면의 수량 — 공정을 마칠 때 총생산량에서 불량을 뺀 값, 출고는 빠지지 않는다", source: "MES tb_lot.cur_qty", standard: "Lot.ProducedQuantity(양품)", result: 뜻 정정, note: "명세의 '현재 양품 잔량'을 양품수량으로 정정(2026-12-04)"}
-  - {term: 총생산량, docs: [SOP-IM-019], answer: "LOT에서 만든 전체 수량(양품 + 불량)", source: "MES tb_lot.lot_qty", standard: "Lot 생산 총수량", result: 일치}
-  - {term: 양품 잔량, docs: [SOP-IM-019], answer: "양품수량 − 출고 수량", source: "계산(MES 양품수량 − ERP LOT 출고)", standard: "Lot.ProducedQuantity − ProductRelease 수량 합", result: 일치}
+  - {term: 생산수량, docs: [SOP-IM-019], answer: "공정에서 만든 전체 수량(양품 + 불량)", source: "MES tb_lot.cur_qty + ng_qty, 완공 tb_trk_out.good_qty + ng_qty", standard: "Lot·OperationEnd·ProductionPerformance.ProducedQuantity", result: 뜻 정정, note: "표준 정의(전체 수량)대로 — 이전 명세는 양품을 넣었음(2026-12-07 결정 #48)"}
+  - {term: 양품수량, docs: [SOP-IM-019], answer: "생산수량에서 불량을 뺀 합격 수량 — MES LOT 화면의 현재 수량, 출고는 빠지지 않는다", source: "MES tb_lot.cur_qty, 완공 good_qty", standard: "ProducedQuantity − DefectQuantity(표준에 양품 열 없음)", result: 뜻 정정, note: "2026-12-04 '현재 양품 잔량' → 양품수량, 2026-12-07 표준 생산수량과 구분(결정 #48)"}
+  - {term: 불량수량, docs: [SOP-IM-019], answer: "생산수량 중 불합격 수량", source: "MES tb_lot.ng_qty, 완공 ng_qty", standard: "DefectQuantity", result: 일치}
+  - {term: 총생산량, docs: [SOP-IM-019], answer: "LOT을 만들 때 정한 수량(투입)", source: "MES tb_lot.lot_qty", standard: "Lot.LotCreatedQuantity", result: 일치}
+  - {term: 양품 잔량, docs: [SOP-IM-019], answer: "양품수량 − 출고 수량", source: "계산(MES 양품수량 − ERP LOT 출고)", standard: "Lot.ProducedQuantity − Lot.DefectQuantity − ProductRelease 수량 합", result: 일치}
   - {term: 재고, docs: [SOP-IM-019], answer: "ERP의 창고·LOT별 재고", source: "ERP tb_mm_stock_lot", standard: "LotInventory(확장 명사)", result: 일치}
   - {term: "마지막 공정 완료 양품", docs: [SOP-PR-023, SOP-WI-036, SOP-PP-017], answer: "완제품은 포장, 하우징은 세척을 마친 양품", source: "MES 공정 완료 실적(포장 A400·세척 P300)", standard: "OperationEnd(라우팅 마지막 공정)", result: 일치}
   - {term: "중대 알람(HIGH)", docs: [SOP-EQ-010], answer: "설비 화면에 HIGH로 표시되고 설비가 선다", source: "MES tb_alarm.ALM_LVL = H", standard: "Alarm.AlarmSeverityCode = HIGH", result: 일치}

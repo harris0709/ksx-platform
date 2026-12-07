@@ -15,7 +15,7 @@ genealogy as (                       -- 제품 LOT과 그 LOT에 투입된 하�
 )
 select g.depth, l."LotID", l."ItemID", pp."OperationID", pe."EquipmentID",
        pp."ExecutionStartDateTime" as 착공, pp."ExecutionEndDateTime" as 완공,
-       pp."ProducedQuantity" as 양품, pp."DefectQuantity" as 불량,
+       pp."ProducedQuantity" as 생산, pp."ProducedQuantity" - pp."DefectQuantity" as 양품, pp."DefectQuantity" as 불량,
        (select string_agg(q."DefectTypeDetailCode" || ' ' || q."DefectTypeQuantity", ', ')
           from ksx."ProductionPerformanceQuality" q
          where q."EnterpriseID" = pp."EnterpriseID" and q."ProductionPerformanceID" = pp."ProductionPerformanceID") as 불량유형,

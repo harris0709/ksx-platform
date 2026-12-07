@@ -19,9 +19,10 @@ attributes:
   ExecutionStartDateTime: {from: i.trk_in_dtm, match: manual, transform: to_ts14(i.trk_in_dtm), status: approved}
   ExecutionEndDateTime: {from: trk_out_dtm, match: manual, transform: to_ts14(trk_out_dtm), status: approved}
   PersonnelID: {from: oper_emp_no, match: component, status: approved}
+  ProducedQuantity: {from: 'good_qty,ng_qty', match: derived, transform: good_qty + ng_qty, note: '설비활용실적 생산수량 = 양품 + 불량. 표준 정의(KS X 9101): 생산수량 = 생산된 전체 수량(양품 +
+      불량), 불량수량 = 그중 불량 — 양품수량은 열이 없고 생산수량 − 불량수량(2026-12-07 컨설턴트 결정 #48)', status: approved}
   OperationID: {from: proc_cd, match: normalized, status: approved}
   EquipmentID: {from: eqp_id, match: normalized, status: approved}
-  ProducedQuantity: {from: good_qty, match: normalized, status: approved}
   DefectQuantity: {from: ng_qty, match: normalized, status: approved}
 extension: {}
 excluded: []
