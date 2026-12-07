@@ -29,6 +29,15 @@ nohup bash "$W/llm_activity.sh" >/dev/null 2>&1 &
 # llm만 올린 Pod가 3일 동안 켜져 있었다(2026-12-06). 정지 수단(runpodctl·Pod ID)이 없으면 크게 알린다.
 pkill -f idle_stop.sh 2>/dev/null || true
 nohup env LAST_FILE="$W/last_request" bash "$W/idle_stop.sh" > "$W/idle.log" 2>&1 &
+# RunPod 환경 변수(RUNPOD_POD_ID·RUNPOD_API_KEY 등)는 컨테이너(PID 1)에만 있고 ssh로 실행한 세션에는 없다 —
+# 그래서 runpodctl stop pod가 Pod ID·키 없이 실패해 Pod가 3일 켜져 있었다(2026-12-07 실측). /etc/rp_environment → PID 1 순으로 읽는다.
+rp_env() {
+  if [ -z "${RUNPOD_POD_ID:-}" ] && [ -r /etc/rp_environment ]; then set -a; . /etc/rp_environment; set +a; fi
+  if [ -z "${RUNPOD_POD_ID:-}" ] && [ -r /proc/1/environ ]; then
+    { while IFS= read -r -d '' kv; do case "$kv" in RUNPOD_*=*) export "$kv" ;; esac; done < /proc/1/environ; } 2>/dev/null
+  fi
+}
+rp_env                                  # 아래 판정이 자동 정지와 같은 환경을 본다
 if command -v runpodctl >/dev/null && [ -n "${RUNPOD_POD_ID:-}" ]; then
   echo "[llm] 유휴 자동 정지 켜짐: ${IDLE_MIN:-30}분 무요청이면 Pod 정지(Pod $RUNPOD_POD_ID) — 끝나면 콘솔에서 Terminate"
 else

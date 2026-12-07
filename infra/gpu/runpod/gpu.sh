@@ -9,8 +9,12 @@
 # IP·PORT: RunPod 콘솔 → Pod → Connect → "SSH over exposed TCP"의 root@<IP> -p <PORT>
 set -euo pipefail
 OSSH=/c/Windows/System32/OpenSSH
-SSH="$OSSH/ssh.exe"; SCP="$OSSH/scp.exe"   # scp -O: 구식(SCP) 방식 — SFTP가 없는 Pod에서 최신 scp가 멈췄다(2026-12-06)
-[ -x "$SSH" ] || { SSH=ssh; SCP=scp; }
+SSH="$OSSH/ssh.exe"
+[ -x "$SSH" ] || SSH=ssh
+# 파일 보내기는 scp 대신 tar + ssh — Pod 이미지에 따라 SFTP가 없거나(2026-12-06, 최신 scp 멈춤) scp -O도 멈췄다(2026-12-07).
+# tar는 어느 이미지에나 있고, --no-same-owner: Windows 사용자 번호를 /workspace에 옮기지 않는다(chown 실패).
+push() { local ip=$1 port=$2; shift 2
+  (cd "$HERE" && tar -cf - "$@") | "$SSH" "${opts[@]}" -p "$port" "root@$ip" "mkdir -p /workspace/ksx-gpu && tar --no-same-owner -C /workspace/ksx-gpu -xf -"; }
 KEY="${RUNPOD_KEY:-${USERPROFILE:-$HOME}/.ssh/runpod_ed25519}"
 HERE="$(cd "$(dirname "$0")" && pwd)"
 LPORT="${GPU_LOCAL_PORT:-8082}"
@@ -21,8 +25,7 @@ need() { [ -n "$ip" ] && [ -n "$port" ] || { echo "사용: $0 $cmd <IP> <PORT>";
 case "$cmd" in
   up)
     need
-    "$SSH" "${opts[@]}" -p "$port" "root@$ip" "mkdir -p /workspace/ksx-gpu"
-    "$SCP" -O "${opts[@]}" -P "$port" "$HERE/tei_compat.py" "$HERE/setup.sh" "$HERE/idle_stop.sh" "root@$ip:/workspace/ksx-gpu/"
+    push "$ip" "$port" tei_compat.py setup.sh idle_stop.sh
     "$SSH" "${opts[@]}" -p "$port" "root@$ip" "bash /workspace/ksx-gpu/setup.sh"
     echo "다음: bash $0 tunnel $ip $port  (새 창에서, 열어 둔 채로)";;
   tunnel)
@@ -32,8 +35,7 @@ case "$cmd" in
     exec "$SSH" "${opts[@]}" -N -L "$BIND:$LPORT:127.0.0.1:8082" -L "$BIND:${LLM_PORT:-8000}:127.0.0.1:8000" -p "$port" "root@$ip";;
   llm)
     need; key="${4:?모델 키 — infra/gpu/runpod/models.tsv}"
-    "$SSH" "${opts[@]}" -p "$port" "root@$ip" "mkdir -p /workspace/ksx-gpu"
-    "$SCP" -O "${opts[@]}" -P "$port" "$HERE/llm.sh" "$HERE/llm_activity.sh" "$HERE/idle_stop.sh" "$HERE/models.tsv" "root@$ip:/workspace/ksx-gpu/"
+    push "$ip" "$port" llm.sh llm_activity.sh idle_stop.sh models.tsv
     "$SSH" "${opts[@]}" -p "$port" "root@$ip" "bash /workspace/ksx-gpu/llm.sh $key";;
   llmcheck)
     curl -fsS "http://127.0.0.1:${LLM_PORT:-8000}/v1/models"; echo
