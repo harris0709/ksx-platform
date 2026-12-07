@@ -178,6 +178,19 @@ select min(t) as start, max(t) as "end", count(*) as n, round(max(v), 3) as max,
 from g group by grp order by 1"""
     res = {"parameter_resolved": note} if note else {}
     rows = _rows(ctx, sql)
+    if rows:
+        # 횟수의 뜻(결정 #47, 2026-12-07): 정상(한계 안)에서 한계 밖으로 넘어간 횟수 — 연속 이탈은 1회, 측정 누락은 건너뜀.
+        # 구간 수(merge_gap_minutes로 묶음)와 다르다 — 5회차 Q-SC03-06: 60분 병합 구간 41을 '횟수'로 답함(정답 63)
+        out = f'coalesce(t."ParameterValue" > {hi} or t."ParameterValue" < {lo}, false)'
+        tcond = [cond[0], 't."ParameterValue" is not null'] + cond[2:]
+        cnt = _rows(ctx, f"""with s as (select {out} as o, lag({out}) over (order by t."EventDateTime") as prev
+  from ksx."TraceParameter" t join ksx."EquipmentParameter" p using ("ParameterID")
+  left join ext."EquipmentParameterExt" x using ("ParameterID") where {' and '.join(tcond)})
+select count(*) filter (where o and not coalesce(prev, false)) as crossings, count(*) filter (where o) as measurements_out from s""")
+        if cnt:
+            res.update({"crossings": cnt[0]["crossings"], "measurements_out": cnt[0]["measurements_out"],
+                        "count_note": "'몇 번·횟수'는 crossings(정상에서 한계 밖으로 넘어간 횟수, 연속 이탈은 1회). "
+                                      "행(구간)은 merge_gap_minutes 안의 이탈을 묶은 것, measurements_out은 한계 밖 측정 건수"})
     if not rows:
         cl = cleansing_notice(ctx, ["TraceParameter"], "row_data->>'ParameterID' = " + _lit(p["ParameterID"]))
         if cl:
