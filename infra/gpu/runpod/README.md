@@ -37,6 +37,6 @@ S9 개발·검증용 GPU는 RunPod 시간제로 쓴다(`mapping/impix/S9_판단�
 | `gpu.sh up` 접속 거부 | Pod가 아직 뜨는 중 / TCP 22 미노출 | 1~2분 뒤 다시, 템플릿에 TCP 22 노출 확인 |
 | 도구에서 `임베딩 서버 접속 실패 host.docker.internal` | 터널이 127.0.0.1에만 열림 | `GPU_BIND=0.0.0.0 bash …/gpu.sh tunnel …`(Windows 방화벽 허용 확인) |
 | 30분 뒤 Pod가 멈춤 | 유휴 자동 정지(정상) | 콘솔에서 Start → `gpu.sh up` 다시(1분) |
-| Pod가 며칠 켜져 있음(2026-12-06 실측 3일·약 $66) | `gpu.sh llm`만 쓰면 자동 정지가 켜지지 않았음 / 요청이 없으면 유휴가 0분으로 셈 | 둘 다 고침 — `llm`이 자동 정지를 켜고, 시작 시각부터 센다. 경고(⚠)가 나오면 직접 Terminate |
-| `gpu.sh up`·`llm`이 `Warning: Permanently added` 뒤 멈춤 | 새 Pod의 SSH에 SFTP가 없어 최신 scp가 대기 | `scp -O`(구식 방식)로 고침 — 예전 스크립트면 Ctrl+C 후 최신으로 |
+| Pod가 며칠 켜져 있음(2026-12-06 실측 3일·약 $66) | **ssh로 실행한 스크립트에는 RunPod 환경 변수(RUNPOD_POD_ID·RUNPOD_API_KEY)가 없어 `runpodctl stop pod`가 실패**(2026-12-07 확인 — 값은 컨테이너 PID 1·`/etc/rp_environment`에만). 또 `gpu.sh llm`만 쓰면 자동 정지가 켜지지 않았고, 요청이 없으면 유휴가 0분으로 셌다 | 모두 고침 — 자동 정지가 `/etc/rp_environment`→PID 1에서 값을 읽고, `llm`도 자동 정지를 켜며, 시작 시각부터 센다. `gpu.sh log`의 idle.log 첫 줄에 Pod ID가 `?`가 아닌지 확인. 경고(⚠)가 나오면 직접 Terminate |
+| `gpu.sh up`·`llm`이 `Warning: Permanently added` 뒤 멈춤 | Pod 이미지에 따라 SFTP가 없어 최신 scp가 대기(2026-12-06), `scp -O`도 대기(2026-12-07) | 파일 보내기를 scp 대신 `tar --no-same-owner` + ssh로 — 예전 스크립트면 Ctrl+C 후 `git pull` |
 | 평가에서 `LLM 접속 실패 … Network is unreachable` | 터널을 열기 전에 평가 시작 | 창 B 터널(`GPU_BIND=0.0.0.0`)을 먼저 열고 `llmcheck` 후 평가 — 이제 그 문항만 '환경'으로 적고 계속 |
