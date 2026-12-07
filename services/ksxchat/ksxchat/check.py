@@ -14,10 +14,23 @@ import re
 NUM = re.compile(r"(?<![0-9A-Za-z_.\-/])(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+\.\d+|\d{3,})(?![0-9A-Za-z_\-/]|[.,]\d)")   # 한글 조사 앞은 끝
 CITE = re.compile(r"\[R(\d+)\]")
 # gpt-oss 등은 천 단위 구분에 좁은 공백(U+202F)·NBSP·얇은 공백을 쓴다 → 쉼표로 바꿔 한 수로 읽는다
+SPACES = re.compile(r"[\u00a0\u2007\u2009\u202f]")
 GROUPSEP = re.compile(r"(?<=\d)[\u00a0\u2007\u2009\u202f\u066c\u2019'](?=\d{3}(?!\d))")
 # 한두 자리 정수 + 단위·% — "98%", "71개 LOT", "3개 공정"은 수치로 본다. 단위 없는 작은 수("1차", "A100의 2번")와 월·일·시(날짜)는 제외
 SMALL = re.compile(r"(?<![0-9A-Za-z_.,\-/])(\d{1,2})(?![0-9.,])\s*(?:%|퍼센트|개(?!월)|건|회|분|초|시간|명|대(?!비)|EA\b|ea\b|LOT\b|lot\b|로트|ppm|PPM|원|배)")
 DATEISH = re.compile(r"(?<!\d)(19|20)\d{2}[-./년]\s?\d{1,2}(?:[-./월]\s?\d{1,2})?|(?<!\d)\d{1,2}[:시]\d{2}(?!\d)|(?<![\d,])(19|20)\d{2}(?=\s?년)")
+
+
+INTERVAL = re.compile(r"^\s*(?:(-?\d+) days? ?)?(-?\d{1,3}):(\d{2}):(\d{2}(?:\.\d+)?)\s*$")
+
+
+def interval_seconds(v) -> float | None:
+    """원장 interval 값("00:00:45", "1 day 02:30:00")의 초. 3회차 Q-SC03-17: RunTime 45초를 결과에 없는 수치로 봤다."""
+    m = INTERVAL.match(v) if isinstance(v, str) else None
+    if not m:
+        return None
+    d, h, mi, sec = m.groups()
+    return int(d or 0) * 86400 + int(h) * 3600 + int(mi) * 60 + float(sec)
 
 
 def _numbers_in(obj, out: set):
@@ -26,6 +39,9 @@ def _numbers_in(obj, out: set):
     if isinstance(obj, (int, float)):
         out.add(float(obj))
     elif isinstance(obj, str):
+        sec = interval_seconds(obj)
+        if sec is not None:                      # 기간은 초·분·시간 어느 단위로 말해도 같은 값
+            out |= {sec, sec / 60, sec / 3600}
         for m in NUM.finditer(obj):
             try:
                 out.add(float(m.group(1).replace(",", "")))
@@ -72,6 +88,7 @@ def derived_numbers(rows) -> set[float]:
     cols: dict[str, list[float]] = {}
     filled: dict[str, int] = {}
     kinds: dict[tuple, int] = {}
+    durs: set[str] = set()                                            # 기간(interval) 열
     for r in rows:
         for k, v in r.items():
             if v is not None and v != "":
@@ -79,12 +96,16 @@ def derived_numbers(rows) -> set[float]:
             if isinstance(v, str) and len(v) <= 60:
                 kinds[(k, v)] = kinds.get((k, v), 0) + 1              # 열 값별 행 수 — "HOLD 5건", "원인 같음 3건"
             x = _num(v)
+            if x is None and (sec := interval_seconds(v)) is not None:
+                x = sec
+                durs.add(k)
             if x is not None:
                 cols.setdefault(k, []).append(x)
     out |= {float(n) for n in filled.values()} | {float(n) for n in kinds.values()}
-    for vals in cols.values():
+    for k, vals in cols.items():
         tot = sum(vals)
-        out |= {tot, tot / len(vals)}
+        agg = {tot, tot / len(vals)}
+        out |= agg | ({a / 60 for a in agg} | {a / 3600 for a in agg} if k in durs else set())
         if tot:
             out |= {v / tot * 100 for v in vals}
     return out
@@ -102,7 +123,8 @@ def _supported(x: float, pool: set[float]) -> bool:
 
 def normalize(text: str) -> str:
     """수 표기 정리 — 천 단위 구분 공백을 쉼표로, 비분리 하이픈(U+2011)·전각 쉼표를 보통 문자로."""
-    return GROUPSEP.sub(",", text.replace("\u2011", "-").replace("\uff0c", ","))
+    # 천 단위가 아닌 자리의 좁은·비분리 공백은 보통 공백 — "2026-10-04\u202f04:30"(3회차 Q-SC04-03, 시각 키를 못 찾음). 1:1 치환 유지
+    return SPACES.sub(" ", GROUPSEP.sub(",", text.replace("\u2011", "-").replace("\uff0c", ",")))
 
 
 
@@ -145,20 +167,39 @@ def answer_numbers(text: str) -> list[float]:
     return out
 
 
+
+CELL_NUM = re.compile(r"^\**\s*(-?\d{1,3}(?:,\d{3})*(?:\.\d+)?)\s*\**\s*(?:%|개|건|회|분|초|시간|명|대|EA|ea)?\s*$")
+
+
+def table_cell_numbers(text: str) -> list[float]:
+    """표 칸 하나가 통째로 수인 값 — 머리(열 이름)가 단위를 대신하므로 한두 자리 수도 값이다("| 정지 분 |" 아래 "| 70 |").
+    채점(evalrun) 전용: 3회차 Q-SC04-03에서 표의 70·85분을 수로 세지 않아 맞는 답이 오답이 됐다."""
+    out = []
+    for line in normalize(text).splitlines():
+        if not TABLE_ROW.match(line) or TABLE_SEP.match(line):
+            continue
+        for cell in CITE.sub("", line).strip().strip("|").split("|"):
+            m = CELL_NUM.match(cell.strip())
+            if m:
+                out.append(float(m.group(1).replace(",", "")))
+    return out
+
 SCOPE_REFUSE = re.compile(r"권한 범위|범위\(.*\) 밖|범위 밖")      # 범위 밖 요청 거절 — 도구 없이 답해도 된다
 REFUSE = re.compile(r"확인된 데이터가 없|데이터가 없|찾을 수 없|조회할 수 없|권한|범위 밖|범위\(.*\) 밖|확인 불가|확정하지 못")
 # '없음'(부재) 주장과 '조회 실패' 고백 — 2-2 근본 조치(2026-12-03): 조회 실패를 "없음"으로 답하면 사용자는 사실로 받아들인다
 NONE = re.compile(r"확인된 데이터가 없|데이터가 없|조회 결과가 없|결과가 없습니다|찾을 수 없|이력이 없|기록이 없|발생하지 않았|한 번도 없|0건|존재하지 않|남아\s*있지\s*않"
-                  r"|(?:행|건|대상|LOT|로트|항목|품목|자품목|오더|설비|자료|사례|경우)(?:은|는|이|가)?\s*(?:현재\s*|아직\s*)?\**\s*없(?:습니다|음|다)")
+                  r"|(?:행|건|대상|LOT|로트|항목|품목|자품목|오더|설비|자료|사례|경우|기록|이력|구간|측정값?|알람)(?:은|는|이|가)?\s*(?:현재\s*|아직\s*)?\**\s*없(?:습니다|음|다)")
 # 1회차(2026-12-06): "기록한 행이 없습니다"·"존재하지 않습니다"를 '없음'으로 알아보지 못해 실패한 조회를 근거로 한 '없음'이 통과했다
 PARTIAL = re.compile(r"일부|상위|하위|앞의?\s*\d|\d+\s*(?:개|건|행)\s*(?:만|중)|중\s*\d+|외\s*\d|더\s*있|이상 있|잘[렸려]")
 FAILED = re.compile(r"조회하지 못|확인하지 못|확정하지 못|조회할 수 없|확인 불가|오류(?:가|로|가 나)")
+VALUE_ABSENT = re.compile(r"없는\s*(?:조건\s*)?(?:값|코드)|값이\s*(?:원장에\s*)?없|코드가\s*(?:아니|없)|값을\s*확인하지\s*못|사용하지\s*않는\s*(?:값|코드)")
 META_TOOLS = {"get_noun_card", "search_nouns", "search_docs"}   # 데이터가 아닌 도구 — '없음'의 근거가 못 된다
 
 
 TABLE_ROW = re.compile(r"^\s*\|")
 TABLE_SEP = re.compile(r"^\s*\|?\s*:?-{2,}")
 FOOTER = re.compile(r"^\W*근거\W*(?:\[R\d+\][\s,·]*)+|^\W*근거\s*[:：]")       # "**근거**: [R1]" — 앞 덩어리의 인용
+FOOTHEAD = re.compile(r"^\W*근거\W*$")                                         # "**근거**" 머리 + 아래 목록(3회차 Q-SC02-22)
 TITLE = re.compile(r"^\s*(?:#{1,6}\s+.*|\*\*[^*]+\*\*\s*:?)\s*$")               # 제목 줄(굵은 글씨만·# 머리) — 주장이 아니다
 FULLCITE = re.compile(r"[【\[]\s*R\s*(\d+)((?:\s*[,·]\s*R?\s*\d+)*)\s*[】\]]")
 
@@ -168,7 +209,18 @@ def norm_cites(text: str) -> str:
     def one(m):
         ns = [m.group(1)] + re.findall(r"\d+", m.group(2) or "")
         return "".join(f"[R{n}]" for n in ns)
-    return FULLCITE.sub(one, text or "")
+    text = FULLCITE.sub(one, text or "")
+    # "**근거**" 머리 아래 목록의 맨 R번호("- 재공 LOT 수량: R1", "R2·R4")도 인용 — 3회차 Q-SC02-22. 근거 덩어리 안에서만 바꾼다
+    out, inside = [], False
+    for line in text.split("\n"):
+        if not line.strip():
+            inside = False
+        elif re.match(r"^\W*근거\W*", line):
+            inside = True
+        if inside:
+            line = re.sub(r"(?<![\[\w])R(\d{1,2})(?![\]\w])", r"[R\1]", line)
+        out.append(line)
+    return "\n".join(out)
 
 
 def units(text: str, default: int | None = None, inherit: bool = True) -> list[tuple[str, set[int]]]:
@@ -188,7 +240,7 @@ def units(text: str, default: int | None = None, inherit: bool = True) -> list[t
     groups = [g for g in groups if g]
     gc = [{int(c) for c in CITE.findall("\n".join(g))} for g in groups]
     for i, g in enumerate(groups):                       # 근거 줄이 앞의 인용 없는 덩어리들을 덮는다
-        if FOOTER.match(g[0]) and gc[i]:
+        if (FOOTER.match(g[0]) or FOOTHEAD.match(g[0])) and gc[i]:
             j = i - 1
             while j >= 0 and not gc[j]:
                 gc[j] = set(gc[i])
@@ -269,7 +321,8 @@ def check(text: str, sources: list[dict], question: str = "") -> dict:
     uncited = [u for u, c in us if answer_numbers(u) and not c]
     if uncited and sources:
         problems.append(f"수치 문장 {len(uncited)}개에 근거 번호 없음")
-    if not has_rows and nums:
+    if not has_rows and unsupported:
+        # 질문에 나온 수(관리상한 3.5)·결과 안내의 수(규격 USL·정제 7건)는 지어낸 수치가 아니다 — 3회차 Q-SC03-06·07·20
         problems.append("도구 결과가 비었는데 수치를 단정함")
     problems += absence_problems(text, sources)
     problems += source_view_problems(question, text, sources)
@@ -301,7 +354,9 @@ def absence_problems(text: str, sources: list[dict]) -> list[str]:
     if not ok_empty:
         named = [v for n in guessed for vs in ((sources[n - 1].get("provenance") or {}).get("unmatched_values") or {}).values()
                  for v in vs if v and v in (text or "")]
-        if guessed and named and set(cited) & set(guessed):
+        # 값 이름만 들면 통과하던 구멍 — 3회차 Q-SC04-06: EquipmentControlMode='PM'(없는 값) 0행으로 "PM 상태 기록 장비가 없다".
+        # 그 값이 원장에 없는 값(코드)이라는 사실을 밝힌 답만 인정
+        if guessed and named and set(cited) & set(guessed) and VALUE_ABSENT.search(text or ""):
             return []
         actual = {str(v) for n in guessed for vs in ((sources[n - 1].get("provenance") or {}).get("filter_values") or {}).values()
                   for v in (vs or []) if v}
@@ -314,6 +369,11 @@ def absence_problems(text: str, sources: list[dict]) -> list[str]:
         return ["'없음'의 근거인 0행 조회가 없음"]
     if not cited & set(ok_empty):
         return [f"'없음'에 근거 번호 없음 — 0행 조회 [R{ok_empty[-1]}]를 붙여야 함"]
+    other = [(n, (sources[n - 1].get("provenance") or {}).get("other_limit")) for n in sorted(cited & set(ok_empty))]
+    other = [(n, o) for n, o in other if o]
+    if other:
+        n, o = other[0]
+        return [f"'없음'의 근거 [R{n}]는 한계 기준 하나로 본 0행 — {o.get('note', '')}"]   # 3회차 Q-SC03-06(관리상한을 규격으로 봄)
     return []
 
 

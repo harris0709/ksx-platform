@@ -213,6 +213,13 @@ def source_code_literals(ctx: Context, sql: str) -> list[str]:
     return sorted(set(out))
 
 
+def table_schemas(bare: str) -> set[str]:
+    """FROM·JOIN 뒤 테이블의 스키마 이름. 함수 안의 FROM(EXTRACT(EPOCH FROM r."RunTime") · SUBSTRING(x FROM 2) · TRIM(… FROM x))은
+    테이블 참조가 아니다 — 3회차 Q-SC02-05: 별칭 r을 스키마로 보고 거절(scope_denied ['r'])."""
+    nofn = re.sub(r'\b(extract|substring|trim|overlay)\s*\(([^()]*?)\bfrom\b', r'\1(\2,', bare, flags=re.I)
+    return {m.group(1).lower() for m in re.finditer(r'\b(?:from|join)\s+"?([A-Za-z_]\w*)"?\s*\.', nofn, re.I)}
+
+
 def check_sql(ctx: Context, sql: str) -> str:
     """검증 4종(12.4) — 구문(PostgreSQL 파서, EXPLAIN)·어휘(카탈로그, 유사 이름 제안)·안전(SELECT 하나)·권한(ksx·ext만).
     통과하면 정리된 SQL. 권한(행 범위)은 실행 때 RLS가 강제한다."""
@@ -234,7 +241,7 @@ def check_sql(ctx: Context, sql: str) -> str:
     if DANGER.search(bare):
         raise ToolError("scope_denied", "허용되지 않은 함수(세션·파일·외부 접속) — 범위 세션 변수는 도구가 정한다")
     schemas = {m.group(2).lower() for m in SCHEMA_REF.finditer(bare)}
-    tables = {m.group(1).lower() for m in re.finditer(r'\b(?:from|join)\s+"?([A-Za-z_]\w*)"?\s*\.', bare, re.I)}
+    tables = table_schemas(bare)
     bad = sorted((tables | {x for x in schemas if x in {"stg", "xfm", "audit", "pg_catalog", "information_schema", "public",
                                                          "ag_catalog", "pgsync", "ksx_graph"}}) - ALLOWED_SCHEMAS)
     if bad:
@@ -345,7 +352,11 @@ def unmatched_values(ctx: Context, sql: str) -> dict:
         pairs += [(m.group(1), v) for v in re.findall(r"'([^']*)'", m.group(2))]
     pairs = [(c, v, "=") for c, v in pairs] + [(m.group(1), m.group(3), m.group(2).lower()) for m in LIKE_LIT.finditer(sql)]
     out: dict = {}
+    sc = ctx.scope
+    known = {"EnterpriseID": {sc.enterprise}, "SiteID": {sc.site}, "PlantID": set(sc.plants)}
     for col, v, op in pairs[:12]:
+        if op == "=" and v in known.get(col, ()):
+            continue      # 범위 열(PlantID 등)의 사용자 범위 값은 짐작한 코드가 아니다 — 3회차 Q-SC02-19: P2 행이 없는 표에서 'P2'를 없는 값으로 봄
         tab = next((t for t, cols in tabs.items() if col in cols), None)
         if not tab or v in out.get(col, []):
             continue
@@ -477,6 +488,12 @@ def get_cleansing_history(ctx: Context, noun: str | None = None, rule: str | Non
     notes = rule_notes(ctx)
     if rule and rule not in notes:
         raise ToolError("not_found", f"정제 규칙 {rule} 없음", available=sorted(notes))
+    def for_noun(n):
+        return {r: v["note"][:120] for r, v in notes.items() if str(v.get("model") or "").split("_")[0] == n}
+    if noun and rule and str(notes[rule].get("model") or "").split("_")[0] != noun:
+        # 3회차 Q-SC02-13: Lot에 R08b(완공 시각 보정, OperationEnd)를 골라 0행 → "없음". 규칙과 명사가 어긋나면 그 명사의 규칙을 알린다
+        raise ToolError("invalid_args", f"정제 규칙 {rule}은(는) {notes[rule].get('model')} 대상 — {noun}의 규칙으로 다시(또는 rule 없이 noun만)",
+                        rules_for_noun=for_noun(noun))
     cond = []
     if noun:
         cond.append(f"split_part(model, '_', 1) = '{noun.replace(chr(39), '')}'")
@@ -502,7 +519,8 @@ def get_cleansing_history(ctx: Context, noun: str | None = None, rule: str | Non
         rows.append(row)
     return result(rows, {"store": "원장 audit.cleansing_history(S3 정제 기록, 마지막 게시)", "run_id": raw[0]["run_id"] if raw else None,
                          "rules": f"mapping/{ctx.cfg.ent.lower()}/s3_plan.yaml", "review": f"mapping/{ctx.cfg.ent.lower()}/S3_정제규칙_검토서_{ctx.cfg.ent}.xlsx",
-                         "meaning": "원장에는 보정된 값이 있다 — 여기의 값은 원천 행(보정 전)"},
+                         "meaning": "원장에는 보정된 값이 있다 — 여기의 값은 원천 행(보정 전)",
+                         **({"rules_for_noun": for_noun(noun)} if noun and not raw else {})},
                   ctx.scope.describe(), len(raw) > limit)
 
 

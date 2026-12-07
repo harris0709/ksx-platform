@@ -336,7 +336,7 @@ def test_stream_norm_across_chunks():
     import random
     text = "DCM\u201102 알람은 3\u202f125건, 합계 1\u202f234\u202f567원[R1]. 연 2026년 12\u202f3개 ASM\u201101."
     want = check.normalize(text)
-    assert "3,125" in want and "1,234,567" in want and "ASM-01" in want and "12\u202f3" in want   # 3자리 아닌 묶음은 그대로
+    assert "3,125" in want and "1,234,567" in want and "ASM-01" in want and "12 3" in want   # 3자리 아닌 묶음은 묶지 않고 보통 공백(3회차: 시각 키)
     rnd = random.Random(7)
     for _ in range(200):
         sn, out, i = check.StreamNorm(), "", 0
@@ -655,6 +655,37 @@ def test_round2_limit_floor_chat_side():
     assert floor_limit("sql_query", {"sql": "x", "limit": 500})["limit"] == 500
     assert floor_limit("sql_query", {"sql": "x"}) == {"sql": "x"}
     assert floor_limit("search_docs", {"query": "x", "limit": 5})["limit"] == 5
+
+def test_round3_fixes():
+    """3회차(2026-12-07) 시스템 원인 — 기간 값·표 칸 수·시각 키·근거 목록·다른 한계·질문의 수."""
+    # 기간(interval) 값: RunTime 45·55초 → 45·55·평균 50초 모두 근거(Q-SC03-17)
+    rows = [{"OperationID": "P100", "RunTime": "00:00:45"}, {"OperationID": "P100", "RunTime": "00:00:55"}]
+    pool = check.evidence_numbers([{"rows": rows}])
+    assert all(check._supported(x, pool) for x in (45, 55, 50))
+    # 채점: 표 칸의 한두 자리 수·시각 키 표기(Q-SC04-03)
+    t = "| 시작 | 분 |\n|---|---|\n| 2026-10-05\u202f05:00 | 70 [R1] |"
+    assert 70.0 in check.table_cell_numbers(t) and "2026-10-05 05:00" in check.normalize(t)
+    from ksxchat.evalrun import key_forms
+    assert "2026-10-05 05:00" in key_forms("2026-10-05T05:00:00")
+    # "**근거**" 아래 맨 R번호도 인용 + 앞 덩어리를 덮는다(Q-SC02-22)
+    txt = "| LOT | 수량 |\n|---|---|\n| E1 | 192 |\n\n**근거**\n- 수량: R1"
+    src = [{"tool": "sql_query", "rows": [{"LotID": "E1", "Qty": 192}]}, {"tool": "sql_query", "rows": [{"x": 1}]}]
+    r = check.check(txt, src, "재공 LOT 수량은?")
+    assert r["ok"], r["problems"]
+    # 다른 한계 기준으로는 벗어난 측정이 있는 0행은 '없음'의 근거가 아니다(Q-SC03-06)
+    empty = [{"tool": "spec_out_windows", "rows": [], "provenance": {"other_limit": {"limit": "control", "measurements_out": 12,
+                                                                                    "note": "관리한계 기준 12건"}}}]
+    r = check.check("CNC-03 진동이 관리상한 3.5mm/s를 넘은 기록은 없습니다[R1].", empty, "CNC-03 진동이 관리상한(3.5mm/s)을 넘기 시작한 시점은?")
+    assert not r["ok"] and any("한계 기준" in p for p in r["problems"])
+    # 질문에 나온 수는 '비었는데 수치를 단정함'이 아니다
+    plain = [{"tool": "spec_out_windows", "rows": [], "provenance": {}}]
+    r = check.check("CNC-03 진동이 3.5mm/s를 넘은 기록은 없습니다[R1].", plain, "CNC-03 진동이 관리상한(3.5mm/s)을 넘었나?")
+    assert not any("비었는데" in p for p in r["problems"]), r["problems"]
+    # 없는 값('PM'은 제어모드 값이 아님)을 이름만 들어 '없다'고 하면 막는다(Q-SC04-06)
+    pm = [{"tool": "sql_query", "rows": [], "provenance": {"unmatched_values": {"EquipmentControlMode": ["PM"]},
+                                                           "filter_values": {"EquipmentControlMode": ["LOCAL", "ONLINE"]}}}]
+    assert not check.check("계획보전(PM) 상태가 기록된 장비가 존재하지 않습니다[R1].", pm, "계획보전 주기는?")["ok"]
+
 
 
 if __name__ == "__main__":     # 맨 끝에 둔다 — 중간에 두면 그 아래 시험은 스크립트 실행(CI)에서 빠진다

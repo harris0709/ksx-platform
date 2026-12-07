@@ -182,6 +182,17 @@ from g group by grp order by 1"""
         cl = cleansing_notice(ctx, ["TraceParameter"], "row_data->>'ParameterID' = " + _lit(p["ParameterID"]))
         if cl:
             res.update({"cleansing": cl["rows"], "cleansing_note": cl["note"]})
+        # 다른 한계로는 벗어난 측정이 있는지 — 3회차 Q-SC03-06: '관리상한'을 묻는데 limit=spec으로 0행 → "넘은 적 없음"
+        other = "control" if limit == "spec" else "spec"
+        ohi, olo = ('p."USL"', 'p."LSL"') if other == "spec" else ('x."UCL"', 'x."LCL"')
+        ocond = cond[:1] + [f'(t."ParameterValue" > {ohi} or t."ParameterValue" < {olo})'] + cond[2:]
+        got = _rows(ctx, f"""select count(*) as n, min(t."EventDateTime") as first from ksx."TraceParameter" t
+join ksx."EquipmentParameter" p using ("ParameterID") left join ext."EquipmentParameterExt" x using ("ParameterID") where {' and '.join(ocond)}""")
+        if got and got[0].get("n"):
+            names = {"spec": "규격(USL·LSL)", "control": "관리한계(UCL·LCL)"}
+            res["other_limit"] = {"limit": other, "measurements_out": got[0]["n"], "first": got[0]["first"],
+                                  "note": f"{names[limit]} 기준으로는 0구간이지만 {names[other]} 기준으로는 벗어난 측정 {got[0]['n']}건 — "
+                                          f"질문이 {names[other]}을 묻는다면 limit='{other}'로 다시 부른다"}
     if with_lots:
         # 이탈 측정이 그 설비에서 LOT 가공(착공~완공) 중에 있었던 LOT — S7 R-020(스펙아웃 LOT)과 같은 판단
         lots = _rows(ctx, f"""
