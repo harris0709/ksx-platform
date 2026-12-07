@@ -238,7 +238,10 @@ def check_sql(ctx: Context, sql: str) -> str:
     bad = sorted((tables | {x for x in schemas if x in {"stg", "xfm", "audit", "pg_catalog", "information_schema", "public",
                                                          "ag_catalog", "pgsync", "ksx_graph"}}) - ALLOWED_SCHEMAS)
     if bad:
-        raise ToolError("scope_denied", f"허용되지 않은 스키마 {bad} — 원장(ksx·ext)만 조회한다")
+        src = [b for b in bad if b in ("erp", "mes", "qms", "stg", "xfm", "audit")]
+        raise ToolError("scope_denied", f"허용되지 않은 스키마 {bad} — 원장(ksx·ext)만 조회한다"
+                        + (" · 원천 시스템과 원장의 차이(ERP에 없는 오더·고아 참조·이상값 격리)는 get_cleansing_history, "
+                           "원천 코드 ↔ 표준 코드 대응표는 get_noun_card로 본다" if src else ""))   # 2회차 Q-SC02-13: erp 직접 조회 거절 뒤 포기
     try:
         srcs = source_code_literals(ctx, re.sub(r"--[^\n]*", " ", s))
     except Exception:  # noqa: BLE001 — 코드 대응을 못 읽으면 이 검사는 건너뛴다

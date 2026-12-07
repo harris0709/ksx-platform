@@ -148,7 +148,7 @@ def answer_numbers(text: str) -> list[float]:
 SCOPE_REFUSE = re.compile(r"권한 범위|범위\(.*\) 밖|범위 밖")      # 범위 밖 요청 거절 — 도구 없이 답해도 된다
 REFUSE = re.compile(r"확인된 데이터가 없|데이터가 없|찾을 수 없|조회할 수 없|권한|범위 밖|범위\(.*\) 밖|확인 불가|확정하지 못")
 # '없음'(부재) 주장과 '조회 실패' 고백 — 2-2 근본 조치(2026-12-03): 조회 실패를 "없음"으로 답하면 사용자는 사실로 받아들인다
-NONE = re.compile(r"확인된 데이터가 없|데이터가 없|찾을 수 없|이력이 없|기록이 없|발생하지 않았|한 번도 없|0건|존재하지 않|남아\s*있지\s*않"
+NONE = re.compile(r"확인된 데이터가 없|데이터가 없|조회 결과가 없|결과가 없습니다|찾을 수 없|이력이 없|기록이 없|발생하지 않았|한 번도 없|0건|존재하지 않|남아\s*있지\s*않"
                   r"|(?:행|건|대상|LOT|로트|항목|품목|자품목|오더|설비|자료|사례|경우)(?:은|는|이|가)?\s*(?:현재\s*|아직\s*)?\**\s*없(?:습니다|음|다)")
 # 1회차(2026-12-06): "기록한 행이 없습니다"·"존재하지 않습니다"를 '없음'으로 알아보지 못해 실패한 조회를 근거로 한 '없음'이 통과했다
 PARTIAL = re.compile(r"일부|상위|하위|앞의?\s*\d|\d+\s*(?:개|건|행)\s*(?:만|중)|중\s*\d+|외\s*\d|더\s*있|이상 있|잘[렸려]")
@@ -158,35 +158,70 @@ META_TOOLS = {"get_noun_card", "search_nouns", "search_docs"}   # 데이터가 �
 
 TABLE_ROW = re.compile(r"^\s*\|")
 TABLE_SEP = re.compile(r"^\s*\|?\s*:?-{2,}")
+FOOTER = re.compile(r"^\W*근거\W*(?:\[R\d+\][\s,·]*)+|^\W*근거\s*[:：]")       # "**근거**: [R1]" — 앞 덩어리의 인용
+TITLE = re.compile(r"^\s*(?:#{1,6}\s+.*|\*\*[^*]+\*\*\s*:?)\s*$")               # 제목 줄(굵은 글씨만·# 머리) — 주장이 아니다
+FULLCITE = re.compile(r"[【\[]\s*R\s*(\d+)((?:\s*[,·]\s*R?\s*\d+)*)\s*[】\]]")
 
 
-def units(text: str) -> list[tuple[str, set[int]]]:
-    """답 → 검사 단위 [(본문, 인용 번호)]. 보통 글은 문장 단위, 마크다운 표는 한 덩어리 — 표 머리글·구분선은 주장이 아니고,
-    표의 인용은 표 안의 근거 번호 또는 표를 이끄는 바로 앞 문장의 근거 번호로 본다.
-    1회차(2026-12-06, Q-SC04-03): 표 머리글('원인 코드')과 행마다 근거 번호를 요구해 도구 결과와 같은 맞는 답을 확정하지 못했다."""
+def norm_cites(text: str) -> str:
+    """인용 표기 통일 — 【R1】·[R1, R2]·[R1,R3] → [R1][R2]. 2회차(2026-12-07): 【R1】로 인용해 근거 없는 수치로 막힌 답(Q-SC03-02)."""
+    def one(m):
+        ns = [m.group(1)] + re.findall(r"\d+", m.group(2) or "")
+        return "".join(f"[R{n}]" for n in ns)
+    return FULLCITE.sub(one, text or "")
+
+
+def units(text: str, default: int | None = None, inherit: bool = True) -> list[tuple[str, set[int]]]:
+    """답 → 검사 단위 [(본문, 인용 번호)]. 인용 범위는 덩어리(빈 줄로 나뉜 문단·목록·표):
+    - 문장에 근거 번호가 없으면 같은 덩어리의 근거 번호, 덩어리에도 없으면 뒤따르는 "근거: [R1]" 줄의 번호를 쓴다.
+    - 마크다운 표는 한 단위(머리글·구분선은 주장이 아님), 제목 줄(굵은 글씨만·# 머리)은 단위가 아니다.
+    - default: 성공한 결과가 하나뿐이면 그 결과(인용할 대상이 하나뿐).
+    - inherit=False(원인·조치 검사): 문장은 제 근거 번호만 — 짐작한 원인이 옆 문장의 인용에 묻어가지 않게(표는 덩어리 인용 유지).
+    1회차(Q-SC04-03) 표 행마다, 2회차(2026-12-07: Q-SC01-03·Q-SC01-20·Q-SC04-03·Q-SC04-08) 문장마다 근거 번호를 요구해
+    도구 결과와 같은 맞는 답을 확정하지 못했다. 숫자는 여전히 인용한 결과에 있어야 한다(근거 없는 수치 검사)."""
+    groups: list[list[str]] = [[]]
+    for line in norm_cites(text).split("\n"):
+        if line.strip():
+            groups[-1].append(line)
+        elif groups[-1]:
+            groups.append([])
+    groups = [g for g in groups if g]
+    gc = [{int(c) for c in CITE.findall("\n".join(g))} for g in groups]
+    for i, g in enumerate(groups):                       # 근거 줄이 앞의 인용 없는 덩어리들을 덮는다
+        if FOOTER.match(g[0]) and gc[i]:
+            j = i - 1
+            while j >= 0 and not gc[j]:
+                gc[j] = set(gc[i])
+                j -= 1
     out: list[tuple[str, set[int]]] = []
-    block: list[str] = []
+    for g, cites in zip(groups, gc):
+        cites = cites or ({default} if default else set())
+        table: list[str] = []
 
-    def flush():
-        if not block:
-            return
-        rows = [l for l in block[1:] if not TABLE_SEP.match(l)]           # 첫 줄 = 머리글
-        cites = {int(c) for c in CITE.findall("\n".join(block))}
-        if not cites and out:
-            cites = set(out[-1][1])                                       # 표를 이끄는 앞 문장의 인용
-        out.append(("\n".join(rows), cites))
-        block.clear()
-
-    for line in (text or "").split("\n"):
-        if TABLE_ROW.match(line):
-            block.append(line)
-            continue
+        def flush():
+            if table:
+                rows = [l for l in table[1:] if not TABLE_SEP.match(l)]
+                own = {int(c) for c in CITE.findall("\n".join(table))}
+                out.append(("\n".join(rows), own or cites))
+                table.clear()
+        for line in g:
+            if TABLE_ROW.match(line):
+                table.append(line)
+                continue
+            flush()
+            if TITLE.match(line) or FOOTER.match(line):
+                continue
+            for sent in re.split(r"(?<=[.!?。])\s+", line):
+                if sent.strip():
+                    own = {int(c) for c in CITE.findall(sent)}
+                    out.append((sent, own or (cites if inherit else set())))
         flush()
-        for sent in re.split(r"(?<=[.!?。])\s+", line):
-            if sent.strip():
-                out.append((sent, {int(c) for c in CITE.findall(sent)}))
-    flush()
     return out
+
+
+def sole_source(sources: list[dict]) -> int | None:
+    ok = [i + 1 for i, s in enumerate(sources) if not s.get("error")]
+    return ok[0] if len(ok) == 1 else None
 
 
 def truncation_problems(text: str, sources: list[dict]) -> list[str]:
@@ -213,7 +248,13 @@ def check(text: str, sources: list[dict], question: str = "") -> dict:
         return {"ok": False, "problems": ["빈 답변"], "numbers": 0, "unsupported": [], "cited": []}
     if not sources and not REFUSE.search(text):
         problems.append("도구를 부르지 않고 답함(근거 없음)")      # 실측: 도구 없이 표·테이블 이름을 지어낸 답이 통과하던 문제
-    cited = sorted({int(c) for c in CITE.findall(text)})
+    text = norm_cites(text)
+    default = sole_source(sources)
+    only = {int(c) for c in CITE.findall(text)}
+    if default is None and len(only) == 1:
+        default = next(iter(only))                       # 답 전체가 결과 하나만 인용 — 인용 없는 문장도 그 결과를 근거로 본다(숫자는 그 결과에 있어야)
+    us = units(text, default)
+    cited = sorted({int(c) for c in CITE.findall(text)}.union(*[c for _, c in us]) if us else {int(c) for c in CITE.findall(text)})
     # 수치의 근거는 답이 [R번호]로 인용한 결과만 — 그 값과 그 결과의 행 수·열 합계·평균·구성비(2026-12-04 컨설턴트 결정 B).
     # 인용하지 않은 다른 결과에 우연히 같은 숫자가 있어도 근거로 치지 않는다(답의 숫자와 근거의 짝).
     pool = evidence_numbers([sources[c - 1] for c in cited if 1 <= c <= len(sources)]) | set(answer_numbers(question))
@@ -225,7 +266,7 @@ def check(text: str, sources: list[dict], question: str = "") -> dict:
     if bad:
         problems.append(f"없는 근거 번호: {bad}")
     has_rows = any((s.get("rows") or []) for s in sources if not s.get("error"))
-    uncited = [u for u, c in units(text) if answer_numbers(u) and not c]
+    uncited = [u for u, c in us if answer_numbers(u) and not c]
     if uncited and sources:
         problems.append(f"수치 문장 {len(uncited)}개에 근거 번호 없음")
     if not has_rows and nums:
@@ -261,7 +302,11 @@ def absence_problems(text: str, sources: list[dict]) -> list[str]:
         named = [v for n in guessed for vs in ((sources[n - 1].get("provenance") or {}).get("unmatched_values") or {}).values()
                  for v in vs if v and v in (text or "")]
         if guessed and named and set(cited) & set(guessed):
-            return []                                    # "품목 'HOU'는 원장에 없는 값" — 조건 값이 없다는 사실을 밝힘(정직한 답)
+            return []
+        actual = {str(v) for n in guessed for vs in ((sources[n - 1].get("provenance") or {}).get("filter_values") or {}).values()
+                  for v in (vs or []) if v}
+        if guessed and set(cited) & set(guessed) and sum(1 for v in actual if v in (text or "")) >= 2:
+            return []                                    # 실제 값을 들어 "그 값은 없다"고 밝힘(2회차 Q-SC04-18: SETUP 없음 — 상태는 IDLE·PM …)                                    # "품목 'HOU'는 원장에 없는 값" — 조건 값이 없다는 사실을 밝힘(정직한 답)
         if guessed:
             return [f"'없음'의 근거 [R{guessed[-1]}]는 원장에 없는 조건 값으로 난 0행 — 실제 값으로 다시 조회하거나 '조건 값을 확인하지 못했다'고 답해야 함"]
         if errors:
@@ -396,7 +441,7 @@ def claim_problems(text: str, sources: list[dict]) -> list[str]:
     """원인·대안·조치 문장 — 근거 번호가 있고, 인용한 결과가 원인(원인 코드·불량 유형·이력·문서·추론) 또는
     조치(작업표준·조치 문서·추론 근거·도구 안내)를 담고 있어야 한다. "확인된 원인은 없습니다"처럼 단정하지 않는 문장은 제외."""
     out = []
-    for sent, cites in units(text):
+    for sent, cites in units(text, None, inherit=False):
         body = CITE.sub("", sent)
         if not body.strip() or NO_CLAIM.search(body):
             continue
