@@ -713,6 +713,11 @@ def test_round5_fixes():
     r = check.check("계획보전(PM) 상태가 기록된 장비가 현재 범위(P1, P2)에서 없습니다[R1].", pm, "계획보전 주기는?")
     assert not r["ok"] and any("조건 값" in p for p in r["problems"]), r["problems"]
 
+def test_round7_count_unit():
+    """'63 번'은 횟수 — 채점·검사가 두 자리 수로 읽는다(7회차 Q-SC03-06). '3번째'·'1번 설비'는 아니다."""
+    assert 63.0 in check.answer_numbers(check.normalize("초과가 63 번(총 41 개 구간) 발생했습니다[R2]."))
+    assert check.answer_numbers(check.normalize("3번째 LOT과 1번 설비")) == []
+
 
 
 if __name__ == "__main__":     # 맨 끝에 둔다 — 중간에 두면 그 아래 시험은 스크립트 실행(CI)에서 빠진다

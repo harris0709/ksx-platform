@@ -266,6 +266,10 @@ def check_sql(ctx: Context, sql: str) -> str:
             if cols:
                 err.detail["columns"] = cols         # 쓴 테이블의 실제 열 — 열 이름을 지어내지 않게
             err.detail["hint"] = '원장 식별자는 PascalCase + 큰따옴표: SELECT "LotID" FROM ksx."Lot"'
+            joins = ext_join_keys(cols)
+            if joins:
+                # 7회차 Q-SC04-06·14·18: EquipmentStateExt를 SequenceNo로 잇다 형 불일치·없는 열로 5번씩 실패
+                err.detail["hint"] += ". 확장 표는 같은 이름의 ID로 잇는다(SequenceNo가 아님): " + "; ".join(joins)
             if "interval" in str(e):
                 # 4회차 Q-SC02-05: RunTime(interval)과 분(numeric)을 빼다 4번 실패 — 기간 열은 초로 바꿔 계산
                 err.detail["hint"] += ('. 기간(interval) 열(RoutingLine.RunTime·SetupTime·MoveTime 등)은 수와 바로 계산할 수 없다 — '
@@ -291,6 +295,17 @@ def suggest(ctx: Context, msg: str) -> list[str]:
         owners = [t for t, cs in cat.items() if x in cs]
         out += [f'{t.split(".", 1)[0]}."{t.split(".", 1)[1]}"."{x}"' for t in owners[:2]] or [x]
     return out[:6]
+
+
+def ext_join_keys(cols: dict) -> list[str]:
+    """오류 난 SQL이 쓴 확장 표(ext."XExt")의 잇는 열 — ksx."X"와 "XID"로 잇는다."""
+    out = []
+    for t, cs in (cols or {}).items():
+        m = re.fullmatch(r'ext\."?(\w+)Ext"?', t)
+        if m and f"{m.group(1)}ID" in cs:
+            n = m.group(1)
+            out.append(f'ext."{n}Ext" x JOIN ksx."{n}" b ON x."{n}ID" = b."{n}ID"')
+    return out
 
 
 def table_columns(ctx: Context, sql: str) -> dict:

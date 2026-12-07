@@ -382,6 +382,14 @@ def test_round4_in_literal_list_only():
     m = ledger.IN_LIT.search('select 1 from ksx."Lot" where "LotState" in (\'HOLD\', \'RELEASE\')')
     assert m and m.group(1) == "LotState" and "RELEASE" in m.group(2)
 
+def test_round7_ext_join_hint():
+    """확장 표는 같은 이름의 ID로 잇는다는 안내(7회차 Q-SC04-06·14·18)."""
+    cols = {'ext."EquipmentStateExt"': ["EquipmentStateExtSequenceNo", "EquipmentStateID", "StateStartDateTime"],
+            'ksx."EquipmentState"': ["EquipmentStateSequenceNo", "EquipmentStateID"]}
+    h = ledger.ext_join_keys(cols)
+    assert h == ['ext."EquipmentStateExt" x JOIN ksx."EquipmentState" b ON x."EquipmentStateID" = b."EquipmentStateID"']
+    assert ledger.ext_join_keys({'ksx."Lot"': ["LotID"]}) == []
+
 
 
 if __name__ == "__main__":     # 맨 끝에 둔다 — 중간에 두면 그 아래 시험은 스크립트 실행(CI)에서 빠진다
