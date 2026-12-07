@@ -79,7 +79,7 @@ def _num(v) -> float | None:
 
 def derived_numbers(rows) -> set[float]:
     """도구 결과에서 바로 셀 수 있는 값 — 행 수, 열마다 값이 있는 행 수, 열 값별 행 수, 열 합계·평균·구성비(%).
-    한 행 안의 열끼리 더하고 빼는 값은 인정하지 않는다(2026-12-04 결정 B) — 열끼리의 계산은 SQL로 해 결과로 받게 한다.
+    한 행 안의 열끼리 계산한 값은 여기서 만들지 않는다 — 답이 계산에 쓴 두 값을 함께 보일 때만 verified_arithmetic이 검산해 인정(결정 #49, 2026-12-08이 결정 B를 바꿈).
     (계기였던 MO261005001 '생산수량 − 불량'은 2026-12-07 AI 오류가 아니라 생산수량 칸에 양품을 넣은 매핑 오류로 정정 — 결정 #48)"""
     out: set[float] = set()
     if not isinstance(rows, list) or not rows or not all(isinstance(r, dict) for r in rows):
@@ -294,6 +294,62 @@ def error_cite_problems(text: str, sources: list[dict]) -> list[str]:
     return [f"오류가 난 조회 [R{bad[0]}]를 근거로 인용함 — 고쳐 다시 조회하거나 '조회하지 못했다'고 밝혀야 함"] if bad else []
 
 
+STAMP = re.compile(r"(\d{4}-\d{2}-\d{2})[ T](\d{2}):(\d{2})")
+
+
+def verified_arithmetic(text: str, pool: set[float], sources: list[dict]) -> set[float]:
+    """답 글에서 한 계산 중 검사기가 다시 계산해 맞는 값(2026-12-08 컨설턴트 결정 #49 — 결정 B를 바꿈).
+
+    재료는 답에 나온 수 가운데 인용한 근거에 있는 수(a, b)와, 답에 나온 시각 가운데 인용한 결과에 있는 시각뿐이다.
+    - 두 수: 차이(a−b), 합(a+b), 곱(a×b), 비율(a÷b, %), 증감률((a−b)÷b %)
+    - 표의 한 열: 칸이 모두 근거·검산 값이면 그 합계(LOT별 양품 = 생산 − 불량 → 누적 양품)
+    - 두 시각: 간격(분·시간·일, 일·시간·분 나눔)
+    지어낸 수는 재료가 될 수 없어 여전히 막히고, 계산이 틀리면(3.88%를 5%로) 맞는 값이 없어 막힌다.
+    """
+    nums = answer_numbers(text)
+    cells = table_cell_numbers(text)
+    base = sorted({n for n in nums + cells if _supported(n, pool)})[:40]
+    out: set[float] = set()
+    for i, a in enumerate(base):
+        for b in base[i + 1:]:
+            out |= {a - b, b - a, a + b, a * b}
+            if b:
+                out |= {a / b, a / b * 100, (a - b) / b * 100}
+            if a:
+                out |= {b / a, b / a * 100, (b - a) / a * 100}
+    ok = pool | out
+    for col in table_columns_numbers(text):
+        if len(col) >= 2 and all(_supported(v, ok) for v in col):
+            out.add(sum(col))
+    blob = json.dumps(sources, ensure_ascii=False, default=str).replace("T", " ")
+    stamps = sorted({m.group(0).replace("T", " ") for m in STAMP.finditer(text) if m.group(0).replace("T", " ") in blob})
+    from datetime import datetime
+    ts = [datetime.strptime(x, "%Y-%m-%d %H:%M") for x in stamps]
+    for i, a in enumerate(ts):
+        for b in ts[i + 1:]:
+            mins = abs((b - a).total_seconds()) / 60
+            d, rem = divmod(int(mins), 1440)
+            out |= {mins, mins / 60, mins / 1440, float(d), float(rem // 60), float(rem % 60), float(int(mins // 60))}
+    return out
+
+
+def table_columns_numbers(text: str) -> list[list[float]]:
+    """마크다운 표의 열마다 칸 하나가 통째로 수인 값들."""
+    cols: dict[tuple, list[float]] = {}
+    tid = 0
+    for line in normalize(text).splitlines():
+        if not TABLE_ROW.match(line):
+            tid += 1
+            continue
+        if TABLE_SEP.match(line):
+            continue
+        for j, cell in enumerate(CITE.sub("", line).strip().strip("|").split("|")):
+            m = CELL_NUM.match(cell.strip())
+            if m:
+                cols.setdefault((tid, j), []).append(float(m.group(1).replace(",", "")))
+    return list(cols.values())
+
+
 def check(text: str, sources: list[dict], question: str = "") -> dict:
     """→ {ok, problems[], numbers, unsupported[], cited[]}. 질문에 있는 수치(예: 관리상한 3.5mm/s)는 근거로 친다."""
     problems = []
@@ -312,6 +368,8 @@ def check(text: str, sources: list[dict], question: str = "") -> dict:
     # 인용하지 않은 다른 결과에 우연히 같은 숫자가 있어도 근거로 치지 않는다(답의 숫자와 근거의 짝).
     pool = evidence_numbers([sources[c - 1] for c in cited if 1 <= c <= len(sources)]) | set(answer_numbers(question))
     nums = answer_numbers(text)
+    srcs = [sources[c - 1] for c in cited if 1 <= c <= len(sources)]
+    pool = pool | verified_arithmetic(text, pool, srcs)        # 결정 #49: 검산되는 계산(차이·비율·곱·합계·시각 간격)
     unsupported = sorted({n for n in nums if not _supported(n, pool)})
     if unsupported:
         problems.append("인용한 근거에 없는 수치: " + ", ".join(f"{n:g}" for n in unsupported[:8]))

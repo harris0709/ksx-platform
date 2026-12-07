@@ -201,7 +201,7 @@ def test_check_derived_numbers():
             {"LotID": "L3", "ProducedQuantity": 200, "DefectQuantity": 0}]
     src = [{"rows": rows}]
     assert check.check("LOT은 3개이고 생산 합계는 590개입니다[R1].", src)["ok"]
-    assert not check.check("L1 양품은 194개입니다[R1].", src)["ok"]                      # 열끼리 뺀 값 — 열 뜻을 오해하면 틀린다(SQL로)
+    assert not check.check("L1 양품은 194개입니다[R1].", src)["ok"]                      # 계산 재료(200·6)를 답에 보이지 않은 값 — 검산 불가(결정 #49)
     mode = [{"rows": [{"m": "ONLINE", "n": 1146}, {"m": "LOCAL", "n": 99}]}]
     assert check.check("온라인 비율은 92.05%입니다[R1].", mode)["ok"]                    # 구성비
     assert not check.check("L1 양품률은 77.7%입니다[R1].", src)["ok"]                     # 여러 단계 계산은 만들지 않음
@@ -717,6 +717,24 @@ def test_round7_count_unit():
     """'63 번'은 횟수 — 채점·검사가 두 자리 수로 읽는다(7회차 Q-SC03-06). '3번째'·'1번 설비'는 아니다."""
     assert 63.0 in check.answer_numbers(check.normalize("초과가 63 번(총 41 개 구간) 발생했습니다[R2]."))
     assert check.answer_numbers(check.normalize("3번째 LOT과 1번 설비")) == []
+
+def test_decision49_verified_arithmetic():
+    """결정 #49(2026-12-08): 답 글의 계산은 재료가 근거에 있고 검사기가 다시 계산해 맞으면 인정."""
+    lots = [{"LotID": "H261005A1", "ProducedQuantity": 200, "DefectQuantity": 9}, {"LotID": "E261005A1", "ProducedQuantity": 191, "DefectQuantity": 17},
+            {"LotID": "H261005A2", "ProducedQuantity": 200, "DefectQuantity": 3}, {"LotID": "E261005A2", "ProducedQuantity": 197, "DefectQuantity": 2}]
+    tbl = ("| LOT | 생산 | 불량 | 양품 |\n|---|---|---|---|\n| H261005A1 | 200 | 9 | 191 |\n| E261005A1 | 191 | 17 | 174 |\n"
+           "| H261005A2 | 200 | 3 | 197 |\n| E261005A2 | 197 | 2 | 195 |\n\n누적 양품은 757개입니다[R1].")
+    r = check.check(tbl, [{"tool": "sql_query", "rows": lots}], "MO261005001 누적 양품은?")
+    assert r["ok"], r["problems"]                                                       # Q-SC02-02: 양품 = 생산 − 불량, 합계 757
+    two = [{"tool": "trace_parameter_summary", "rows": [{"avg": 48.06}]}, {"tool": "sql_query", "rows": [{"RunTime": "00:00:50"}]}]
+    assert check.check("실측 48.06초[R1]는 표준 50초[R2]보다 3.9% 빠릅니다.", two)["ok"]       # Q-SC03-17
+    assert not check.check("실측 48.06초[R1]는 표준 50초[R2]보다 5.5% 빠릅니다.", two)["ok"]   # 계산 틀림 → 막음
+    assert not check.check("실측 48.06초[R1]는 표준 52초보다 빠릅니다[R2].", two)["ok"]        # 재료를 지어냄 → 막음
+    ev = [{"tool": "spec_out_windows", "rows": [], "provenance": {"other_limit": {"first": "2026-10-14T00:10:00"}}},
+          {"tool": "equipment_faults", "rows": [{"registered_start": "2026-10-16T10:15:00", "basis": "등록 기준"}]}]
+    txt = "진동이 처음 관리상한을 넘은 2026-10-14 00:10[R1]부터 공구마모 고장(등록 기준) 2026-10-16 10:15[R2]까지 58.1시간(2일 10시간 5분) 걸렸습니다."
+    r = check.check(txt, ev, "CNC-03 진동 상승 이후 공구마모 고장까지 얼마나 걸렸나?")
+    assert not any("근거에 없는 수치" in p for p in r["problems"]), r["problems"]       # Q-SC04-16: 시각 간격
 
 
 
