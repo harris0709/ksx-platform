@@ -28,7 +28,7 @@ nohup bash "$W/llm_activity.sh" >/dev/null 2>&1 &
 # 유휴 자동 정지는 LLM만 올려도 반드시 켠다 — 전에는 gpu.sh up(임베딩)에서만 켜져, 임베딩을 PC로 옮긴 뒤
 # llm만 올린 Pod가 3일 동안 켜져 있었다(2026-12-06). 정지 수단(runpodctl·Pod ID)이 없으면 크게 알린다.
 pkill -f "^bash .*/idle_stop[.]sh" 2>/dev/null || true
-nohup env LAST_FILE="$W/last_request" bash "$W/idle_stop.sh" > "$W/idle.log" 2>&1 &
+nohup env IDLE_MIN="${IDLE_MIN:-30}" LAST_FILE="$W/last_request" bash "$W/idle_stop.sh" > "$W/idle.log" 2>&1 &
 # RunPod 환경 변수(RUNPOD_POD_ID·RUNPOD_API_KEY 등)는 컨테이너(PID 1)에만 있고 ssh로 실행한 세션에는 없다 —
 # 그래서 runpodctl stop pod가 Pod ID·키 없이 실패해 Pod가 3일 켜져 있었다(2026-12-07 실측). /etc/rp_environment → PID 1 순으로 읽는다.
 rp_env() {
