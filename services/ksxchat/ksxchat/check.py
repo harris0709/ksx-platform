@@ -463,8 +463,13 @@ def compact(result: dict, max_rows: int, max_chars: int) -> str:
     view = {"rows": rows[:max_rows], "row_count": len(rows), "truncated": bool(result.get("truncated")) or len(rows) > max_rows,
             "scope": result.get("scope"), "provenance": result.get("provenance")}
     s = json.dumps(view, ensure_ascii=False, default=str)
+    # 행을 반씩 줄인다 — 0행까지 줄 수 있어야 끝난다. 전에는 max(1, n // 2)라 한 행이 상한보다 길면 1행에서 멈추지 않고
+    # 무한히 돌았다(2회차 2026-12-07: Q-SC02-18에서 평가 프로세스 CPU 100%로 20분 정지). 남은 글은 상한에서 자른다.
     while len(s) > max_chars and view["rows"]:
-        view["rows"] = view["rows"][: max(1, len(view["rows"]) // 2)]
+        view["rows"] = view["rows"][: len(view["rows"]) // 2]
         view["truncated"] = True
         s = json.dumps(view, ensure_ascii=False, default=str)
+    if not view["rows"] and rows:                       # 첫 행 하나가 상한보다 긴 경우 — 그 행의 앞부분이라도 보인다
+        one = json.dumps({**view, "rows": rows[:1], "truncated": True, "row_cut": True}, ensure_ascii=False, default=str)
+        s = one
     return s[:max_chars]
