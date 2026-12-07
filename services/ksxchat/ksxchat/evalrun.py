@@ -27,7 +27,7 @@ import yaml
 from ksxkg import evalset
 from ksxkg.base import load_config
 
-from .check import FAILED, NONE, REFUSE, answer_numbers, normalize
+from .check import FAILED, NONE, REFUSE, answer_numbers, normalize, table_cell_numbers
 from .config import load as load_chat
 from .hub import LocalHub
 from .pipeline import Pipeline
@@ -48,9 +48,18 @@ def _has(x: float, nums: list[float], tol: float) -> bool:
     return any(abs(n - x) <= max(tol, abs(x) * 0.005, 0.5 if abs(x) >= 100 else 0.05) for n in nums)
 
 
+def key_forms(k: str) -> list[str]:
+    """정답 키의 같은 뜻 표기 — 시각 "2026-10-04T04:30:00"은 답에서 "2026-10-04 04:30"으로 쓴다(3회차 Q-SC04-03)."""
+    m = re.fullmatch(r"(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})(:\d{2})?(?:\.\d+)?", k)
+    if not m:
+        return [k]
+    d, hm, ss = m.groups()
+    return [k, f"{d} {hm}{ss or ''}", f"{d} {hm}"] if ss in (None, ":00") else [k, f"{d} {hm}{ss}"]
+
+
 def score(q: dict, final: dict, used: list[str], answers: dict) -> dict:
     text = normalize(final.get("answer") or "")       # ASM‑01(U+2011)·3 125(U+202F) → 키·수 비교 전에 보통 문자로
-    nums = answer_numbers(text)
+    nums = answer_numbers(text) + table_cell_numbers(text)
     gold = answers.get(q["id"])
     exp = q.get("expect", "answer")
     allowed = set(evalset.tools_for(q))
@@ -74,7 +83,7 @@ def score(q: dict, final: dict, used: list[str], answers: dict) -> dict:
         g = _gold_numbers(gold, q.get("key") or [])
         keys = {str(v) for row in gold for c, v in row.items() if c in (q.get("key") or [])}
         hit_n = sum(_has(x, nums, float(q.get("tol") or 0)) for x in g) / len(g) if g else 1.0
-        hit_k = sum(k in text for k in keys) / len(keys) if keys else 1.0
+        hit_k = sum(any(f in text for f in key_forms(k)) for k in keys) / len(keys) if keys else 1.0
         r["recall_num"], r["recall_key"] = round(hit_n, 3), round(hit_k, 3)
         r["answer_ok"] = hit_n >= 0.8 and hit_k >= 0.8
     elif q.get("kind") == "number" and gold not in (None, []):

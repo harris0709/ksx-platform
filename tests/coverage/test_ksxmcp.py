@@ -368,6 +368,14 @@ def test_round1_tool_guidance():
         import importlib
         importlib.reload(ledger)
 
+def test_round3_table_schemas():
+    """함수 안의 FROM은 테이블 참조가 아니다(3회차 Q-SC02-05: scope_denied ['r'])."""
+    sql = 'select avg(extract(epoch from r."RunTime")/60) from ksx."RoutingLine" r join ext."StandardCost" c on true'
+    assert ledger.table_schemas(sql) == {"ksx", "ext"}
+    assert "erp" in ledger.table_schemas('select 1 from ksx."Lot" l join erp.tb_pp_mo m on true')
+    assert "erp" in ledger.table_schemas("select substring(x from 2) from erp.tb_pp_mo")
+
+
 
 if __name__ == "__main__":     # 맨 끝에 둔다 — 중간에 두면 그 아래 시험은 스크립트 실행(CI)에서 빠진다
     for name, fn in list(globals().items()):
