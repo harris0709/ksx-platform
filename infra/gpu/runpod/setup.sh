@@ -12,8 +12,8 @@ if [ ! -x /workspace/venv/bin/python ]; then
   /workspace/venv/bin/pip install -q "sentence-transformers>=3.2,<6"
 fi
 /workspace/venv/bin/python -c "import torch, sentence_transformers as s; print('[setup] torch', torch.__version__, 'cuda', torch.cuda.is_available(), torch.cuda.get_device_name(0) if torch.cuda.is_available() else '-', 'sentence-transformers', s.__version__)"
-pkill -f tei_compat.py 2>/dev/null || true
-pkill -f idle_stop.sh 2>/dev/null || true
+pkill -f "python[0-9.]* .*/tei_compat[.]py" 2>/dev/null || true
+pkill -f "^bash .*/idle_stop[.]sh" 2>/dev/null || true
 nohup env HF_HOME="$HF_HOME" LAST_FILE="$W/last_request" /workspace/venv/bin/python "$W/tei_compat.py" --port 8082 --warmup > "$W/server.log" 2>&1 &
 nohup bash "$W/idle_stop.sh" > "$W/idle.log" 2>&1 &
 echo "[setup] 모델 예열 중(처음은 모델 받기 약 5GB, 수 분) — 진행: tail -f $W/server.log"

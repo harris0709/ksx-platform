@@ -608,6 +608,19 @@ def test_round1_llm_error_in_retry_does_not_crash():
     assert evs[-1]["type"] == "final" and evs[-1]["metrics"].get("llm_error") == 1 and not evs[-1]["verified"]
 
 
+def test_compact_long_single_row_terminates():
+    """2회차(2026-12-07): 한 행이 글자 상한보다 길면 compact가 1행에서 무한히 돌았다(평가 CPU 100%·20분 정지)."""
+    import threading
+    out = {}
+    t = threading.Thread(target=lambda: out.setdefault("s", check.compact({"rows": [{"a": "x" * 5000}]}, 20, 3000)), daemon=True)
+    t.start()
+    t.join(5)
+    assert not t.is_alive(), "compact가 끝나지 않음"
+    assert len(out["s"]) == 3000 and '"row_cut": true' not in out["s"][:0] and out["s"].startswith('{"rows": [{"a": "xxx')
+    many = check.compact({"rows": [{"a": i} for i in range(500)]}, 20, 3000)
+    assert '"truncated": true' in many and len(many) <= 3000
+
+
 if __name__ == "__main__":     # 맨 끝에 둔다 — 중간에 두면 그 아래 시험은 스크립트 실행(CI)에서 빠진다
     for name, fn in list(globals().items()):
         if name.startswith("test_"):
