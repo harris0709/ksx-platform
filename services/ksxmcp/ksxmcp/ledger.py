@@ -296,9 +296,7 @@ def table_columns(ctx: Context, sql: str) -> dict:
 
 
 def sql_query(ctx: Context, sql: str, limit: int = DEFAULT_LIMIT) -> dict:
-    # 행 상한은 DEFAULT_LIMIT보다 작게 두지 않는다 — LLM이 limit=10을 주고 13행 중 10행을 전부처럼 답했고(1회차 Q-SC01-13),
-    # 잘린 결과를 막으면 다시 조회할 도구가 없어 빈 답이 됐다(2회차 Q-SC01-13·Q-SC02-23). LLM에 넣는 행 수는 대화 쪽이 따로 줄인다.
-    limit = max(min(DEFAULT_LIMIT, MAX_LIMIT), min(int(limit), MAX_LIMIT))
+    limit = max(1, min(int(limit), MAX_LIMIT))
     s = check_sql(ctx, sql)
     try:
         rows = ledger_rows(ctx, f"select * from ({s}) __q limit {limit + 1}")
@@ -486,9 +484,7 @@ def get_cleansing_history(ctx: Context, noun: str | None = None, rule: str | Non
         cond.append(f"rule_id = '{rule}'")
     if lotID:
         cond.append(f"row_data->>'LotID' = '{lotID.replace(chr(39), chr(39) * 2)}'")
-    # 행 상한은 DEFAULT_LIMIT보다 작게 두지 않는다 — LLM이 limit=10을 주고 13행 중 10행을 전부처럼 답했고(1회차 Q-SC01-13),
-    # 잘린 결과를 막으면 다시 조회할 도구가 없어 빈 답이 됐다(2회차 Q-SC01-13·Q-SC02-23). LLM에 넣는 행 수는 대화 쪽이 따로 줄인다.
-    limit = max(min(DEFAULT_LIMIT, MAX_LIMIT), min(int(limit), MAX_LIMIT))
+    limit = max(1, min(int(limit), MAX_LIMIT))
     sql = ("select rule_id, issue_id, action, model, row_data, to_char(logged_at, 'YYYY-MM-DD HH24:MI:SS') as logged_at, run_id "
            f"from audit.cleansing_history where {' and '.join(cond)} order by rule_id, q_id limit {limit + 1}")
     try:

@@ -647,9 +647,19 @@ def test_round2_citation_scope():
                                                                "filter_values": {"EquipmentState": ["DOWN", "IDLE", "PM", "RUN"]}}}]
     assert check.check("셋업 상태 기록은 없습니다[R1]. 상태 값은 DOWN·IDLE·PM·RUN뿐입니다.", guess, "셋업 기록이 있나?")["ok"]  # Q-SC04-18
 
+def test_round2_limit_floor_chat_side():
+    """잘린 결과로 빈 답이 되지 않게 대화 쪽에서만 행 상한을 올린다(도구 계약 TC-LED-04는 limit 그대로)."""
+    from ksxchat.pipeline import floor_limit
+    assert floor_limit("sql_query", {"sql": "x", "limit": 10})["limit"] == 200
+    assert floor_limit("sparql_query", {"query": "x", "limit": "5"})["limit"] == 200
+    assert floor_limit("sql_query", {"sql": "x", "limit": 500})["limit"] == 500
+    assert floor_limit("sql_query", {"sql": "x"}) == {"sql": "x"}
+    assert floor_limit("search_docs", {"query": "x", "limit": 5})["limit"] == 5
+
 
 if __name__ == "__main__":     # 맨 끝에 둔다 — 중간에 두면 그 아래 시험은 스크립트 실행(CI)에서 빠진다
     for name, fn in list(globals().items()):
         if name.startswith("test_"):
             fn()
             print("PASS", name)
+

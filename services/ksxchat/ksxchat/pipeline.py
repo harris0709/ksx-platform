@@ -114,6 +114,25 @@ class Turn:
     drafts: list = field(default_factory=list)       # 검사에서 버린 초안 [{text, problems}] — 모델·검사 원인 판정용(1회차)
 
 
+
+MIN_TOOL_LIMIT = 200
+
+
+FLOOR_TOOLS = {"sql_query", "sparql_query", "get_cleansing_history"}   # limit이 '행 상한'인 도구(search_docs 등 상위 k는 제외)
+
+
+def floor_limit(tool: str, args: dict) -> dict:
+    """LLM이 준 행 상한(limit)을 MIN_TOOL_LIMIT 밑으로 내리지 않는다.
+
+    1회차 Q-SC01-13: limit=10으로 13행 중 10행을 전부처럼 답함. 2회차 Q-SC01-13·Q-SC02-23: 잘린 결과를 검사가 막았으나
+    재생성에는 도구가 없어 빈 답. 도구 계약(limit 그대로 지킴, TC-LED-04)은 두고 대화 쪽에서만 올린다 — LLM에 넣는 행 수는
+    check.compact가 따로 줄이고 truncated 표시로 잘림을 알린다.
+    """
+    lim = args.get("limit")
+    if tool in FLOOR_TOOLS and isinstance(lim, (int, float, str)) and str(lim).strip().lstrip("-").isdigit() and int(lim) < MIN_TOOL_LIMIT:
+        return {**args, "limit": MIN_TOOL_LIMIT}
+    return args
+
 def _months(as_of: str) -> tuple[str, str, str]:
     y, m = int(as_of[:4]), int(as_of[5:7])
     py, pm = (y, m - 1) if m > 1 else (y - 1, 12)
@@ -313,6 +332,7 @@ class Pipeline:
                     m["arg_errors"] += 1
                     args, out = {}, {"error": {"code": "invalid_args", "message": f"인자 JSON 오류: {e}"}}
                 else:
+                    args = floor_limit(tool, args)
                     key = json.dumps([srv, tool, args], sort_keys=True, ensure_ascii=False)
                     same = ok.get((srv, tool), 0)                     # 결과를 낸 호출만 센다(오류로 고쳐 부르는 것은 막지 않음)
                     if srv not in self.hub.schemas or tool not in self.hub.schemas.get(srv, {}):
