@@ -553,7 +553,7 @@ with last as (
   from ksx."RoutingHeader" h join ksx."RoutingLine" l on l."RoutingID" = h."RoutingID"
   where lower(cast(l."LastOperationIndicator" as text)) in ('true', 't', 'y', '1')),
 mes as (
-  select k."ItemID", min(o."OperationID") as op, sum(o."ProducedQuantity") as q, count(*) as n
+  select k."ItemID", min(o."OperationID") as op, sum(o."ProducedQuantity" - coalesce(o."DefectQuantity", 0)) as q, count(*) as n
   from ksx."OperationEnd" o join ksx."Lot" k on k."LotID" = o."LotID"
   join last on last."ItemID" = k."ItemID" and last."OperationID" = o."OperationID"
   where true{it}{f" and o.{chr(34)}OperationEndTime{chr(34)} >= {f}" if f else ""}{f" and o.{chr(34)}OperationEndTime{chr(34)} < {t}" if t else ""}
@@ -593,7 +593,7 @@ from mes m full join erp e on e."ItemID" = m."ItemID" order by 1"""
             notes.append(f"출처 구분이 없는 ERP 생산입고 {r['ERP_출처없음']:,.0f}개")
         r["안내"] = " / ".join(notes) or None
     prov = {"store": "원장 OperationEnd(마지막 공정) + ProductIncoming",
-            "views": {"MES 공정실적(현장관리용)": "MES 마지막 공정 완공 양품 — OperationEnd ← mes.tb_trk_out, 마지막 공정은 라우팅 RoutingLine.LastOperationIndicator",
+            "views": {"MES 공정실적(현장관리용)": "MES 마지막 공정 완공 양품수량 = 생산수량 − 불량수량(OperationEnd ← mes.tb_trk_out good_qty) — 마지막 공정은 라우팅 RoutingLine.LastOperationIndicator. ERP 생산입고는 양품만 집계하므로 양품수량끼리 대조(결정 #48)",
                       "ERP 생산입고(재고·원가 확정용)": "ProductIncoming ← erp.tb_pp_rcpt(생산입고, MES 실적 인터페이스) — 전체가 재고·원가 확정 수량",
                       "ERP 출처(ProductIncomingExt.ProductIncomingOriginType ← src)": "MES 연계(MES 실적과 대조) · 수기 입력(예외, 대조 제외·안내) · MES 도입 전 이력(대조 제외)"},
             "rule": "컨설턴트 결정: 생산 수량은 용도로 기준을 고른다 — 현장 생산량은 MES 마지막 공정 실적, 재고·원가 확정은 ERP 생산입고(2026-12-04). 용도가 드러나지 않으면 MES 기본·ERP 한 줄(2026-12-03 (나)). 둘은 맞아야 하며 다르면 안내. 대조는 ERP의 MES 연계분과 — 수기 입력은 예외처리로 따로 안내(2026-12-04)",
@@ -601,8 +601,9 @@ from mes m full join erp e on e."ItemID" = m."ItemID" order by 1"""
     return result(rows, prov, ctx.scope.describe(), False)
 
 def lot_quantity(ctx: Context, lotID: str | None = None, itemID: str | None = None, **kw) -> dict:
-    """LOT 수량 — 컨설턴트 정의(2026-12-04): 양품수량 = 총생산량 − 불량수량, 양품 잔량 = 양품수량 − 출고수량.
-    MES LOT(Lot)은 공정 실적으로만 갱신돼 출고가 빠지지 않는다 — 양품수량(ProducedQuantity ← cur_qty)은 MES에서,
+    """LOT 수량 — 현장은 생산수량·양품수량·불량수량을 구분한다(2026-12-07 컨설턴트 결정 #48, 표준 KS X 9101 정의):
+    생산수량(ProducedQuantity) = 양품 + 불량(전체), 불량수량(DefectQuantity), 양품수량 = 생산수량 − 불량수량,
+    양품 잔량 = 양품수량 − 출고수량. MES LOT은 공정 실적으로만 갱신돼 출고가 빠지지 않는다 —
     출고수량은 ERP 출고(ProductRelease ← erp.tb_sd_dlv), 재고는 ERP LOT 재고(LotInventory ← erp.tb_mm_stock_lot)가 기준."""
     if not lotID and not itemID:
         raise ToolError("invalid_args", "lotID 또는 itemID 중 하나는 필요")
@@ -619,9 +620,10 @@ with rel as (
   from ksx."ProductRelease" group by 1),
 inv as (select "LotID", sum("InventoryQuantity") as q, string_agg(distinct "WarehouseID", ',') as wh from ext."LotInventory" group by 1)
 select k."LotID", k."ItemID", k."LotState" as "상태", k."CurrentOperationID" as "현재공정",
-       k."LotCreatedQuantity" as "총생산량", k."DefectQuantity" as "불량수량", k."ProducedQuantity" as "양품수량",
+       k."LotCreatedQuantity" as "생성수량", k."ProducedQuantity" as "생산수량", k."DefectQuantity" as "불량수량",
+       k."ProducedQuantity" - coalesce(k."DefectQuantity", 0) as "양품수량",
        coalesce(r.q_out, 0) as "출고수량", r.n_out as "출고건수", r.q_rtn as "반품수량",
-       k."ProducedQuantity" - coalesce(r.q_out, 0) + coalesce(r.q_rtn, 0) as "양품잔량",
+       k."ProducedQuantity" - coalesce(k."DefectQuantity", 0) - coalesce(r.q_out, 0) + coalesce(r.q_rtn, 0) as "양품잔량",
        i.q as "ERP_LOT재고", i.wh as "ERP_창고"
 from ksx."Lot" k left join rel r on r."LotID" = k."LotID" left join inv i on i."LotID" = k."LotID"
 where {w} order by 1"""
@@ -631,21 +633,21 @@ where {w} order by 1"""
         raise db_error(e)
     for r in rows:
         notes = []
-        tot, ng, good = r.get("총생산량"), r.get("불량수량"), r.get("양품수량")
-        if tot is None:
-            notes.append("총생산량(LOT 수량)이 비어 있어 양품수량 = 총생산량 − 불량수량을 확인할 수 없음")
-        elif good is not None and ng is not None and float(tot) - float(ng) != float(good):
-            notes.append(f"총생산량 − 불량수량({float(tot) - float(ng):,.0f})과 양품수량({float(good):,.0f})이 다름")
+        made, prod = r.get("생성수량"), r.get("생산수량")
+        if prod is None:
+            notes.append("생산수량이 비어 있어 양품수량 = 생산수량 − 불량수량을 확인할 수 없음")
+        elif made is not None and float(made) != float(prod):
+            notes.append(f"생성수량({float(made):,.0f})과 생산수량(양품 + 불량, {float(prod):,.0f})이 다름 — 진행 중이거나 기록 확인 필요")
         rem, inv = r.get("양품잔량"), r.get("ERP_LOT재고")
         if inv is not None and rem is not None and float(rem) != float(inv):
             notes.append(f"양품 잔량({float(rem):,.0f})과 ERP LOT 재고({float(inv):,.0f})가 {float(rem) - float(inv):+,.0f} 다름 — "
                          "재고는 ERP가 기준, 출고 외 이동(폐기·이관·조정)이나 반영 누락을 확인")
         r["안내"] = " / ".join(notes) or None
     prov = {"store": "원장 Lot + ProductRelease + LotInventory",
-            "views": {"양품수량(MES, 현장)": "Lot.ProducedQuantity ← mes.tb_lot.cur_qty = 총생산(lot_qty) − 불량(ng_qty), 출고 미반영",
+            "views": {"생산수량·불량수량·양품수량(MES, 현장)": "생산수량 Lot.ProducedQuantity ← mes.tb_lot cur_qty + ng_qty(양품 + 불량), 불량수량 ← ng_qty, 양품수량 = 생산수량 − 불량수량(= cur_qty), 출고 미반영",
                       "출고수량(ERP)": "ProductRelease.SalesQuantity ← erp.tb_sd_dlv(반품 제외, 반품은 되돌림)",
                       "재고(ERP, 재고·원가 확정)": "LotInventory.InventoryQuantity ← erp.tb_mm_stock_lot(현재고 LOT별)"},
-            "rule": "컨설턴트 정의(2026-12-04): 양품수량 = 총생산량 − 불량수량, 양품 잔량 = 양품수량 − 출고수량. 재고를 물으면 ERP LOT 재고가 기준",
+            "rule": "컨설턴트 정의(2026-12-07 결정 #48): 생산수량 = 양품 + 불량, 양품수량 = 생산수량 − 불량수량, 양품 잔량 = 양품수량 − 출고수량. 재고를 물으면 ERP LOT 재고가 기준",
             "lot": lotID, "item": itemID}
     return result(rows, prov, ctx.scope.describe(), False)
 
@@ -763,7 +765,7 @@ order by 3 limit 500"""
             ops, starts, route = [], [], []
         else:
             inl = ", ".join(lit(x) for x in lots)
-            ops = ledger_rows(ctx, f'select "LotID", "OperationID", sum("ProducedQuantity") as good, sum("DefectQuantity") as ng, '
+            ops = ledger_rows(ctx, f'select "LotID", "OperationID", sum("ProducedQuantity" - coalesce("DefectQuantity", 0)) as good, sum("DefectQuantity") as ng, '
                                    f'max("OperationEndTime") as t from ksx."OperationEnd" where "LotID" in ({inl}) group by 1, 2')
             starts = ledger_rows(ctx, f'select distinct on ("LotID") "LotID", "OperationID", "LotCreatedQuantity" as q '
                                       f'from ksx."OperationStart" where "LotID" in ({inl}) order by "LotID", "OperationStartTime"')

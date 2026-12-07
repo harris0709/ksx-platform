@@ -465,7 +465,7 @@ specs:
       LotState: { from: lot_stat, code: LOT_STAT }
       ProductionOrderID: mo_no
       ProductionOrderSequence: mo_seq
-      ProducedQuantity: { from: cur_qty, note: "양품수량 — 총생산(lot_qty) − 불량(ng_qty). 출고 미반영(MES는 공정 실적으로만 갱신) — 양품 잔량은 이 값 − 출고(ProductRelease). 2026-12-04 컨설턴트 정정(이전 명세: 현재 양품 잔량)" }
+      ProducedQuantity: { from: "cur_qty,ng_qty", transform: "cur_qty + ng_qty", note: "생산수량 = 양품(cur_qty) + 불량(ng_qty). 표준 정의(KS X 9101): 생산수량 = 생산된 전체 수량(양품 + 불량), 불량수량 = 그중 불량 — 양품수량은 열이 없고 생산수량 − 불량수량(2026-12-07 컨설턴트 결정 #48). 양품수량(cur_qty, 출고 미반영)은 생산수량 − 불량수량, 양품 잔량은 양품수량 − 출고(ProductRelease). 이전(2026-12-04) 명세는 cur_qty(양품)를 생산수량에 넣었음" }
       CurrentOperationID: cur_proc_cd
       LotPriority: prior_no
       CreatorID: crt_user
@@ -526,6 +526,7 @@ specs:
       LotID: lot_no
       OperationEndTime: trk_out_dtm
       PersonnelID: oper_emp_no
+      ProducedQuantity: { from: "good_qty,ng_qty", transform: "good_qty + ng_qty", note: "완공 생산수량 = 양품(good_qty) + 불량(ng_qty). 표준 정의(KS X 9101): 생산수량 = 생산된 전체 수량(양품 + 불량), 불량수량 = 그중 불량 — 양품수량은 열이 없고 생산수량 − 불량수량(2026-12-07 컨설턴트 결정 #48)" }
   - noun: ProductionPerformance
     source: mes.tb_trk_out
     structure: "N→1(완공+착공+LOT+검사)"
@@ -547,6 +548,7 @@ specs:
       PersonnelID: oper_emp_no
       InspectionResult: { from: q.judge, code: QC_JUDGE }
       InspectionQuantity: q.insp_qty
+      ProducedQuantity: { from: "good_qty,ng_qty", transform: "good_qty + ng_qty", note: "생산실적 생산수량 = 양품(good_qty) + 불량(ng_qty). 표준 정의(KS X 9101): 생산수량 = 생산된 전체 수량(양품 + 불량), 불량수량 = 그중 불량 — 양품수량은 열이 없고 생산수량 − 불량수량(2026-12-07 컨설턴트 결정 #48)" }
     exclude: { eqp_id: "설비 — ProductionPerformanceEquipment에서 매핑" }
   - noun: ProductionPerformanceEquipment
     source: mes.tb_trk_out
@@ -560,6 +562,7 @@ specs:
       ExecutionStartDateTime: { from: i.trk_in_dtm, transform: to_ts14(i.trk_in_dtm) }
       ExecutionEndDateTime: trk_out_dtm
       PersonnelID: oper_emp_no
+      ProducedQuantity: { from: "good_qty,ng_qty", transform: "good_qty + ng_qty", note: "설비활용실적 생산수량 = 양품 + 불량. 표준 정의(KS X 9101): 생산수량 = 생산된 전체 수량(양품 + 불량), 불량수량 = 그중 불량 — 양품수량은 열이 없고 생산수량 − 불량수량(2026-12-07 컨설턴트 결정 #48)" }
     rest: "ProductionPerformance 명세에서 판정"
   - noun: ProductionPerformanceQuality
     source: mes.tb_qc_defect
@@ -735,7 +738,7 @@ tables:
   mes.tb_qc_insp:
     exclude:
       insp_tp: "검사 유형 — 공정 코드로 구분(P300 누설·A400 최종)"
-      good_qty: "검사 양품수 — 생산실적 ProducedQuantity(완공)와 동일"
+      good_qty: "검사 양품수 — 생산실적 양품수량(ProducedQuantity − DefectQuantity, 완공)과 동일"
       ng_qty: "검사 불량수 — ProductionPerformanceQuality 불량유형별 합계"
       insp_dtm: "검사 일시 — 완공 시각(ExecutionEndDateTime)과 동일 단위"
       insp_emp_no: "검사자 — 표준 생산실적에 검사자 없음, KPI 미사용"

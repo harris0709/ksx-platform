@@ -274,7 +274,7 @@ def test_dictionary_link_and_render():
     assert 'ksx."Lot": LotID(로트식별자)' in txt and "LotState(로트상태){HOLD 보류 [원천 MES LOT_STAT H] | RELEASE 해제 [원천 MES LOT_STAT W]}" in txt
     assert "LotSequenceNo" not in txt and "ProductionOrderID, ProductionOrderSequence → ProductionOrder" in txt
     lot = d.render("Lot", {"sql_tables": {'ksx."Lot"': ["ProducedQuantity", "DefectQuantity"]}})
-    assert "ProducedQuantity(생산수량)[MES cur_qty: 양품수량" in lot                 # S2 명세의 열 뜻 — 불량을 다시 빼지 않게
+    assert "ProducedQuantity(생산수량)[MES cur_qty,ng_qty: 생산수량 = 양품(cur_qty) + 불량(ng_qty)" in lot   # S2 명세의 열 뜻(결정 #48: 표준 정의)
 
 
 def test_pipeline_puts_dictionary_in_system():
@@ -414,8 +414,8 @@ def test_production_output_source_counts_as_mes():
 
 
 def test_inventory_view():
-    """2026-12-04 컨설턴트 결정: 재고는 ERP LOT 재고가 기준 — MES Lot 생산수량(양품수량, 출고 미반영)으로 답하면 되돌린다.
-    양품은 양품수량(= 총생산 − 불량), 잔량은 양품 잔량(= 양품 − 출고)."""
+    """2026-12-04 컨설턴트 결정: 재고는 ERP LOT 재고가 기준 — MES LOT 수량(출고 미반영)으로 답하면 되돌린다.
+    양품은 양품수량(= 생산수량 − 불량수량, 결정 #48), 잔량은 양품 잔량(= 양품 − 출고)."""
     c = check.check
     lot = {"tool": "sql_query", "rows": [{"q": 195}], "error": None, "provenance": {"sql": 'select "ProducedQuantity" as q from ksx."Lot"'}}
     lq = {"tool": "lot_quantity", "rows": [{"LotID": "E261016B1", "양품수량": 195, "출고수량": 71, "양품잔량": 124, "ERP_LOT재고": 124}], "error": None}
@@ -525,14 +525,14 @@ def test_dictionary_company_codes_and_manual_terms():
 
 
 def test_glossary_xlsx():
-    """AI 용어 사전 Excel: 안내 + 6개 시트, 업무 용어 18(설비가동률 2026-12-06 추가) · 회사 코드(적용) · 현업 확인란."""
+    """AI 용어 사전 Excel: 안내 + 6개 시트, 업무 용어 20(설비가동률 2026-12-06, 생산수량·불량수량 2026-12-07 추가) · 회사 코드(적용) · 현업 확인란."""
     import tempfile
     from openpyxl import load_workbook
     from ksxchat.glossary import build
     out = build(ROOT, os.path.join(tempfile.mkdtemp(), "g.xlsx"))
     wb = load_workbook(out)
     assert wb.sheetnames == ["안내", "① 업무 용어(매뉴얼)", "② 회사 코드", "③ 열의 회사 뜻", "④ 현장 용어", "⑤ 원천·판단 규칙", "⑥ 원천 ID 대응"]
-    assert wb["① 업무 용어(매뉴얼)"].max_row == 19 and wb["② 회사 코드"].max_row >= 237
+    assert wb["① 업무 용어(매뉴얼)"].max_row == 21 and wb["② 회사 코드"].max_row >= 237
     assert wb["① 업무 용어(매뉴얼)"]["H2"].fill.start_color.rgb.endswith("FFFF00")
 
 

@@ -1337,8 +1337,6 @@ models:
   - LotID
   expect_sql: select count(*) from stg."mes__tb_lot" s
   sums:
-  - column: ProducedQuantity
-    source: select sum(s.cur_qty::numeric) from stg."mes__tb_lot" s
   - column: LotCreatedQuantity
     source: select sum(s.lot_qty::numeric) from stg."mes__tb_lot" s
   - column: DefectQuantity
@@ -1382,9 +1380,9 @@ models:
     - LotID
     - OperationEndTime
     - PersonnelID
+    - ProducedQuantity
     - OperationID
     - EquipmentID
-    - ProducedQuantity
     - DefectQuantity
   uk:
   - EnterpriseID
@@ -1504,9 +1502,9 @@ models:
     - ExecutionStartDateTime
     - ExecutionEndDateTime
     - PersonnelID
+    - ProducedQuantity
     - OperationID
     - EquipmentID
-    - ProducedQuantity
     - DefectQuantity
   uk:
   - EnterpriseID

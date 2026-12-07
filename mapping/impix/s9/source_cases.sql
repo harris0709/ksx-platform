@@ -7,7 +7,7 @@ with fin as (
   from ksx."OperationEnd" o join ksx."Lot" l on l."LotID" = o."LotID"
   where l."ItemID" like 'EWP%' group by 1),
 mes as (
-  select l."ItemID", sum(o."ProducedQuantity") as q
+  select l."ItemID", sum(o."ProducedQuantity" - coalesce(o."DefectQuantity", 0)) as q   -- 양품 = 생산 − 불량(결정 #48)
   from ksx."OperationEnd" o join ksx."Lot" l on l."LotID" = o."LotID" join fin f on f."ItemID" = l."ItemID" and f.op = o."OperationID"
   where o."OperationEndTime" >= '2026-10-01' and o."OperationEndTime" < '2026-11-01' group by 1),
 erp as (
@@ -17,14 +17,14 @@ select coalesce(m."ItemID", e."ItemID") as "품목", f.op as "MES 최종공정",
        coalesce(m.q, 0) - coalesce(e.q, 0) as "차이"
 from mes m full join erp e on e."ItemID" = m."ItemID" left join fin f on f."ItemID" = coalesce(m."ItemID", e."ItemID") order by 1;
 
-\echo '== ② 재고 — LOT별: MES 현재 양품 잔량(Lot.ProducedQuantity ← mes.tb_lot.cur_qty) vs ERP LOT 재고(LotInventory ← erp.tb_mm_stock_lot)'
+\echo '== ② 재고 — LOT별: MES 양품수량(Lot.ProducedQuantity − DefectQuantity = mes.tb_lot.cur_qty) vs ERP LOT 재고(LotInventory ← erp.tb_mm_stock_lot)'
 with e as (select "LotID", sum("InventoryQuantity") as q from ext."LotInventory" group by 1)
-select count(*) as "양쪽에 있는 LOT", count(*) filter (where l."ProducedQuantity" = e.q) as "같음",
-       count(*) filter (where l."ProducedQuantity" <> e.q) as "다름"
+select count(*) as "양쪽에 있는 LOT", count(*) filter (where (l."ProducedQuantity" - coalesce(l."DefectQuantity", 0)) = e.q) as "같음",
+       count(*) filter (where (l."ProducedQuantity" - coalesce(l."DefectQuantity", 0)) <> e.q) as "다름"
 from ksx."Lot" l join e on e."LotID" = l."LotID" where l."ProducedQuantity" is not null;
 with e as (select "LotID", sum("InventoryQuantity") as q from ext."LotInventory" group by 1)
-select l."LotID", l."ItemID", l."ProducedQuantity" as "MES 잔량", e.q as "ERP LOT 재고", l."ProducedQuantity" - e.q as "차이"
-from ksx."Lot" l join e on e."LotID" = l."LotID" where l."ProducedQuantity" <> e.q order by abs(l."ProducedQuantity" - e.q) desc limit 8;
+select l."LotID", l."ItemID", (l."ProducedQuantity" - coalesce(l."DefectQuantity", 0)) as "MES 양품", e.q as "ERP LOT 재고", (l."ProducedQuantity" - coalesce(l."DefectQuantity", 0)) - e.q as "차이"
+from ksx."Lot" l join e on e."LotID" = l."LotID" where (l."ProducedQuantity" - coalesce(l."DefectQuantity", 0)) <> e.q order by abs((l."ProducedQuantity" - coalesce(l."DefectQuantity", 0)) - e.q) desc limit 8;
 
 \echo '== ③ 불량 — 공정별: MES 완공 불량 수량(OperationEnd.DefectQuantity ← tb_trk_out.ng_qty) vs MES 불량 유형별 수량 합(ProductionPerformanceQuality ← tb_qc_defect)'
 with a as (select "OperationID", sum("DefectQuantity") as q from ksx."OperationEnd" group by 1),

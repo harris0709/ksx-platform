@@ -90,7 +90,7 @@ Q-SC05-08:
   tol: 0.1
   note: "완제품 포장 양품 ÷ 투입 하우징의 주조 투입(LOT 계보로 연결된 것만)"
   sql: |
-    select l."ItemID", round(100 * sum(pk."ProducedQuantity") / sum(c."LotCreatedQuantity"), 2) as yield_pct
+    select l."ItemID", round(100 * sum((pk."ProducedQuantity" - pk."DefectQuantity")) / sum(c."LotCreatedQuantity"), 2) as yield_pct
     from ksx."ProductionPerformanceItem" i join ksx."ProductionPerformance" pp using ("ProductionPerformanceID", "ProductionPerformanceSequence")
     join ksx."Lot" l on l."LotID" = pp."LotID"
     join ksx."OperationEnd" pk on pk."LotID" = pp."LotID" and pk."OperationID" = 'A400'
@@ -232,7 +232,7 @@ Q-SC05-21:
   tol: 1
   note: "KPI QM05, 10월 완공 기준"
   sql: |
-    select "OperationID", round(1e6 * sum("DefectQuantity") / sum("ProducedQuantity" + "DefectQuantity")) as ppm
+    select "OperationID", round(1e6 * sum("DefectQuantity") / sum("ProducedQuantity")) as ppm
     from ksx."OperationEnd" where "OperationEndTime" >= '2026-10-01' and "OperationEndTime" < :as_of
     group by 1 order by 2 desc limit 3
 Q-SC05-22:
@@ -243,7 +243,7 @@ Q-SC05-22:
   note: "KPI PR03 — 월별 공정 양품율의 곱"
   sql: |
     with p as (
-      select to_char("OperationEndTime", 'YYYY-MM') as ym, "OperationID", sum("ProducedQuantity") / sum("ProducedQuantity" + "DefectQuantity") as y
+      select to_char("OperationEndTime", 'YYYY-MM') as ym, "OperationID", sum(("ProducedQuantity" - "DefectQuantity")) / sum("ProducedQuantity") as y
       from ksx."OperationEnd" where "OperationEndTime" < :as_of group by 1, 2)
     select ym, round(100 * exp(sum(ln(y))), 2) as fpy_pct from p group by 1 order by 1
 Q-SC05-23:

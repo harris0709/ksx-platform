@@ -157,12 +157,12 @@
   args: { lotID: E261016B1 }
   scope: { plants: [P2] }
   expect: ok
-  question: "E261016B1 양품 몇 개 나왔고 잔량·재고는? — 양품수량 = 총생산 − 불량, 잔량 = 양품 − 출고"
+  question: "E261016B1 양품 몇 개 나왔고 잔량·재고는? — 양품수량 = 생산수량 − 불량수량(결정 #48), 잔량 = 양품 − 출고"
   source: meta
   kind: text
   contains: ["양품잔량", "ERP_LOT재고", "양품 잔량 = 양품수량 − 출고수량", "\"출고건수\": 1"]
-  must_not: ["ERP LOT 재고(", "총생산량 − 불량수량("]
-  rubric: ["2026-12-04 컨설턴트 정의: 양품 195 − 10/20 C002 출고 71 = 잔량 124 = ERP LOT 재고 124 — MES 생산수량(195)은 재고가 아니다"]
+  must_not: ["ERP LOT 재고(", "생성수량(", "총생산량 − 불량수량("]
+  rubric: ["2026-12-04 컨설턴트 정의: 양품 195 − 10/20 C002 출고 71 = 잔량 124 = ERP LOT 재고 124 — MES 양품수량(195)은 재고가 아니다", "2026-12-07 결정 #48: 생산수량 = 양품 + 불량, 양품수량 = 생산수량 − 불량수량"]
 - id: TC-LED-15
   tool: ksx-ledger.defect_breakdown
   args: { from: "2026-10-01", to: "2026-11-01" }
@@ -311,10 +311,10 @@
   key: [dim]
   tol: 1
   sql: |
-    select "OperationID" as dim, round(1e6 * sum("DefectQuantity") / sum("ProducedQuantity" + "DefectQuantity")) as value
+    select "OperationID" as dim, round(1e6 * sum("DefectQuantity") / sum("ProducedQuantity")) as value
     from ksx."OperationEnd" where "OperationEndTime" >= '2026-10-01' and "OperationEndTime" < :as_of group by 1
     union all
-    select '전체', round(1e6 * sum("DefectQuantity") / sum("ProducedQuantity" + "DefectQuantity"))
+    select '전체', round(1e6 * sum("DefectQuantity") / sum("ProducedQuantity"))
     from ksx."OperationEnd" where "OperationEndTime" >= '2026-10-01' and "OperationEndTime" < :as_of
 - id: TC-KPI-02
   tool: ksx-kpi.get_kpi
@@ -328,10 +328,10 @@
   tol: 1
   note: "범위 안 공정(P100·P200·P300)만, 전체도 P1 데이터로"
   sql: |
-    select "OperationID" as dim, round(1e6 * sum("DefectQuantity") / sum("ProducedQuantity" + "DefectQuantity")) as value
+    select "OperationID" as dim, round(1e6 * sum("DefectQuantity") / sum("ProducedQuantity")) as value
     from ksx."OperationEnd" where "OperationEndTime" >= '2026-10-01' and "OperationEndTime" < :as_of group by 1
     union all
-    select '전체', round(1e6 * sum("DefectQuantity") / sum("ProducedQuantity" + "DefectQuantity"))
+    select '전체', round(1e6 * sum("DefectQuantity") / sum("ProducedQuantity"))
     from ksx."OperationEnd" where "OperationEndTime" >= '2026-10-01' and "OperationEndTime" < :as_of
 - id: TC-KPI-03
   tool: ksx-kpi.get_kpi
@@ -379,8 +379,8 @@
       where e."UseIndicator" and x."StateStartDateTime" < :as_of and coalesce(x."StateEndDateTime", :as_of) > '2026-10-01'),
     t as (select "EquipmentID", sum(m) filter (where state = 'RUN') as run, coalesce(sum(m) filter (where state = 'DOWN'), 0) as down from st group by 1),
     p as (
-      select e."EquipmentID", sum(e."ProducedQuantity") as g, sum(e."DefectQuantity") as n,
-             sum((e."ProducedQuantity" + e."DefectQuantity") * extract(epoch from r."RunTime")) / 60 as std_min
+      select e."EquipmentID", sum((e."ProducedQuantity" - e."DefectQuantity")) as g, sum(e."DefectQuantity") as n,
+             sum((e."ProducedQuantity") * extract(epoch from r."RunTime")) / 60 as std_min
       from ksx."OperationEnd" e join ksx."Lot" l using ("LotID")
       join ksx."RoutingHeader" h on h."ItemID" = l."ItemID" join ksx."RoutingLine" r on r."RoutingID" = h."RoutingID" and r."OperationID" = e."OperationID"
       where e."OperationEndTime" >= '2026-10-01' and e."OperationEndTime" < :as_of group by 1)

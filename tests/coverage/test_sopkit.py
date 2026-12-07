@@ -106,7 +106,7 @@ def test_links_xlsx(tmp_path=None):
     out = links_xlsx.build(STD, CO, str(tmp_path or tempfile.mkdtemp()))
     wb = load_workbook(out)
     assert wb.sheetnames == ["안내", "① 문서 대응", "② 업무 용어 대조", "③ 회사 기준값", "④ 연결 개체"]
-    assert wb["① 문서 대응"].max_row == 37 and wb["② 업무 용어 대조"].max_row == 19 and wb["④ 연결 개체"].max_row == 37
+    assert wb["① 문서 대응"].max_row == 37 and wb["② 업무 용어 대조"].max_row == 21 and wb["④ 연결 개체"].max_row == 37
     p = wb["③ 회사 기준값"]
     assert sum(1 for r in p.iter_rows(min_row=2, values_only=True) if r[8] == "현업 결정 대상") == 23
     t = wb["② 업무 용어 대조"]

@@ -17,8 +17,8 @@ select distinct pp.lot_no from so join pp on so.eqp_id = pp.eqp_id and so.coll_d
 -- [impix_mes] A04 보류 LOT이 걸린 제조오더(R-030)
 select distinct mo_no from mes.tb_lot where hold_flag = 'Y' order by 1;
 
--- [impix_mes → impix_erp] A05 납기 리스크(R-100): 불량률(불량/양품) > 0.02 실적의 제조오더 → 수주(요청 납기 ≤ 기준일 + 7일)
-select distinct l.mo_no from mes.tb_trk_out o join mes.tb_lot l using (lot_no) where o.good_qty > 0 and o.ng_qty / o.good_qty > 0.02 order by 1;
+-- [impix_mes → impix_erp] A05 납기 리스크(R-100): 불량률(불량 ÷ 생산수량, 생산 = 양품 + 불량 — 2026-12-07 결정 #48) > 0.02 실적의 제조오더 → 수주(요청 납기 ≤ 기준일 + 7일)
+select distinct l.mo_no from mes.tb_trk_out o join mes.tb_lot l using (lot_no) where o.good_qty + o.ng_qty > 0 and o.ng_qty / (o.good_qty + o.ng_qty) > 0.02 order by 1;
 -- [impix_erp] 위 제조오더의 수주
 -- select mo_no, so_no, so_seq from erp.tb_pp_mo where mo_no in (…);
 

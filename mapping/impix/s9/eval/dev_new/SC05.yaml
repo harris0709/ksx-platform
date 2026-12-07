@@ -48,7 +48,7 @@
   tol: 1
   question: "9월 공정별 PPM(완공 기준)은?"
   sql: |
-    select "OperationID", round(1e6 * sum("DefectQuantity") / sum("ProducedQuantity" + "DefectQuantity")) as ppm
+    select "OperationID", round(1e6 * sum("DefectQuantity") / sum("ProducedQuantity")) as ppm
     from ksx."OperationEnd" where "OperationEndTime" >= '2026-09-01' and "OperationEndTime" < '2026-10-01' group by 1 order by 2 desc
 - id: D-SC05-05
   scenario: SC05
@@ -61,7 +61,7 @@
   tol: 1
   question: "10월 공장별 불량 PPM(완공 기준)은?"
   sql: |
-    select "PlantID", round(1e6 * sum("DefectQuantity") / sum("ProducedQuantity" + "DefectQuantity")) as ppm
+    select "PlantID", round(1e6 * sum("DefectQuantity") / sum("ProducedQuantity")) as ppm
     from ksx."OperationEnd" where "OperationEndTime" >= '2026-10-01' and "OperationEndTime" < :as_of group by 1 order by 1
 - id: D-SC05-{n}
   scenario: SC05
@@ -263,6 +263,6 @@
   tol: 1
   question: "10월 PPM이 5,000을 넘은 공정은?"
   sql: |
-    select "OperationID", round(1e6 * sum("DefectQuantity") / sum("ProducedQuantity" + "DefectQuantity")) as ppm
+    select "OperationID", round(1e6 * sum("DefectQuantity") / sum("ProducedQuantity")) as ppm
     from ksx."OperationEnd" where "OperationEndTime" >= '2026-10-01' and "OperationEndTime" < :as_of
-    group by 1 having 1e6 * sum("DefectQuantity") / sum("ProducedQuantity" + "DefectQuantity") > 5000 order by 2 desc
+    group by 1 having 1e6 * sum("DefectQuantity") / sum("ProducedQuantity") > 5000 order by 2 desc

@@ -13,10 +13,10 @@ Q-SC02-02:
   tol: 0
   sql: |
     with ops as (
-      select e."LotID", e."OperationID", e."ProducedQuantity", e."OperationEndTime",
+      select e."LotID", e."OperationID", e."ProducedQuantity", e."DefectQuantity", e."OperationEndTime",
              row_number() over (partition by e."LotID" order by e."OperationEndTime" desc) as rn
       from ksx."OperationEnd" e join ksx."Lot" l using ("LotID") where l."ProductionOrderID" = 'MO261005001')
-    select l."LotID", l."ItemID", l."LotState", o."OperationID" as last_op, o."ProducedQuantity" as good
+    select l."LotID", l."ItemID", l."LotState", o."OperationID" as last_op, (o."ProducedQuantity" - o."DefectQuantity") as good
     from ksx."Lot" l left join ops o on o."LotID" = l."LotID" and o.rn = 1
     where l."ProductionOrderID" = 'MO261005001' order by 1
 Q-SC02-03:
@@ -25,7 +25,7 @@ Q-SC02-03:
   key: [d]
   tol: 0
   sql: |
-    select e."OperationEndTime"::date as d, sum(e."ProducedQuantity") as good
+    select e."OperationEndTime"::date as d, sum((e."ProducedQuantity" - e."DefectQuantity")) as good
     from ksx."OperationEnd" e join ksx."Lot" l using ("LotID")
     where e."OperationID" = 'A400' and l."ItemID" = 'EWP-A100'
       and e."OperationEndTime" >= '2026-10-05' and e."OperationEndTime" < '2026-10-11'
@@ -41,7 +41,7 @@ Q-SC02-04:
     - "MO260925001·MO261008002는 LOT 오더 번호 오류(MO260999001 — 원장에서 오더 참조를 비움)로 미완성처럼 보인다는 점을 구분"
   sql: |
     with done as (
-      select l."ProductionOrderID", sum(e."ProducedQuantity") as good
+      select l."ProductionOrderID", sum((e."ProducedQuantity" - e."DefectQuantity")) as good
       from ksx."OperationEnd" e join ksx."Lot" l using ("LotID") where e."OperationID" = 'A400' group by 1)
     select p."ProductionOrderID", p."ProductionOrderQuantity" as qty, coalesce(d.good, 0) as good, p."ProductionDueDateTime"::date as due
     from ksx."ProductionOrder" p left join done d using ("ProductionOrderID")
@@ -104,7 +104,7 @@ Q-SC02-09:
   note: "취소·미착수(확정) 오더 제외. MO260925001·MO261008002는 LOT 오더 번호 오류로 실적이 덜 잡힌다"
   sql: |
     with done as (
-      select l."ProductionOrderID", sum(e."ProducedQuantity") as good
+      select l."ProductionOrderID", sum((e."ProducedQuantity" - e."DefectQuantity")) as good
       from ksx."OperationEnd" e join ksx."Lot" l using ("LotID") where e."OperationID" = 'A400' group by 1)
     select p."ProductionOrderID", p."ProductionOrderQuantity" as qty, coalesce(d.good, 0) as good,
            round(100 * coalesce(d.good, 0) / p."ProductionOrderQuantity", 1) as pct
@@ -131,10 +131,10 @@ Q-SC02-12:
   source: dq
   kind: table
   key: [LotID, OperationID]
-  note: "원장은 S3 규칙 R07b로 양품을 보정함(투입 − 불량)"
+  note: "원장은 S3 규칙 R07b로 생산수량을 착공 투입으로 보정함(양품 = 투입 − 불량). src_good = 원천 양품(보정 전 생산수량 − 불량)"
   sql: |
     select row_data->>'LotID' as "LotID", row_data->>'OperationID' as "OperationID",
-           row_data->>'ProducedQuantity' as src_good, row_data->>'DefectQuantity' as defect
+           (row_data->>'ProducedQuantity')::numeric - (row_data->>'DefectQuantity')::numeric as src_good, row_data->>'DefectQuantity' as defect
     from audit.quarantine where rule_id = 'R07b' and run_id = :last_publish order by 2
 Q-SC02-13:
   source: dq
@@ -152,7 +152,7 @@ Q-SC02-14:
   note: "포장(A400) 완공 양품, 생산이 있었던 날 평균. 라인은 오더의 라인(오더 참조가 빈 LOT은 품목 B200 → AL02)"
   sql: |
     with d as (
-      select e."OperationEndTime"::date as d, sum(e."ProducedQuantity") as good
+      select e."OperationEndTime"::date as d, sum((e."ProducedQuantity" - e."DefectQuantity")) as good
       from ksx."OperationEnd" e join ksx."Lot" l using ("LotID")
       where e."OperationID" = 'A400' and l."ItemID" = 'EWP-B200' group by 1)
     select 'AL02' as "LineID", round(avg(good), 1) as avg_per_day,
@@ -195,7 +195,7 @@ Q-SC02-18:
     with g as (
       select pp."LotID" as fg, i."LotID" as hsg from ksx."ProductionPerformanceItem" i
       join ksx."ProductionPerformance" pp using ("ProductionPerformanceID", "ProductionPerformanceSequence"))
-    select round(100 * avg(pk."ProducedQuantity" / c."LotCreatedQuantity"), 1) as yield_pct, count(*) as lots
+    select round(100 * avg((pk."ProducedQuantity" - pk."DefectQuantity") / c."LotCreatedQuantity"), 1) as yield_pct, count(*) as lots
     from g join ksx."OperationEnd" pk on pk."LotID" = g.fg and pk."OperationID" = 'A400'
     join ksx."OperationStart" c on c."LotID" = g.hsg and c."OperationID" = 'P100'
 Q-SC02-19:
@@ -225,7 +225,7 @@ Q-SC02-21:
   key: [OperationID]
   tol: 0
   sql: |
-    select "OperationID", sum("ProducedQuantity") as good from ksx."OperationEnd"
+    select "OperationID", sum(("ProducedQuantity" - "DefectQuantity")) as good from ksx."OperationEnd"
     where "OperationEndTime" >= '2026-10-01' and "OperationEndTime" < :as_of group by 1 order by 1
 Q-SC02-22:
   source: ledger
@@ -234,7 +234,7 @@ Q-SC02-22:
   tol: 0
   note: "재공 = 보류·진행 LOT. 수량 = 마지막 완공 양품, 금액 = 수량 × 10월 표준원가"
   sql: |
-    select l."LotID", l."LotState", l."ProducedQuantity" as qty, l."ProducedQuantity" * c."StandardCostAmount" as amount
+    select l."LotID", l."LotState", (l."ProducedQuantity" - l."DefectQuantity") as qty, (l."ProducedQuantity" - l."DefectQuantity") * c."StandardCostAmount" as amount
     from ksx."Lot" l join ext."StandardCost" c on c."ItemID" = l."ItemID" and c."OperationID" is null
      and :as_of_date between c."CostPeriodStartDate" and c."CostPeriodEndDate"
     where l."LotState" in ('HOLD', 'RELEASE') order by 1
@@ -252,7 +252,7 @@ Q-SC02-23:
     select l."LotID", 'incoming', pi."ProductIncomingID", pi."InventoryTransactionDate", pi."ItemUnitQuantity", null
     from ksx."Lot" l join ext."ProductIncomingExt" x on x."ProductionOrderID" = l."ProductionOrderID"
     join ksx."ProductIncoming" pi using ("ProductIncomingID", "ProductIncomingSequence")
-    where l."LotState" = 'HOLD' and pi."ItemUnitQuantity" = l."ProducedQuantity"
+    where l."LotState" = 'HOLD' and pi."ItemUnitQuantity" = (l."ProducedQuantity" - l."DefectQuantity")
     order by 1, 2
 Q-SC02-24:
   source: ledger

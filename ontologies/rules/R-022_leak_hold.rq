@@ -11,10 +11,11 @@ CONSTRUCT {
 }
 WHERE {
   ?pp a ksx:ProductionPerformance ; ksx:refOperation ?op ; ksx:refLot ?lot ;
-      ksx:producedQuantity ?g ; ksx:defectQuantity ?d .
+      ksx:producedQuantity ?p ; ksx:defectQuantity ?d .
   ?op ksx:operationID "${leak_operation}" .
-  FILTER (xsd:decimal(?g) + xsd:decimal(?d) > 0)
-  BIND (xsd:decimal(?d) / (xsd:decimal(?g) + xsd:decimal(?d)) AS ?rate)
+  # 생산수량 = 양품 + 불량(표준 정의, 2026-12-07 결정 #48) — 불량률 = 불량 ÷ 생산수량
+  FILTER (xsd:decimal(?p) > 0)
+  BIND (xsd:decimal(?d) / xsd:decimal(?p) AS ?rate)
   FILTER (?rate > ${leak_hold_rate})
   FILTER NOT EXISTS { ?pp ksxq:violates ?v }
   FILTER NOT EXISTS { ?lot ksxq:violates ?v2 }

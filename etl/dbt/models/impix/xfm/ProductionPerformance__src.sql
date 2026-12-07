@@ -16,7 +16,7 @@ select
     cast(xfm.to_ts14(s.trk_out_dtm) as timestamp) as "ExecutionEndDateTime",
     cast(xfm.to_date(xfm.to_ts14(s.trk_out_dtm)) as date) as "ProductionPerformanceDate",
     cast(s.oper_emp_no as text) as "PersonnelID",
-    cast(s.good_qty as numeric) as "ProducedQuantity",
+    cast(s.good_qty + s.ng_qty as numeric) as "ProducedQuantity",
     cast(s.ng_qty as numeric) as "DefectQuantity",
     cast(xfm.code('QC_JUDGE', (q.judge)::text) as text) as "InspectionResult",
     cast(q.judge as text) as "_src__InspectionResult",

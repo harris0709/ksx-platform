@@ -38,8 +38,8 @@ class Dictionary:
             s2 = yaml.safe_load(open(os.path.join(repo, code_map), encoding="utf-8")) or {}
         except OSError:
             s2 = {}
-        # S2 매핑 명세의 열 뜻(이 회사에서 그 열에 무엇을 넣었나) — 예: Lot.ProducedQuantity = MES cur_qty 양품수량(총생산 − 불량, 출고 미반영 — 2026-12-04 정정).
-        # 표준 이름 '생산수량'만 보면 불량을 다시 빼는 계산을 한다(④ 실측 MO261005001).
+        # S2 매핑 명세의 열 뜻(이 회사에서 그 열에 무엇을 넣었나) — 예: Lot.ProducedQuantity = 양품 + 불량(표준 정의, 2026-12-07 결정 #48).
+        # (④ 실측 MO261005001에서 생산수량 칸에 양품이 들어 있어 표준 뜻대로 불량을 뺀 답이 틀렸다 — 매핑을 표준 정의로 바로잡음)
         self.notes: dict[str, dict[str, list[str]]] = {}
         comments = {}
         try:

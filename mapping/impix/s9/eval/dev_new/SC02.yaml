@@ -15,10 +15,10 @@
   question: "제조오더 {mo}에 묶인 LOT들은 어디까지 진행됐고 마지막 공정 양품은 몇 개야?"
   sql: |
     with ops as (
-      select e."LotID", e."OperationID", e."ProducedQuantity",
+      select e."LotID", e."OperationID", e."ProducedQuantity", e."DefectQuantity",
              row_number() over (partition by e."LotID" order by e."OperationEndTime" desc) as rn
       from ksx."OperationEnd" e join ksx."Lot" l using ("LotID") where l."ProductionOrderID" = '{mo}')
-    select l."LotID", o."OperationID" as last_op, o."ProducedQuantity" as good
+    select l."LotID", o."OperationID" as last_op, (o."ProducedQuantity" - o."DefectQuantity") as good
     from ksx."Lot" l left join ops o on o."LotID" = l."LotID" and o.rn = 1
     where l."ProductionOrderID" = '{mo}' order by 1
 - id: D-SC02-04
@@ -32,7 +32,7 @@
   tol: 0
   question: "9월 공정별 완공 양품 합계는?"
   sql: |
-    select "OperationID", sum("ProducedQuantity") as good from ksx."OperationEnd"
+    select "OperationID", sum(("ProducedQuantity" - "DefectQuantity")) as good from ksx."OperationEnd"
     where "OperationEndTime" >= '2026-09-01' and "OperationEndTime" < '2026-10-01' group by 1 order by 1
 - id: D-SC02-05
   scenario: SC02
@@ -45,7 +45,7 @@
   tol: 0
   question: "10월 1공장과 2공장 각각 마지막 공정(1공장 세척 P300, 2공장 포장 A400) 완공 양품은?"
   sql: |
-    select "PlantID", sum("ProducedQuantity") as good from ksx."OperationEnd"
+    select "PlantID", sum(("ProducedQuantity" - "DefectQuantity")) as good from ksx."OperationEnd"
     where "OperationID" in ('P300', 'A400') and "OperationEndTime" >= '2026-10-01' and "OperationEndTime" < :as_of group by 1 order by 1
 - id: D-SC02-06
   scenario: SC02
@@ -58,7 +58,7 @@
   tol: 0
   question: "10월 15일 하루 동안 공정별로 완공된 양품은?"
   sql: |
-    select "OperationID", sum("ProducedQuantity") as good from ksx."OperationEnd"
+    select "OperationID", sum(("ProducedQuantity" - "DefectQuantity")) as good from ksx."OperationEnd"
     where "OperationEndTime"::date = '2026-10-15' group by 1 order by 1
 - id: D-SC02-07
   scenario: SC02
@@ -116,7 +116,7 @@
   tol: 0
   question: "지금 보류로 묶여 있는 재공의 수량과 표준원가 금액은?"
   sql: |
-    select l."LotID", l."ProducedQuantity" as qty, l."ProducedQuantity" * c."StandardCostAmount" as amount
+    select l."LotID", (l."ProducedQuantity" - l."DefectQuantity") as qty, (l."ProducedQuantity" - l."DefectQuantity") * c."StandardCostAmount" as amount
     from ksx."Lot" l join ext."StandardCost" c on c."ItemID" = l."ItemID" and c."OperationID" is null and c."CostPeriodStartDate" = '2026-10-01'
     where l."LotState" = 'HOLD' order by 1
 - id: D-SC02-11
@@ -238,7 +238,7 @@
     - "납기(10-23)까지 남은 공정이 최종검사·포장뿐이라 위험을 단정하지 않고 근거로 설명"
   sql: |
     select p."ProductionOrderID", p."ProductionDueDateTime"::date as due, p."ProductionOrderQuantity" as qty,
-           coalesce((select sum(e."ProducedQuantity") from ksx."OperationEnd" e join ksx."Lot" l using ("LotID")
+           coalesce((select sum((e."ProducedQuantity" - e."DefectQuantity")) from ksx."OperationEnd" e join ksx."Lot" l using ("LotID")
                      where l."ProductionOrderID" = p."ProductionOrderID" and e."OperationID" = 'A400'), 0) as packed
     from ksx."ProductionOrder" p join ext."ProductionOrderExt" x using ("ProductionOrderID", "ProductionOrderSequence")
     where x."ProductionOrderStatusCode" = 'IN_PROGRESS' order by 1
@@ -261,4 +261,4 @@
   tol: 0
   question: "포장 완공 양품이 190개 미만인 완제품 LOT은 몇 개야?"
   sql: |
-    select count(*) as n from ksx."OperationEnd" where "OperationID" = 'A400' and "ProducedQuantity" < 190
+    select count(*) as n from ksx."OperationEnd" where "OperationID" = 'A400' and ("ProducedQuantity" - "DefectQuantity") < 190

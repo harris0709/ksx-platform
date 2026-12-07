@@ -223,7 +223,7 @@ Q-SC07-16:
     - "OE(C001) 우선 출하로 AM(C003)까지 납기 지연"
   sql: |
     select "InventorySnapshotDate" as d, "InventoryQuantity" as stock_a100,
-           (select sum(e."ProducedQuantity") from ksx."OperationEnd" e join ksx."Lot" l using ("LotID")
+           (select sum((e."ProducedQuantity" - e."DefectQuantity")) from ksx."OperationEnd" e join ksx."Lot" l using ("LotID")
              where e."OperationID" = 'A400' and l."ItemID" = 'EWP-A100' and e."OperationEndTime"::date = s."InventorySnapshotDate") as packed_a100
     from ext."InventorySnapshot" s where "WarehouseID" = 'W300' and "ItemID" = 'EWP-A100' and "InventorySnapshotDate" between '2026-10-02' and '2026-10-12'
     order by 1

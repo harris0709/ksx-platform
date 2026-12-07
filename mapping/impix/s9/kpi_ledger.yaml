@@ -21,7 +21,7 @@ datasets:
              to_char(s."OperationStartTime", 'YYYY-MM-DD HH24:MI:SS') as in_ts,
              to_char(e."OperationEndTime", 'YYYY-MM-DD HH24:MI:SS') as out_ts,
              to_char(e."OperationEndTime", 'YYYY-MM-DD') as d,
-             s."LotCreatedQuantity"::float8 as in_qty, e."ProducedQuantity"::float8 as good, e."DefectQuantity"::float8 as ng,
+             s."LotCreatedQuantity"::float8 as in_qty, (e."ProducedQuantity" - coalesce(e."DefectQuantity", 0))::float8 as good, e."DefectQuantity"::float8 as ng,   -- 양품 = 생산 − 불량(결정 #48)
              extract(epoch from e."OperationEndTime" - s."OperationStartTime")::float8 / 60 as proc_min
       from ksx."OperationEnd" e
       join ksx."OperationStart" s on s."LotID" = e."LotID" and s."OperationID" = e."OperationID"
@@ -29,7 +29,7 @@ datasets:
   m_lot:              # LOT 현재 상태 — MES 생산 LOT만(원장 LOT에는 자재·이전 LOT도 있다)
     sql: |
       select l."LotID" as lot_no, l."LotType" as lot_tp, l."ItemID" as item_cd, l."ProductionOrderID" as mo_no,
-             l."ProducedQuantity"::float8 as cur_qty,
+             (l."ProducedQuantity" - coalesce(l."DefectQuantity", 0))::float8 as cur_qty,   -- MES cur_qty = 양품수량(결정 #48)
              case l."LotState" when 'RELEASE' then 'W' when 'START' then 'R' when 'HOLD' then 'H' when 'CLOSING' then 'C'
                                when 'SCRAP' then 'S' else l."LotState" end as lot_stat,
              case when l."HoldIndicator" then 'Y' else 'N' end as hold_flag,

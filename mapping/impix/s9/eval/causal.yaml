@@ -236,7 +236,7 @@
   path: C6
   direction: bwd
   condition: none
-  question: "수주 SO260929001의 납기 리스크는 어느 LOT·공정의 불량 때문이야? 불량률(양품 대비)도."
+  question: "수주 SO260929001의 납기 리스크는 어느 LOT·공정의 불량 때문이야? 불량률(생산수량 대비)도."
   source: inferred
   rule: R-100
   kind: table

@@ -12,7 +12,7 @@ select
     cast(s.lot_stat as text) as "_src__LotState",
     cast(s.mo_no as text) as "ProductionOrderID",
     cast(s.mo_seq as integer) as "ProductionOrderSequence",
-    cast(s.cur_qty as numeric) as "ProducedQuantity",
+    cast(s.cur_qty + s.ng_qty as numeric) as "ProducedQuantity",
     cast(s.cur_proc_cd as text) as "CurrentOperationID",
     cast(s.prior_no as integer) as "LotPriority",
     cast(s.crt_user as text) as "CreatorID",

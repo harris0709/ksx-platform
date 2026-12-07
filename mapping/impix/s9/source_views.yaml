@@ -12,17 +12,17 @@ views:
   OperationEnd:
     - "생산 실적(MES 완공) — MES 완공 실적(mes.tb_trk_out), 현장관리용(공정 진행·실적). 마지막 공정(완제품: 2공장 포장 A400, 하우징: 1공장 세척 P300)의 완공 양품이 생산량 — 포장은 최종검사 후 양품을 포장한 것"
   ProductionPerformance:
-    - "생산 실적(MES 완공) — OperationEnd와 같은 원천(mes.tb_trk_out). 생산량은 마지막 공정 완공 양품"
+    - "생산 실적(MES 완공) — OperationEnd와 같은 원천(mes.tb_trk_out). 생산수량 = 양품 + 불량, 양품수량 = 생산수량 − 불량수량. 생산량(현장)은 마지막 공정 완공 양품수량"
   ProductIncoming:
     - "ERP 생산입고(erp.tb_pp_rcpt, MES 실적 인터페이스) — 재고·원가 확정용(창고 입고 시점). MES 마지막 공정 실적과 맞아야 하나 입고 시기는 다를 수 있다. 재고·원가·마감을 묻는 생산 수량은 이 원천이 기준. 출처(ProductIncomingExt.ProductIncomingOriginType ← src): MES 연계(MES 실적과 대조 대상) · MANUAL 수기 입력(예외처리 — MES 실적 없이 ERP에 직접 등록) · LEGACY MES 도입 전 이력(같은 기간 MES 실적 없음)"
   Lot:
-    - "MES LOT(mes.tb_lot) — 생산수량(ProducedQuantity ← cur_qty)은 이 회사에서 양품수량 = 총생산량(LotCreatedQuantity ← lot_qty) − 불량수량(DefectQuantity ← ng_qty). MES는 공정 실적으로만 갱신해 출고가 빠지지 않는다 — 재고가 아니다"
+    - "MES LOT(mes.tb_lot) — 현장은 생산수량·양품수량·불량수량을 구분한다(2026-12-07 결정 #48, 표준 정의): 생산수량(ProducedQuantity ← cur_qty + ng_qty) = 양품 + 불량, 불량수량(DefectQuantity ← ng_qty), 양품수량 = 생산수량 − 불량수량(= cur_qty). MES는 공정 실적으로만 갱신해 출고가 빠지지 않는다 — 재고가 아니다"
   ProductRelease:
     - "ERP 출고(erp.tb_sd_dlv) — LOT별 출고수량(SalesQuantity, LotID). 양품 잔량 = 양품수량 − 출고수량"
   LotInventory:
     - "ERP LOT 재고(erp.tb_mm_stock_lot, 현재고 LOT별) — 재고·원가 확정용, 재고 질문의 기준"
   _inventory_rule:
-    - "LOT 수량은 묻는 것으로 고른다(2026-12-04 컨설턴트 정의, ksx_ledger__lot_quantity): '양품 몇 개 나왔어' → 양품수량(= 총생산량 − 불량수량, MES), '잔량·남은 양품' → 양품 잔량(= 양품수량 − 출고수량), '재고·출하 가능·재고 금액' → ERP LOT 재고(품목 일별 재고는 Inventory). MES 생산수량(cur_qty)을 재고로 답하지 않는다(출고가 빠지지 않음). 잔량과 ERP 재고가 다르면 그 차이를 안내"
+    - "LOT 수량은 묻는 것으로 고른다(2026-12-04 컨설턴트 정의·2026-12-07 결정 #48, ksx_ledger__lot_quantity): '몇 개 생산(투입·만든 전체)' → 생산수량(양품 + 불량), '양품 몇 개 나왔어' → 양품수량(= 생산수량 − 불량수량, MES), '잔량·남은 양품' → 양품 잔량(= 양품수량 − 출고수량), '재고·출하 가능·재고 금액' → ERP LOT 재고(품목 일별 재고는 Inventory). MES 생산·양품수량을 재고로 답하지 않는다(출고가 빠지지 않음). 잔량과 ERP 재고가 다르면 그 차이를 안내"
   ProductionPerformanceQuality:
     - "불량코드 유형별 기록(mes.tb_qc_defect, 검사 + 불량코드별 수량) — 유형별 불량의 기준. 같은 완공(trk_out_id)의 완공 불량과 이어진다. 유형 기록이 없는 공정이 있다(10월 A100 조립 8개·P100 주조 45개 → 유형 미상)"
   _defect_rule:

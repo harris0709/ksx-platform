@@ -14,8 +14,8 @@ select
     m."ExecutionStartDateTime" as "ExecutionStartDateTime",
     case when coalesce((m."ExecutionEndDateTime" < m."ExecutionStartDateTime"), false) then (select pp."ExecutionEndDateTime" from {{ ref('ProductionPerformance') }} pp where pp."ProductionPerformanceID" = m."ProductionPerformanceID") else m."ExecutionEndDateTime" end as "ExecutionEndDateTime",
     m."PersonnelID" as "PersonnelID",
+    case when coalesce((m."ProducedQuantity" <> (select pp."ProducedQuantity" from {{ ref('ProductionPerformance') }} pp where pp."ProductionPerformanceID" = m."ProductionPerformanceID")), false) then (select pp."ProducedQuantity" from {{ ref('ProductionPerformance') }} pp where pp."ProductionPerformanceID" = m."ProductionPerformanceID") else m."ProducedQuantity" end as "ProducedQuantity",
     m."OperationID" as "OperationID",
     m."EquipmentID" as "EquipmentID",
-    case when coalesce((m."ProducedQuantity" <> (select pp."ProducedQuantity" from {{ ref('ProductionPerformance') }} pp where pp."ProductionPerformanceID" = m."ProductionPerformanceID")), false) then (select pp."ProducedQuantity" from {{ ref('ProductionPerformance') }} pp where pp."ProductionPerformanceID" = m."ProductionPerformanceID") else m."ProducedQuantity" end as "ProducedQuantity",
     m."DefectQuantity" as "DefectQuantity"
 from kept m
