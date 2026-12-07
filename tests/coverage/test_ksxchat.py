@@ -702,6 +702,17 @@ def test_round4_fixes():
     assert route_server(sch, "ksx-ontology", "search_docs") == "ksx-docs"
     assert route_server(sch, "ksx-ontology", "nope") == "ksx-ontology"
 
+def test_round5_fixes():
+    """5회차(2026-12-07) — 건수 1행을 인용한 '없음' 목록 답, "장비가 … 범위에서 없습니다" 표현."""
+    cnt = [{"tool": "sql_query", "rows": [{"cnt": 1}]}, {"tool": "sql_query", "rows": [], "error": {"code": "invalid_args", "message": "x"}},
+           {"tool": "sql_query", "rows": [{"cnt": 3}]}]
+    txt = "보류 LOT은 ERP에서 입고·출하되지 않았습니다.\n- 조인한 결과가 0건이었습니다[R3].\n- 따라서 입고·출하 기록에 존재하지 않습니다."
+    assert not check.check(txt, cnt, "MES에서는 보류(H)인데 ERP에서 입고·출하된 LOT은?")["ok"]
+    pm = [{"tool": "sql_query", "rows": [], "provenance": {"unmatched_values": {"EquipmentControlMode": ["PM"]},
+                                                           "filter_values": {"EquipmentControlMode": ["LOCAL", "ONLINE"]}}}]
+    r = check.check("계획보전(PM) 상태가 기록된 장비가 현재 범위(P1, P2)에서 없습니다[R1].", pm, "계획보전 주기는?")
+    assert not r["ok"] and any("조건 값" in p for p in r["problems"]), r["problems"]
+
 
 
 if __name__ == "__main__":     # 맨 끝에 둔다 — 중간에 두면 그 아래 시험은 스크립트 실행(CI)에서 빠진다
