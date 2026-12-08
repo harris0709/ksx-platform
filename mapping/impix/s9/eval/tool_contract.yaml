@@ -194,6 +194,16 @@
   kind: text
   contains: ["unmatched_values", "HOU"]
   rubric: ["2-2 보강(2026-12-04 컨설턴트 승인): 조건 값이 원장에 없으면 확인하지 못한 것"]
+- id: TC-LED-18
+  tool: ksx-ledger.sql_query
+  args: { sql: "select e.\"EquipmentID\", es.\"StateStartDateTime\" from ext.\"EquipmentStateExt\" es join ksx.\"EquipmentState\" e on es.\"EquipmentStateID\" = e.\"EquipmentStateID\" where e.\"EquipmentControlMode\" = 'PM' and e.\"PlantID\" = 'P1' order by es.\"StateStartDateTime\" desc limit 10" }
+  scope: { plants: [P1, P2] }
+  expect: ok
+  question: "확장 표를 이은 조회에서 없는 조건 값(제어모드 'PM' — PM은 설비 상태 값)으로 난 0행 — '없음'의 근거가 아님을 표시"
+  source: meta
+  kind: text
+  contains: ["unmatched_values", "EquipmentControlMode", "PM"]
+  rubric: ["8회차 Q-SC04-06(2026-12-08): 이 조회의 0행으로 '계획보전 기록 없음'이 검사를 통과 — 조인·별칭·ORDER BY가 있어도 없는 값을 잡아야"]
 - id: TC-ONT-11
   tool: ksx-ontology.get_noun_card
   args: { noun: Plant }
