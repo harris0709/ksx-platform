@@ -57,9 +57,28 @@ def _numbers_in(obj, out: set):
             _numbers_in(v, out)
 
 
+# 문서(작업표준·규정) 본문의 수 — 원장 JSON과 달리 본문 문장에는 1~2자리 수도 그 자체가 근거("1회 2시간", "19시")
+# ⑥ 2026-12-08 Q-SC04-06: get_clause 6절 "매주 토요일 19시, 1회 2시간"을 인용한 답의 '2시간'이 근거 없는 수로 막힘(NUM은 3자리 이상만)
+DOC_TOOLS = {"search_docs", "get_clause"}
+DOC_NUM = re.compile(r"(?<![0-9A-Za-z_.\-/])(\d+(?:\.\d+)?)(?![0-9A-Za-z_\-/]|[.,]\d)")
+
+
+def _doc_numbers(obj, out: set):
+    if isinstance(obj, str):
+        out |= {float(m.group(1)) for m in DOC_NUM.finditer(obj)}
+    elif isinstance(obj, dict):
+        for v in obj.values():
+            _doc_numbers(v, out)
+    elif isinstance(obj, list):
+        for v in obj:
+            _doc_numbers(v, out)
+
+
 def evidence_numbers(sources: list[dict]) -> set[float]:
     out: set[float] = set()
     for s in sources:
+        if s.get("tool") in DOC_TOOLS:
+            _doc_numbers(s.get("rows"), out)
         _numbers_in(s.get("rows"), out)
         _numbers_in(s.get("provenance"), out)
         _numbers_in(s.get("args"), out)
@@ -299,6 +318,7 @@ def error_cite_problems(text: str, sources: list[dict]) -> list[str]:
 
 
 STAMP = re.compile(r"(\d{4}-\d{2}-\d{2})[ T](\d{2}):(\d{2})")
+STAMP_RANGE = re.compile(r"(\d{4}-\d{2}-\d{2})[ T]\d{2}:\d{2}(?::\d{2})?\s*(?:~|–|-|부터)\s*(\d{2}):(\d{2})(?![\d-])")
 
 
 def verified_arithmetic(text: str, pool: set[float], sources: list[dict]) -> set[float]:
@@ -326,7 +346,11 @@ def verified_arithmetic(text: str, pool: set[float], sources: list[dict]) -> set
         if len(col) >= 2 and all(_supported(v, ok) for v in col):
             out.add(sum(col))
     blob = json.dumps(sources, ensure_ascii=False, default=str).replace("T", " ")
-    stamps = sorted({m.group(0).replace("T", " ") for m in STAMP.finditer(text) if m.group(0).replace("T", " ") in blob})
+    found = {m.group(0).replace("T", " ") for m in STAMP.finditer(text)}
+    # 같은 날 구간 "2026-10-04 04:30 ~ 06:00"의 끝 시각은 날짜를 앞에서 받는다 — ⑥ 2026-12-08 Q-SC04-08: 알람 구간을
+    # "(1 시간 10 분)"으로 적은 답이 끝 시각을 시각으로 못 읽어 '10'이 근거 없는 수로 막힘
+    found |= {f"{m.group(1)} {m.group(2)}:{m.group(3)}" for m in STAMP_RANGE.finditer(text)}
+    stamps = sorted(x for x in found if x in blob)
     from datetime import datetime
     ts = [datetime.strptime(x, "%Y-%m-%d %H:%M") for x in stamps]
     for i, a in enumerate(ts):
