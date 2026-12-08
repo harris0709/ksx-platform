@@ -3,6 +3,7 @@
 # 8비트: L40S(Ada, SM 8.9)는 공식 블록 FP8 체크포인트(SM90+ 필요)를 못 쓴다 → 16비트 원본을 받아 vLLM 즉석 FP8(--quantization fp8)로 올린다.
 # Qwen3.5-9B 16비트(가중치 16.8GiB)는 24GB에서 임베딩·재정렬(약 4.7GiB)과 함께 두면 문맥 32k KV가 0.05GiB밖에 안 남아 기동 실패(⑥ 2026-12-08) → 8비트로.
 # Gemma 4는 --reasoning-parser gemma4가 없으면 답 앞에 사고 채널 표지 '<|channel>thought <channel|>'가 그대로 붙는다(⑥ 2026-12-08 gemma4-12b).
+# L40S(약 44GiB)에서 Qwen3.6-35B-A3B 8비트(가중치 약 35GB)는 기본 GPU_MEM 0.80(약 35.5GiB)에 KV가 거의 안 남는다 → GPU_MEM=0.88로 올린다(임베딩·재정렬 약 4.7GiB와 함께).
 # 키	HF 모델	vLLM 인자
 gpt-oss-20b	openai/gpt-oss-20b	--tool-call-parser openai --reasoning-parser openai_gptoss
 qwen3.5-9b	Qwen/Qwen3.5-9B	--tool-call-parser qwen3_coder --reasoning-parser qwen3 --language-model-only --quantization fp8
