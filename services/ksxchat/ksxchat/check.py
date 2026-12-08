@@ -195,6 +195,9 @@ FAILED = re.compile(r"조회하지 못|확인하지 못|확정하지 못|조회�
 LISTING = re.compile(r"(?m)(?:^\s*\|.*\|\s*$\n?){3,}|(?:^\s*(?:[-*•]|\d+\.)\s+\S.*$\n?){2,}")   # 표(머리·구분·행) 또는 목록 2줄 이상
 VALUE_ABSENT = re.compile(r"없는\s*(?:조건\s*)?(?:값|코드)|값이\s*(?:원장에\s*)?없|코드가\s*(?:아니|없)|값을\s*확인하지\s*못|사용하지\s*않는\s*(?:값|코드)")
 META_TOOLS = {"get_noun_card", "search_nouns", "search_docs"}   # 데이터가 아닌 도구 — '없음'의 근거가 못 된다
+# 유사도 상위 k개를 돌려주는 검색 — 후보가 더 있다는 표시(truncated)는 '목록의 일부'가 아니다(⑥ 2026-12-08 Q-SC04-06:
+# SOP-EQ-033 구절을 맞게 인용한 답이 "결과 잘림"으로 막힘). 잘림 검사는 전부를 나열해야 하는 조회 결과에만
+RANKED_TOOLS = {"search_docs", "search_nouns"}
 
 
 TABLE_ROW = re.compile(r"^\s*\|")
@@ -280,7 +283,8 @@ def sole_source(sources: list[dict]) -> int | None:
 def truncation_problems(text: str, sources: list[dict]) -> list[str]:
     """인용한 결과가 잘렸는데(더 있는데) 전부처럼 나열 — 1회차 Q-SC01-13: limit 10으로 13개 중 10개를 'LOT 관리 대상 품목'으로 답함."""
     cited = {int(c) for c in CITE.findall(text or "")}
-    cut = [n for n in sorted(cited) if 1 <= n <= len(sources) and sources[n - 1].get("truncated") and not sources[n - 1].get("error")]
+    cut = [n for n in sorted(cited) if 1 <= n <= len(sources) and sources[n - 1].get("truncated") and not sources[n - 1].get("error")
+           and sources[n - 1].get("tool") not in RANKED_TOOLS]
     if not cut or PARTIAL.search(text or ""):
         return []
     return [f"인용한 [R{cut[0]}] 결과가 잘림(행이 더 있음) — limit을 늘려 다시 조회하거나 일부임을 밝혀야 함"]
@@ -396,6 +400,30 @@ def check(text: str, sources: list[dict], question: str = "") -> dict:
 
 
 
+def unobserved(sources: list[dict], n: int, miss: dict | None) -> dict:
+    """[Rn]의 '원장에 없는 조건 값' 중 앞선 조회(R1..Rn-1) 결과에 실제로 나오지 않은 것만 — 남으면 짐작한 값.
+    ⑥ 2026-12-08 Q-SC01-18: 퇴직자 사번 20120005(R1 Personnel 결과의 값)로 설비 담당자(PersonInChargeID)를 찾아 난 0행이
+    '없는 값'으로 막혔다 — 실제 식별자로 다른 표에 있는지 본 것은 정당한 '없음'. 식별자(…ID) 열끼리나 같은 이름의 열에서 나온
+    값만 인정한다: 상태 값 'PM'(EquipmentState 열)을 제어모드(EquipmentControlMode) 조건에 쓴 것은 여전히 짐작(Q-SC04-06)."""
+    if not miss:
+        return {}
+    seen: dict = {}
+    for s in sources[:n - 1]:
+        if s.get("error"):
+            continue
+        for r in s.get("rows") or []:
+            if isinstance(r, dict):
+                for k, v in r.items():
+                    if v is not None:
+                        seen.setdefault(str(v), set()).add(str(k))
+    out = {}
+    for col, vals in miss.items():
+        left = [v for v in vals if not any(k == col or (k.endswith("ID") and str(col).endswith("ID")) for k in seen.get(str(v), ()))]
+        if left:
+            out[col] = left
+    return out
+
+
 def absence_problems(text: str, sources: list[dict]) -> list[str]:
     """'없음' 답의 근거 — 성공한 데이터 조회가 0행을 돌려줬고 그 근거 번호가 있어야 한다. 실패만 있었으면 '조회하지 못함'으로.
     범위 밖 거절(SCOPE_REFUSE)은 대상이 아니다. 질문에 맞는 조회였는지는 여기서 보지 않는다(2-3 질의-근거 일치 검사)."""
@@ -412,9 +440,10 @@ def absence_problems(text: str, sources: list[dict]) -> list[str]:
         # 결과 행을 표·목록으로 보여 주는 답의 "ERP에 존재하지 않는 오더"는 '없음' 주장이 아니라 행의 설명 — 4회차 Q-SC02-13(R04 격리 LOT 3건)
         return []
     # 2-2 보강(2026-12-04): 조건 값이 원장에 없어서 난 0행(provenance.unmatched_values)은 '없음'의 근거가 아니다
+    # 단, 그 값이 앞선 조회 결과에 실제로 나온 식별자면 짐작한 코드가 아니다 — 그 0행은 진짜 '없음'(unobserved)
     ok_empty = [n for n, s in data if not s.get("error") and not s.get("rows")
-                and not (s.get("provenance") or {}).get("unmatched_values")]
-    guessed = [n for n, s in data if not s.get("error") and not s.get("rows") and (s.get("provenance") or {}).get("unmatched_values")]
+                and not unobserved(sources, n, (s.get("provenance") or {}).get("unmatched_values"))]
+    guessed = [n for n, s in data if not s.get("error") and not s.get("rows") and n not in ok_empty]
     errors = [s for _, s in data if s.get("error")]
     cited = {int(c) for c in CITE.findall(text)}
     if errors and FAILED.search(text or ""):

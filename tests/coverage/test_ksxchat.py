@@ -737,6 +737,27 @@ def test_decision49_verified_arithmetic():
     assert not any("근거에 없는 수치" in p for p in r["problems"]), r["problems"]       # Q-SC04-16: 시각 간격
 
 
+def test_s9_6_ranked_search_and_observed_ids():
+    """⑥ 2026-12-08 qwen3.5-9b 측정에서 드러난 결함 2건(동결 v1 → v1.1)."""
+    # ① 문서 검색 상위 k개의 '후보 더 있음'은 목록 잘림이 아니다 — Q-SC04-06(SOP-EQ-033 구절 인용)
+    docs = [{"tool": "search_docs", "truncated": True, "rows": [{"doc_id": "SOP-EQ-033", "text": "계획보전은 매주 토요일 19시에 2시간 한다"}]}]
+    r = check.check("계획보전은 매주 토요일 19시부터 2시간 실시합니다[R1].", docs, "계획보전 실시 주기와 1회 시간은?")
+    assert not any("잘림" in p for p in r["problems"]), r["problems"]
+    sql = [{"tool": "sql_query", "truncated": True, "rows": [{"LotID": f"E2608{i:02d}A1"} for i in range(10)]}]
+    assert any("잘림" in p for p in check.check("ERP에 없는 오더의 LOT은 10건입니다[R1].", sql)["problems"])   # 조회 잘림은 그대로 막음
+    # ② 앞선 조회에 실제로 나온 식별자로 다른 표를 찾아 난 0행은 정당한 '없음' — Q-SC01-18(퇴직자 사번 20120005)
+    src = [{"tool": "sql_query", "rows": [{"PersonnelID": "20120005", "EmploymentStatusType": "RETIRED"}]},
+           {"tool": "sql_query", "rows": [], "provenance": {"unmatched_values": {"PersonInChargeID": ["20120005"]}}}]
+    r = check.check("퇴직자 20120005[R1]가 설비 담당자로 등록된 기록은 없습니다[R2].", src, "퇴직자가 설비 관리자로 남아 있는가?")
+    assert r["ok"], r["problems"]
+    # 상태 값 'PM'(다른 뜻의 열)을 제어모드 조건에 쓴 것은 여전히 짐작 — Q-SC04-06(3·8회차)
+    pm = [{"tool": "sql_query", "rows": [{"EquipmentState": "PM"}, {"EquipmentState": "RUN"}]},
+          {"tool": "sql_query", "rows": [], "provenance": {"unmatched_values": {"EquipmentControlMode": ["PM"]}}}]
+    assert not check.check("계획보전(PM) 기록이 존재하지 않습니다[R2].", pm)["ok"]
+    # 앞선 결과에 없던 값은 그대로 짐작
+    assert not check.check("퇴직자가 담당한 설비는 없습니다[R2].", [src[0], {**src[1], "provenance": {"unmatched_values": {"PersonInChargeID": ["20990001"]}}}])["ok"]
+
+
 
 if __name__ == "__main__":     # 맨 끝에 둔다 — 중간에 두면 그 아래 시험은 스크립트 실행(CI)에서 빠진다
     for name, fn in list(globals().items()):
