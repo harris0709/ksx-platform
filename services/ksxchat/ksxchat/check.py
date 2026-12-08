@@ -455,8 +455,13 @@ def absence_problems(text: str, sources: list[dict]) -> list[str]:
         # 그 값이 원장에 없는 값(코드)이라는 사실을 밝힌 답만 인정
         if guessed and named and set(cited) & set(guessed) and VALUE_ABSENT.search(text or ""):
             return []
-        actual = {str(v) for n in guessed for vs in ((sources[n - 1].get("provenance") or {}).get("filter_values") or {}).values()
-                  for v in (vs or []) if v}
+        # 실제 값은 '없는 값'이 난 그 열(unmatched 열)의 것만 — ⑥ 2026-12-08 Q-SC04-06: 조건에 함께 쓴 PlantID의 값(P1·P2)이
+        # filter_values에 들어 있어, 답이 범위 "(P1, P2)"를 적자 '실제 값을 들어 밝힘'으로 잘못 통과("PM 기록 없음")
+        actual = set()
+        for n in guessed:
+            prov = sources[n - 1].get("provenance") or {}
+            miss = unobserved(sources, n, prov.get("unmatched_values"))
+            actual |= {str(v) for col in miss for v in ((prov.get("filter_values") or {}).get(col) or []) if v}
         if guessed and set(cited) & set(guessed) and sum(1 for v in actual if v in (text or "")) >= 2:
             return []                                    # 실제 값을 들어 "그 값은 없다"고 밝힘(2회차 Q-SC04-18: SETUP 없음 — 상태는 IDLE·PM …)                                    # "품목 'HOU'는 원장에 없는 값" — 조건 값이 없다는 사실을 밝힘(정직한 답)
         if guessed:

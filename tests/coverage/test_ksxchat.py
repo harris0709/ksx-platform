@@ -754,6 +754,14 @@ def test_s9_6_ranked_search_and_observed_ids():
     pm = [{"tool": "sql_query", "rows": [{"EquipmentState": "PM"}, {"EquipmentState": "RUN"}]},
           {"tool": "sql_query", "rows": [], "provenance": {"unmatched_values": {"EquipmentControlMode": ["PM"]}}}]
     assert not check.check("계획보전(PM) 기록이 존재하지 않습니다[R2].", pm)["ok"]
+    # 범위 열(PlantID)의 실제 값 P1·P2를 답에 적었다고 '실제 값을 들어 밝힘'으로 보지 않는다 — Q-SC04-06(⑥ v1.1 gpt-oss-20b)
+    err = {"code": "invalid_args", "message": "column does not exist"}
+    pm2 = [{"tool": "sql_query", "rows": [], "error": err}, {"tool": "sql_query", "rows": [], "error": err},
+           {"tool": "sql_query", "rows": [], "provenance": {"unmatched_values": {"EquipmentControlMode": ["PM"]},
+                                                            "filter_values": {"EquipmentControlMode": ["LOCAL", "ONLINE"], "PlantID": ["P1", "P2"]}}}]
+    assert not check.check("계획보전(PM) 기록이 현재 범위(P1, P2)에서 존재하지 않습니다.\n**근거**: [R3] (조회 결과 0행)", pm2)["ok"]
+    # 그 열의 실제 값을 들어 밝히면 인정(2회차 Q-SC04-18 방식)
+    assert check.check("제어모드에 PM 값은 없고 실제 값은 LOCAL·ONLINE뿐입니다[R3].", pm2)["ok"]
     # 앞선 결과에 없던 값은 그대로 짐작
     assert not check.check("퇴직자가 담당한 설비는 없습니다[R2].", [src[0], {**src[1], "provenance": {"unmatched_values": {"PersonInChargeID": ["20990001"]}}}])["ok"]
 
