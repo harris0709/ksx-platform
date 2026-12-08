@@ -737,6 +737,23 @@ def test_decision49_verified_arithmetic():
     assert not any("근거에 없는 수치" in p for p in r["problems"]), r["problems"]       # Q-SC04-16: 시각 간격
 
 
+def test_s9_6_truncated_count_is_not_total():
+    """⑥ 2026-12-08 gemma4-12b Q-SC02-13: 잘린 결과(limit 200)의 행 수를 '총 200건'으로 답하면 막는다(v1.4)."""
+    rows = [{"LotID": f"V00{i % 7}-2608030_X{i}"} for i in range(200)]
+    src = [{"tool": "sql_query", "truncated": True, "rows": rows}]
+    r = check.check("조회된 LOT은 총 200건입니다[R1].\n\n**목록 (일부)**\n* V000-2608030_X0 [R1]", src)
+    assert any("200" in p for p in r["problems"]), r["problems"]
+    full = [{"tool": "sql_query", "truncated": False, "rows": rows}]
+    assert check.check("조회된 LOT은 총 200건입니다[R1].", full)["ok"]          # 잘리지 않았으면 행 수가 전체
+    docs = [{"tool": "search_docs", "truncated": True, "rows": [{"doc_id": "SOP-EQ-033", "text": "계획보전은 매주 토요일 19시에 2시간 한다"}]}]
+    assert check.check("계획보전은 매주 토요일 19시에 2시간 합니다[R1].", docs)["ok"]          # 문서 검색은 그대로
+    # '200건'·'1,000건'·'10건'은 '0건'(없음)이 아니다 — NONE이 앞 숫자를 안 보고 '0건'을 찾던 결함(같은 날 발견)
+    for t in ("총 200건", "1,000건", "10건", "2.0건"):
+        assert not check.NONE.search(t), t
+    for t in ("0건", "0 건", "이탈은 0건입니다"):
+        assert check.NONE.search(t), t
+
+
 def test_s9_6_doc_numbers_and_same_day_range():
     """⑥ v1.2 반복 측정(2026-12-08)에서 드러난 결함 2건(동결 v1.3)."""
     # ① 문서 본문의 1~2자리 수("1회 2시간", "19시")도 근거 — Q-SC04-06(get_clause 6절)
