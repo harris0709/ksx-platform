@@ -737,6 +737,25 @@ def test_decision49_verified_arithmetic():
     assert not any("근거에 없는 수치" in p for p in r["problems"]), r["problems"]       # Q-SC04-16: 시각 간격
 
 
+def test_s9_6_doc_numbers_and_same_day_range():
+    """⑥ v1.2 반복 측정(2026-12-08)에서 드러난 결함 2건(동결 v1.3)."""
+    # ① 문서 본문의 1~2자리 수("1회 2시간", "19시")도 근거 — Q-SC04-06(get_clause 6절)
+    src = [{"tool": "search_docs", "truncated": True, "rows": [{"doc_id": "SOP-EQ-033", "text": "계획보전은 매주 토요일 19시에 2시간 한다"}]},
+           {"tool": "get_clause", "rows": [{"doc_id": "SOP-EQ-033", "clause": "6", "text": "실시 시간대: 매주 토요일 19시, 1회 2시간."}]}]
+    assert check.check("계획보전은 매주 토요일 19시부터 21시까지, 1회에 2시간 합니다[R2].", src, "계획보전 실시 주기와 1회 시간은?")["ok"]
+    assert any("근거에 없는 수치: 3" in p for p in check.check("계획보전은 매주 토요일 19시에 3시간 합니다[R2].", src)["problems"])
+    # 원장 JSON의 1~2자리 수는 여전히 근거로 치지 않는다(식별자 등의 우연한 일치 방지 — NUM 그대로)
+    led = [{"tool": "sql_query", "rows": [{"LotID": "E261003A1", "Note": "2차 검사 대상"}]}]
+    assert not check.check("검사는 2차까지 했고 보류 LOT은 7개입니다[R1].", led)["ok"]
+    # ② 같은 날 구간 "YYYY-MM-DD HH:MM ~ HH:MM"의 끝 시각 — Q-SC04-08(알람 구간을 "1 시간 10 분"으로)
+    al = [{"tool": "alarm_history", "rows": [{"AlarmID": "AL-29-ON", "EventDateTime": "2026-10-04T04:30:00", "ClearDateTime": "2026-10-04T06:00:00"},
+                                             {"AlarmID": "AL-30-ON", "EventDateTime": "2026-10-05T05:00:00", "ClearDateTime": "2026-10-05T06:10:00"}]}]
+    t = "알람은 10 월 1일 ~ 31일에 2 건 발생했습니다[R1].\n- 2026-10-04 04:30 ~ 06:00 (1 시간 30 분)\n- 2026-10-05 05:00 ~ 06:10 (1 시간 10 분)"
+    assert check.check(t, al)["ok"], check.check(t, al)["problems"]
+    assert not check.check(t.replace("1 시간 10 분", "1 시간 20 분"), al)["ok"]      # 틀린 간격은 막음
+    assert not check.check(t.replace("06:10", "06:25"), al)["ok"]                    # 근거에 없는 끝 시각은 재료가 못 됨
+
+
 def test_s9_6_ranked_search_and_observed_ids():
     """⑥ 2026-12-08 qwen3.5-9b 측정에서 드러난 결함 2건(동결 v1 → v1.1)."""
     # ① 문서 검색 상위 k개의 '후보 더 있음'은 목록 잘림이 아니다 — Q-SC04-06(SOP-EQ-033 구절 인용)
