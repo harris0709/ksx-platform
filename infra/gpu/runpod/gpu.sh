@@ -44,7 +44,7 @@ case "$cmd" in
   llm)
     need; key="${4:?모델 키 — infra/gpu/runpod/models.tsv}"; im=$(idle_min) || exit 2
     push "$ip" "$port" llm.sh llm_activity.sh idle_stop.sh models.tsv
-    "$SSH" "${opts[@]}" -p "$port" "root@$ip" "IDLE_MIN=$im bash /workspace/ksx-gpu/llm.sh $key";;
+    "$SSH" "${opts[@]}" -p "$port" "root@$ip" "IDLE_MIN=$im GPU_MEM=${GPU_MEM:-0.80} MAX_LEN=${MAX_LEN:-32768} bash /workspace/ksx-gpu/llm.sh $key";;   # 큰 모델: GPU_MEM=0.88 gpu.sh llm …(⑥ 2단계)
   idle)    # 켜져 있는 Pod의 유휴 정지 시간만 바꾼다: gpu.sh idle <IP> <PORT> <분>
     need; m=$(idle_min "${4:-}") || exit 2
     push "$ip" "$port" idle_stop.sh idle_set.sh
