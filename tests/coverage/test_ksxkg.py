@@ -290,6 +290,26 @@ def test_s8_build_nodes_edges():
     assert S.fmt("H", "lotState", kg["labels"]) == "보류(H)"
 
 
+def test_s8_partial_build_matches_full():
+    """부분 반영(sync_graphs): 바뀐 노드의 트리플만으로 만든 노드·관계가 전체 build의 같은 노드·관계와 같다(E1 반영 지연 근본 수정).
+    known으로 이번에 없는 노드를 가리키는 관계를 살리고, 노드의 집(graph)은 결과 순서와 상관없이 데이터 그래프가 우선."""
+    from ksxkg import sync as S
+    cfg = _s8_cfg()
+    d, ns, inf = cfg.data_ns, cfg.ns, "https://ontology.impix.co.kr/inference/"
+    g1, gi = cfg.graph("IMPIX/HQ/P2"), cfg.inferred_graph("IMPIX/HQ/P2", "R-001")
+    U = lambda v: {"type": "uri", "value": v}  # noqa: E731
+    L = lambda v: {"type": "literal", "value": v}  # noqa: E731
+    a, b = d + "IMPIX/HQ/P2/Lot/E1", d + "IMPIX/HQ/P2/Lot/H1"
+    T = [(gi, U(a), S.RDF_TYPE, U(ns + "Lot")), (g1, U(a), S.RDF_TYPE, U(ns + "Lot")), (g1, U(b), S.RDF_TYPE, U(ns + "Lot")),
+         (g1, U(a), ns + "lotID", L("E1")), (gi, U(a), inf + "derivedFrom", U(b)), (gi, U(a), "http://ksx.local/s8check#syncProbe", L("r1"))]
+    full = S.build(cfg, T)
+    part = S.build(cfg, [t for t in reversed(T) if t[1]["value"] == a], known={b})
+    assert part["nodes"][a] == full["nodes"][a] and part["nodes"][a]["props"]["graph"] == "IMPIX/HQ/P2"   # 데이터 그래프가 집
+    assert part["edges"] == {k: v for k, v in full["edges"].items() if k[0] == a}
+    assert b not in part["nodes"]                                                                     # 범위 밖 노드는 건드리지 않음
+    assert S.build(cfg, [t for t in T if t[1]["value"] == a])["edges"] == {}                          # known 없으면 관계가 안 생김
+
+
 def test_s8_plan_and_documents():
     """계획: 평가 사례(명사 카드 = S1 질의 155건)·문서·탐색 확인이 실제 명사·문서와 맞는다. 문서 청크 500~800자, 폐기 판 포함."""
     import json

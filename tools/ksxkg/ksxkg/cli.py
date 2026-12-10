@@ -7,6 +7,7 @@
   python -m ksxkg validate    --plan mapping/impix/s6_plan.yaml [--seed]  # S6 SHACL 검증 / 의도적 위반 시험
   python -m ksxkg infer       --plan mapping/impix/s7_plan.yaml [--eval]  # S7 규칙 추론(+정확도 평가) / 평가만
   python -m ksxkg sync        --plan mapping/impix/s8_plan.yaml [--eval]  # S8 속성 그래프(AGE)·벡터(Qdrant) 동기화+정합·검색 평가
+  python -m ksxkg sync        --plan mapping/impix/s8_plan.yaml --graphs <그래프 IRI,…>  # 바뀐 이름 그래프만 속성 그래프에 반영(빠름)
   python -m ksxkg sync-check  --plan mapping/impix/s8_plan.yaml         # S8 기능 점검: 삭제·라벨 변경·반영 지연(E2E-07) — 바꾼 뒤 되돌림
   python -m ksxkg search      --plan … --collection documents "질문"      # 벡터 검색 한 건(확인용, 문서는 현행만)
   python -m ksxkg evalset     --plan mapping/impix/s9_plan.yaml [--write] # S9 평가 세트: 구조·정답 재산출·홀드아웃 봉인 검사 / 정답 갱신
@@ -33,6 +34,7 @@ def main(argv=None) -> int:
     ap.add_argument("--seed", action="store_true", help="validate: 의도적 위반을 시험 그래프에 넣어 전건 검출·추론 제외 확인")
     ap.add_argument("--eval", action="store_true", help="infer: 규칙을 다시 실행하지 않고 현재 추론 결과만 정답 사례와 비교 / sync: 검색 평가만")
     ap.add_argument("--skip-vectors", action="store_true", help="sync: 속성 그래프만(벡터 색인 생략)")
+    ap.add_argument("--graphs", default="", help="sync: 바뀐 이름 그래프(IRI, 쉼표 구분)만 속성 그래프에 반영 — 반영 지연 E2E-07용, 벡터·평가 없음")
     ap.add_argument("--collection", default="noun_cards", choices=["noun_cards", "documents", "cases", "nodes"], help="search: 컬렉션")
     ap.add_argument("--write", action="store_true", help="evalset: 정답(answers.json)·분할(split.yaml)을 다시 쓴다")
     ap.add_argument("-k", type=int, default=5, help="search: 상위 k")
@@ -52,6 +54,14 @@ def main(argv=None) -> int:
             from .infer import infer
             return 0 if infer(cfg, eval_only=a.eval) else 1
         if a.cmd == "sync":
+            if a.graphs:
+                import time
+                from .sync import code_labels, settings, sync_graphs
+                t = time.time()
+                kg, age = sync_graphs(cfg, settings(cfg), [g.strip() for g in a.graphs.split(",") if g.strip()], code_labels(cfg))
+                print(f"S8 부분 반영 노드 {len(kg['nodes'])} · 관계 {len(kg['edges'])} → 노드 {age['nodes']} · 관계 {age['edges']} "
+                      f"{time.time() - t:.2f}초")
+                return 0
             from .sync import sync
             return 0 if sync(cfg, eval_only=a.eval, skip_vectors=a.skip_vectors) else 1
         if a.cmd == "sync-check":

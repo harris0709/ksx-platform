@@ -175,16 +175,59 @@ def value(b: dict):
     return v
 
 
-def fetch(cfg: Config) -> list[tuple]:
-    """데이터·추론·위반 표식 그래프의 모든 트리플(그래프 포함)."""
-    q = (f"SELECT ?g ?s ?p ?o WHERE {{ GRAPH ?g {{ ?s ?p ?o }} "
-         f"FILTER({graph_filter(cfg)} || {quality_filter(cfg)}) }}")
+def _select(cfg: Config, q: str) -> list[dict]:
     data = urllib.parse.urlencode({"query": q}).encode()
     req = urllib.request.Request(cfg.query, data=data, method="POST", headers={
         "Accept": "application/sparql-results+json", "Content-Type": "application/x-www-form-urlencoded"})
     with urllib.request.urlopen(req, timeout=1800) as r:
-        js = json.load(r)
-    return [(b["g"]["value"], b["s"], b["p"]["value"], b["o"]) for b in js["results"]["bindings"]]
+        return json.load(r)["results"]["bindings"]
+
+
+def _values(var: str, iris) -> str:
+    return f"VALUES {var} {{ " + " ".join(f"<{i}>" for i in sorted(iris)) + " }"
+
+
+CHUNK = 500
+
+
+def fetch(cfg: Config, subjects: set[str] | None = None) -> list[tuple]:
+    """데이터·추론·위반 표식 그래프의 트리플(그래프 포함). subjects를 주면 그 주어의 트리플만(모든 그래프에서)."""
+    flt = f"FILTER({graph_filter(cfg)} || {quality_filter(cfg)})"
+    if subjects is None:
+        bs = _select(cfg, f"SELECT ?g ?s ?p ?o WHERE {{ GRAPH ?g {{ ?s ?p ?o }} {flt} }}")
+    else:
+        part, bs = sorted(subjects), []
+        for i in range(0, len(part), CHUNK):
+            bs += _select(cfg, f"SELECT ?g ?s ?p ?o WHERE {{ {_values('?s', part[i:i + CHUNK])} GRAPH ?g {{ ?s ?p ?o }} {flt} }}")
+    return [(b["g"]["value"], b["s"], b["p"]["value"], b["o"]) for b in bs]
+
+
+def object_nodes(cfg: Config, subjects: set[str]) -> set[str]:
+    """주어들이 가리키는 IRI 중 노드(타입이 있는 것) — 부분 반영에서 관계와 참조 속성을 가르는 데 쓴다."""
+    part, out = sorted(subjects), set()
+    for i in range(0, len(part), CHUNK):
+        q = (f"SELECT DISTINCT ?o WHERE {{ {_values('?s', part[i:i + CHUNK])} GRAPH ?g {{ ?s ?p ?o }} "
+             f"GRAPH ?h {{ ?o <{RDF_TYPE}> ?c }} FILTER(isIRI(?o) && {graph_filter(cfg)} && {graph_filter(cfg, '?h')}) }}")
+        out |= {b["o"]["value"] for b in _select(cfg, q)}
+    return out
+
+
+def affected(cfg: Config, s: dict, graphs: list[str]) -> set[str]:
+    """바뀐 이름 그래프 → 다시 만들 노드 IRI: 그 그래프에 지금 있는 주어 + 전에 그 그래프에서 온 노드·관계의 주어(지워진 것)
+    + 그 노드들을 가리키는 주어(라벨이 바뀌어 다시 만들어지면 들어오는 관계도 다시 이어야 한다)."""
+    vals = _values("?g", graphs)
+    out = {b["s"]["value"] for b in _select(cfg, f"SELECT DISTINCT ?s WHERE {{ {vals} GRAPH ?g {{ ?s ?p ?o }} FILTER(isIRI(?s)) }}")}
+    keys = ",".join("'" + gkey(g).replace("'", "''") + "'" for g in graphs)
+    for line in psql_at(cfg, f"select iri from pgsync.node where graph = '{s['graph']}' and props->>'graph' in ({keys}) "
+                             f"union select s from pgsync.edge where graph = '{s['graph']}' and props->>'graph' in ({keys})").splitlines():
+        if line.strip():
+            out.add(line.strip())
+    part, ref = sorted(out), set()
+    for i in range(0, len(part), CHUNK):
+        q = (f"SELECT DISTINCT ?x WHERE {{ {_values('?o', part[i:i + CHUNK])} GRAPH ?g {{ ?x ?p ?o }} "
+             f"FILTER(isIRI(?x) && {graph_filter(cfg)}) }}")
+        ref |= {b["x"]["value"] for b in _select(cfg, q)}
+    return out | ref
 
 
 def code_labels(cfg: Config) -> dict:
@@ -196,13 +239,17 @@ def code_labels(cfg: Config) -> dict:
     return out
 
 
-def build(cfg: Config, triples: list[tuple], labels: dict | None = None) -> dict:
-    """트리플 → 노드(IRI → 라벨·속성)·관계((s, 라벨, o) → 속성). 지식 그래프가 원본이고 이것은 탐색용 파생본이다."""
+def build(cfg: Config, triples: list[tuple], labels: dict | None = None, known: set[str] | None = None) -> dict:
+    """트리플 → 노드(IRI → 라벨·속성)·관계((s, 라벨, o) → 속성). 지식 그래프가 원본이고 이것은 탐색용 파생본이다.
+    known: 부분 반영(sync_graphs)에서 이번 트리플에 없지만 이미 노드인 IRI — 그쪽을 가리키는 것은 관계로 만든다.
+    노드의 집(graph 속성)은 데이터 그래프 우선·이름순으로 정한다 — 결과 순서에 따라 바뀌지 않게(부분 반영과 전체가 같아야 한다)."""
     types, home = {}, {}
+    rank = lambda g: (kind_of(cfg, g) != "data", g)
     for g, s, p, o in triples:
         if p == RDF_TYPE and s["type"] == "uri" and kind_of(cfg, g) != "quality":
             types.setdefault(s["value"], set()).add(o["value"])
-            home.setdefault(s["value"], g)
+            if s["value"] not in home or rank(g) < rank(home[s["value"]]):
+                home[s["value"]] = g
     nodes, multi = {}, []
     for iri, cs in types.items():
         names = sorted({local(c) for c in cs})
@@ -224,7 +271,7 @@ def build(cfg: Config, triples: list[tuple], labels: dict | None = None) -> dict
         if k == "quality":                       # S6 위반 표식(ksxq:violates)은 노드 속성으로
             n["props"].setdefault(QUALITY_VIOLATES, []).append(local(o["value"]))
             continue
-        if o["type"] == "uri" and o["value"] in nodes:
+        if o["type"] == "uri" and (o["value"] in nodes or (known is not None and o["value"] in known)):
             ep = {"graph": gkey(g), "inferred": k == "inferred"}
             if k == "inferred":
                 ep["ruleId"] = scope(cfg, g).get("ruleId")
@@ -265,9 +312,11 @@ def _j(d: dict) -> str:
 
 APPLY_SQL = r"""
 SELECT set_config('pgsync.graph', :'graph', true) \gset
+SELECT set_config('pgsync.scoped', :'scoped', true) \gset
 DO $$
 DECLARE
   g text := current_setting('pgsync.graph');
+  scoped boolean := current_setting('pgsync.scoped') = 'on';   -- 부분 반영: n_scope 노드와 그 노드에서 나가는 관계만 고친다
   r record;
   missing text;
 BEGIN
@@ -285,10 +334,12 @@ BEGIN
   -- 없어진 노드(또는 라벨이 바뀐 노드)와, 없어진 관계·그 노드에 걸린 관계
   CREATE TEMP TABLE n_del ON COMMIT DROP AS
     SELECT o.iri, o.label, o.gid FROM pgsync.node o LEFT JOIN n_new n ON n.iri = o.iri
-    WHERE o.graph = g AND (n.iri IS NULL OR n.label <> o.label);
+    WHERE o.graph = g AND (n.iri IS NULL OR n.label <> o.label)
+      AND (NOT scoped OR o.iri IN (SELECT iri FROM n_scope));
   CREATE TEMP TABLE e_del ON COMMIT DROP AS
     SELECT o.s, o.p, o.o, o.gid FROM pgsync.edge o LEFT JOIN e_new n ON (n.s, n.p, n.o) = (o.s, o.p, o.o)
-    WHERE o.graph = g AND (n.s IS NULL OR o.s IN (SELECT iri FROM n_del) OR o.o IN (SELECT iri FROM n_del));
+    WHERE o.graph = g AND ((n.s IS NULL AND (NOT scoped OR o.s IN (SELECT iri FROM n_scope)))
+                           OR o.s IN (SELECT iri FROM n_del) OR o.o IN (SELECT iri FROM n_del));
   FOR r IN SELECT p, array_agg(gid) AS ids FROM e_del GROUP BY p LOOP
     EXECUTE format('DELETE FROM %I.%I WHERE id = ANY($1)', g, r.p) USING r.ids;
   END LOOP;
@@ -368,7 +419,8 @@ def psql_at(cfg: Config, sql: str, variables: dict | None = None, dsn=None) -> s
     return p.stdout
 
 
-def apply_age(cfg: Config, s: dict, kg: dict) -> dict:
+def apply_age(cfg: Config, s: dict, kg: dict, scope_iris: set[str] | None = None) -> dict:
+    """kg를 속성 그래프에 반영. scope_iris를 주면 부분 반영 — 그 노드들(과 그 노드에서 나가는 관계)만 지우고 고친다."""
     try:
         psql_at(cfg, f"SELECT 1 FROM ag_catalog.ag_graph WHERE name = '{s['graph']}'")
         psql_at(cfg, PGSYNC_SQL)
@@ -382,9 +434,20 @@ def apply_age(cfg: Config, s: dict, kg: dict) -> dict:
               "CREATE TEMP TABLE e_new(s text, p text, o text, props jsonb NOT NULL, PRIMARY KEY (s, p, o)) ON COMMIT DROP;",
               "COPY e_new FROM STDIN;"]
     lines += [f"{_copy(a)}\t{_copy(p)}\t{_copy(b)}\t{_copy(_j(ep))}" for (a, p, b), ep in sorted(kg["edges"].items())]
+    lines += ["\\.", "CREATE TEMP TABLE n_scope(iri text PRIMARY KEY) ON COMMIT DROP;", "COPY n_scope FROM STDIN;"]
+    lines += [_copy(i) for i in sorted(scope_iris or ())]
     lines += ["\\.", APPLY_SQL, "COMMIT;"]
-    out = psql_at(cfg, "\n".join(lines) + "\n", {"graph": s["graph"]})
+    out = psql_at(cfg, "\n".join(lines) + "\n", {"graph": s["graph"], "scoped": "on" if scope_iris is not None else "off"})
     return json.loads([x for x in out.splitlines() if x.startswith("{")][-1])
+
+
+def sync_graphs(cfg: Config, s: dict, graphs: list[str], labels: dict | None = None) -> tuple[dict, dict]:
+    """바뀐 이름 그래프만 반영(E2E-07 반영 지연). 전체 내보내기(트리플 전부·약 6.5초)·전체 비교(약 3초) 대신
+    영향받는 노드의 트리플만 가져와 그 노드만 고친다. 바뀐 그래프는 쓴 쪽(S5 materialize·S7 infer·수정 작업)이 안다.
+    결과는 전체 sync와 같아야 한다 — sync-check가 부분 반영 뒤 전체 비교(compare)로 확인한다."""
+    subj = affected(cfg, s, graphs)
+    kg = build(cfg, fetch(cfg, subj), labels, known=object_nodes(cfg, subj) if subj else set())
+    return kg, apply_age(cfg, s, kg, scope_iris=subj)
 
 
 # ------------------------------------------------------------------ (2) 정합 검사 — RDF vs 속성 그래프
