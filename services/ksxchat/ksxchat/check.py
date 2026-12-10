@@ -226,6 +226,8 @@ TABLE_ROW = re.compile(r"^\s*\|")
 TABLE_SEP = re.compile(r"^\s*\|?\s*:?-{2,}")
 FOOTER = re.compile(r"^\W*근거\W*(?:\[R\d+\][\s,·]*)+|^\W*근거\s*[:：]")       # "**근거**: [R1]" — 앞 덩어리의 인용
 FOOTHEAD = re.compile(r"^\W*근거\W*$")                                         # "**근거**" 머리 + 아래 목록(3회차 Q-SC02-22)
+# 근거 번호만 있는 줄 "[R2][R3]" — 바로 위 표·목록의 인용(⑥ 2026-12-10 qwen3.8-27b: 표 아래 따로 단 인용을 못 읽어 맞는 답 7건이 막힘)
+CITEONLY = re.compile(r"^\W*(?:\[R\d+\]\W*)+$")
 TITLE = re.compile(r"^\s*(?:#{1,6}\s+.*|\*\*[^*]+\*\*\s*:?)\s*$")               # 제목 줄(굵은 글씨만·# 머리) — 주장이 아니다
 FULLCITE = re.compile(r"[【\[]\s*R\s*(\d+)((?:\s*[,·]\s*R?\s*\d+)*)\s*[】\]]")
 
@@ -266,7 +268,7 @@ def units(text: str, default: int | None = None, inherit: bool = True) -> list[t
     groups = [g for g in groups if g]
     gc = [{int(c) for c in CITE.findall("\n".join(g))} for g in groups]
     for i, g in enumerate(groups):                       # 근거 줄이 앞의 인용 없는 덩어리들을 덮는다
-        if (FOOTER.match(g[0]) or FOOTHEAD.match(g[0])) and gc[i]:
+        if (FOOTER.match(g[0]) or FOOTHEAD.match(g[0]) or all(CITEONLY.match(l) for l in g)) and gc[i]:
             j = i - 1
             while j >= 0 and not gc[j]:
                 gc[j] = set(gc[i])
@@ -287,7 +289,7 @@ def units(text: str, default: int | None = None, inherit: bool = True) -> list[t
                 table.append(line)
                 continue
             flush()
-            if TITLE.match(line) or FOOTER.match(line):
+            if TITLE.match(line) or FOOTER.match(line) or CITEONLY.match(line):
                 continue
             for sent in re.split(r"(?<=[.!?。])\s+", line):
                 if sent.strip():

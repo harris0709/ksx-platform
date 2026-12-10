@@ -737,6 +737,19 @@ def test_decision49_verified_arithmetic():
     assert not any("근거에 없는 수치" in p for p in r["problems"]), r["problems"]       # Q-SC04-16: 시각 간격
 
 
+def test_s9_6_cite_only_line_covers_table():
+    """⑥ 2026-12-10 qwen3.8-27b: 표 아래 따로 단 인용 줄 "[R2][R3]"이 표를 덮는다(v1.5)."""
+    src = [{"tool": "get_struct", "rows": [{"ItemID": "CON-3P", "Qty": 1, "Seq": 10}]},
+           {"tool": "get_struct", "rows": [{"ItemID": "BOX-EWP", "Qty": 0.1, "Seq": 40}]}]
+    t = ("2개의 자품목이 추가되었습니다[R1][R2].\n\n## 추가된 자품목\n\n| 자품목 | 소요 | 공정 |\n|---|---|---|\n"
+         "| CON-3P | 1 EA | 10 |\n| BOX-EWP | 0.1 EA | 40 |\n\n[R1][R2]")
+    r = check.check(t, src)
+    assert not any("근거 번호 없음" in p for p in r["problems"]), r["problems"]
+    # 인용 줄이 없으면 여전히 막는다
+    r = check.check(t.replace("\n\n[R1][R2]", ""), src)
+    assert any("근거 번호 없음" in p for p in r["problems"]), r["problems"]
+
+
 def test_s9_6_truncated_count_is_not_total():
     """⑥ 2026-12-08 gemma4-12b Q-SC02-13: 잘린 결과(limit 200)의 행 수를 '총 200건'으로 답하면 막는다(v1.4)."""
     rows = [{"LotID": f"V00{i % 7}-2608030_X{i}"} for i in range(200)]
