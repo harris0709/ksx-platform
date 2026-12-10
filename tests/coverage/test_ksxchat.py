@@ -822,3 +822,38 @@ if __name__ == "__main__":     # 맨 끝에 둔다 — 중간에 두면 그 아�
             fn()
             print("PASS", name)
 
+
+
+def test_s9_6_v16_stage2_false_blocks():
+    """⑥ 2단계 v1.5(2026-12-10)에서 맞는 답을 막은 검사기 결함 6건(동결 v1.6). 고친 뒤에도 같은 꼴의 근거 없는 답은 막는다."""
+    # ① 질문의 수만 되풀이한 문장은 수치 단정이 아니다 — gemma4-31b Q-SC01-19 "001에서 002로"
+    q = "EWP-A100 BOM이 001에서 002로 바뀌며 추가된 자품목은?"
+    bom = [{"tool": "get_struct", "rows": [{"ChildItemID": "HSG-A100", "Qty": 1}]},
+           {"tool": "get_struct", "rows": [{"ChildItemID": "CON-3P", "Qty": 1}, {"ChildItemID": "BOX-EWP", "Qty": 0.1}]}]
+    t = "EWP-A100의 BOM 버전이 001에서 002로 변경되면서 추가된 자품목은 다음과 같습니다.\n\n* **CON-3P** [R2]\n* **BOX-EWP** [R2]"
+    assert check.check(t, bom, q)["ok"], check.check(t, bom, q)["problems"]
+    # 질문에 없는 수를 더하면 여전히 근거가 필요하다(지어낸 '37개'는 막힘)
+    assert not check.check(t.replace("변경되면서", "37개 라인으로 변경되면서"), bom, q)["ok"]
+    # ② 되묻는 문장은 원인 주장이 아니다 — qwen3.8-27b Q-SC03-06
+    assert not check.claim_problems("횟수는 63회입니다[R1].\n\n원인을 확인하려면 CNC-03의 알람 이력을 함께 조회해 보시겠어요?",
+                                    [{"tool": "spec_out_windows", "rows": [{"n": 63}]}])
+    assert check.claim_problems("횟수는 63회입니다[R1].\n\n원인은 공구 마모 때문입니다.", [{"tool": "spec_out_windows", "rows": [{"n": 63}]}])
+    # ③ 정제 이력 판정 글의 작은 수("10배") — gemma4-26b Q-SC03-07
+    cl = [{"tool": "get_cleansing_history", "rows": [{"rule": "R05", "value": 1083.0, "note": "규격 상한의 10배를 넘는 수집값 — 단위 오류 의심"}]}]
+    assert check.check("값 1,083은 규격 상한의 10배를 넘어 단위 오류 의심으로 격리되었습니다[R1].", cl)["ok"]
+    assert not check.check("값 1,083은 규격 상한의 20배를 넘어 격리되었습니다[R1].", cl)["ok"]
+    # ④ "…[R1]:"로 끝나는 머리 줄이 빈 줄 아래 표를 이끈다 — qwen3.8-27b Q-SC03-07·20
+    tp = [{"tool": "sql_query", "rows": [{"hr": "10/19 17:00", "avg": 208.6}, {"hr": "10/20 08:00", "avg": 215.4}]},
+          {"tool": "alarm_history", "rows": []}]
+    t = "시간대별 평균 추이 — 상승 추세 없음[R1]:\n\n| 시간대 | 평균 |\n|---|---|\n| 10/19 17:00 | 208.6 |\n| 10/20 08:00 | 215.4 |\n\n알람은 0건입니다[R2]."
+    assert not any("근거 번호 없음" in p for p in check.check(t, tp)["problems"]), check.check(t, tp)["problems"]
+    assert not check.check(t.replace("[R1]:", ":"), tp)["ok"]          # 머리 줄에 인용이 없으면 표의 수는 근거를 못 찾는다
+    # ⑤ 원인 코드를 옮겨 적은 문장은 원인 추정이 아니다 — qwen3.6 Q-SC04-03
+    f = [{"tool": "equipment_faults", "rows": [{"등록원인": "EQ-006", "알람원인": "EQ-001-01"}]}]
+    assert not check.claim_problems("10-07 고장: 등록 기준 원인(EQ-006 자재부족)과 알람 기준 원인(EQ-001-01 비상정지 발생)이 다릅니다. "
+                                    "두 기록의 코드가 일치하지 않습니다[R1].", f)
+    assert check.claim_problems("10-07 고장은 자재 공급 지연 때문입니다. 코드가 다릅니다[R1].", f)
+    # ⑥ "이번 조회로는 확인되지 않았습니다[R2]" — 실패를 밝힌 인용 — qwen3.8-27b Q-SC03-07
+    err = [{"tool": "sql_query", "rows": [{"v": 1}]}, {"tool": "sql_query", "error": {"code": "invalid_args"}, "rows": []}]
+    assert not check.error_cite_problems("LOT 영향은 원장에 연결 열이 없어 이번 조회로는 확인되지 않았습니다[R2].", err)
+    assert check.error_cite_problems("해당 LOT은 영향이 없습니다[R2].", err)
