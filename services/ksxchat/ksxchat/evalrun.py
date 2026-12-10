@@ -85,7 +85,33 @@ def key_in(k: str, text: str) -> bool:
     return bool(m) and any(m.group(1) in line and m.group(2) in line for line in text.splitlines())
 
 
-def score(q: dict, final: dict, used: list[str], answers: dict) -> dict:
+# 사람이 알아보는 이름도 식별 — "CNC가공"(P200)·"다이캐스팅기 1호"(DCM-01). 2026-12-10 컨설턴트 결정(#51): ID가 없더라도
+# 사람이 인지할 수 있는 식별이고 맞는 답이면 정답. 이름은 원장 마스터에서 측정 시작 때 읽는다(name_aliases).
+NAME_SQL = {
+    "Equipment": 'SELECT "EquipmentID" AS id, "EquipmentName" AS nm FROM ksx."Equipment"',
+    "Operation": 'SELECT "OperationID" AS id, "OperationName" AS nm FROM ksx."Operation"',
+    "ItemMaster": 'SELECT "ItemID" AS id, "ItemName" AS nm FROM ksx."ItemMaster"',
+    "Personnel": 'SELECT "PersonnelID" AS id, "PersonnelName" AS nm FROM ksx."Personnel"',
+    "Department": 'SELECT "DepartmentID" AS id, "DepartmentName" AS nm FROM ksx."Department"',
+}
+
+
+async def name_aliases(hub) -> dict[str, set[str]]:
+    """ID → 이름들. 조회가 안 되는 표는 건너뛴다(이름 없이도 ID로는 채점된다)."""
+    out: dict[str, set[str]] = {}
+    for sql in NAME_SQL.values():
+        try:
+            r = await hub.call("ksx-ledger", "sql_query", {"sql": sql, "limit": 5000})
+        except Exception:  # noqa: BLE001
+            continue
+        for row in (r or {}).get("rows") or []:
+            i, n = str(row.get("id") or "").strip(), str(row.get("nm") or "").strip()
+            if i and len(n) >= 2 and n != i:
+                out.setdefault(i, set()).add(n)
+    return out
+
+
+def score(q: dict, final: dict, used: list[str], answers: dict, names: dict | None = None) -> dict:
     text = normalize(final.get("answer") or "")       # ASM‑01(U+2011)·3 125(U+202F) → 키·수 비교 전에 보통 문자로
     nums = answer_numbers(text) + table_cell_numbers(text) + duration_numbers(text)
     gold = answers.get(q["id"])
@@ -111,7 +137,7 @@ def score(q: dict, final: dict, used: list[str], answers: dict) -> dict:
         g = _gold_numbers(gold, q.get("key") or [])
         keys = {str(v) for row in gold for c, v in row.items() if c in (q.get("key") or []) and c not in LABEL_COLS}
         hit_n = sum(_has(x, nums, float(q.get("tol") or 0)) for x in g) / len(g) if g else 1.0
-        hit_k = sum(key_in(k, text) for k in keys) / len(keys) if keys else 1.0
+        hit_k = sum(key_in(k, text) or any(n in text for n in (names or {}).get(k, ())) for k in keys) / len(keys) if keys else 1.0
         r["recall_num"], r["recall_key"] = round(hit_n, 3), round(hit_k, 3)
         r["answer_ok"] = hit_n >= 0.8 and hit_k >= 0.8
     elif q.get("kind") == "number" and gold not in (None, []):
@@ -145,6 +171,7 @@ async def run(plan: str, repo: str, which: str, limit: int | None = None, only: 
     if limit:
         qs = qs[:limit]
     hubs, res = {}, []
+    names: dict | None = None
     try:
         from .config import hint_fn
         hints = hint_fn(plan, repo)
@@ -165,7 +192,9 @@ async def run(plan: str, repo: str, which: str, limit: int | None = None, only: 
                 used.append(f"{ev['server']}.{ev['tool']}")
             elif ev["type"] == "final":
                 final = ev
-        s = score(q, final, used, answers)
+        if names is None:
+            names = await name_aliases(hubs[key])
+        s = score(q, final, used, answers, names)
         m = final.get("metrics") or {}
         rec = {"id": q["id"], "set": which, "scope": ",".join(plants), "expect": q.get("expect", "answer"), "kind": q.get("kind"),
                "used": used, **s, "arg_errors": m.get("arg_errors", 0), "tool_calls": m.get("tool_calls", 0),

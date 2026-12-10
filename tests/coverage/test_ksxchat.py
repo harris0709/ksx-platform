@@ -884,3 +884,15 @@ def test_s9_6_v16_label_keys():
     ok = "직전 24시간 평균 210.0°C, 최대 225.5°C로 상승 징후가 없고, 06:00에 237.1°C로 급등했습니다."
     assert evalrun.score(q, {"answer": ok, "verified": True}, [], ans)["answer_ok"]
     assert not evalrun.score(q, {"answer": "직전 24시간 평균 210.0°C, 최대 225.5°C입니다.", "verified": True}, [], ans)["answer_ok"]
+
+
+def test_decision51_names_identify():
+    """결정 #51(2026-12-10): ID 없이 사람이 알아보는 이름으로 맞게 답하면 정답 — qwen3.6 Q-SC02-21 "CNC가공"."""
+    from ksxchat import evalrun
+    q = {"id": "Q", "kind": "table", "key": ["OperationID"], "tol": 0}
+    ans = {"Q": [{"OperationID": "P100", "good": 9570.0}, {"OperationID": "P200", "good": 8740.0}]}
+    text = "| 공정명 | 양품 |\n|---|---|\n| 다이캐스팅 | 9,570개 |\n| CNC가공 | 8,740개 |"
+    names = {"P100": {"다이캐스팅"}, "P200": {"CNC가공"}}
+    assert evalrun.score(q, {"answer": text, "verified": True}, [], ans, names)["answer_ok"]
+    assert not evalrun.score(q, {"answer": text, "verified": True}, [], ans)["answer_ok"]          # 이름표 없이는 ID만
+    assert not evalrun.score(q, {"answer": text.replace("8,740", "5,000"), "verified": True}, [], ans, names)["answer_ok"]  # 수가 틀리면 오답
