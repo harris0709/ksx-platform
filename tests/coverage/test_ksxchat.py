@@ -857,3 +857,30 @@ def test_s9_6_v16_stage2_false_blocks():
     err = [{"tool": "sql_query", "rows": [{"v": 1}]}, {"tool": "sql_query", "error": {"code": "invalid_args"}, "rows": []}]
     assert not check.error_cite_problems("LOT 영향은 원장에 연결 열이 없어 이번 조회로는 확인되지 않았습니다[R2].", err)
     assert check.error_cite_problems("해당 LOT은 영향이 없습니다[R2].", err)
+
+
+def test_s9_6_v16_grader():
+    """⑥ 2단계(2026-12-10) 채점 결함 3건 — 맞는 답을 오답으로 채점(v1.6)."""
+    from ksxchat import evalrun
+    # ① 정답 행의 열이 여럿이면 num 열로 채점 — Q-SC02-18(lots 71이 아니라 수율 97.1, 허용 0.1)
+    q = {"id": "Q", "kind": "number", "num": "yield_pct", "tol": 0.1}
+    ans = {"Q": [{"lots": 71.0, "yield_pct": 97.1}]}
+    assert evalrun.score(q, {"answer": "평균 수율은 97.0%입니다[R1].", "verified": True}, [], ans)["answer_ok"]
+    assert not evalrun.score(q, {"answer": "평균 수율은 95.0%입니다[R1].", "verified": True}, [], ans)["answer_ok"]
+    # ② "2일 10시간 5분" = 58.08시간 — Q-SC04-16
+    q = {"id": "Q", "kind": "number", "tol": 0.5}
+    ans = {"Q": [{"hours": 58.1}]}
+    assert evalrun.score(q, {"answer": "간격은 2일 10시간 5분입니다.", "verified": True}, [], ans)["answer_ok"]
+    assert not evalrun.score(q, {"answer": "간격은 10시간 35분입니다.", "verified": True}, [], ans)["answer_ok"]
+    # ③ "인원은 없습니다"도 '없음' — Q-SC01-18
+    assert check.NONE.search("퇴직자 중 설비 관리자로 등록된 인원은 없습니다.")
+
+
+def test_s9_6_v16_label_keys():
+    """정답 행의 이름표 열(window 등)은 답에 나올 말이 아니다 — 수치로만 채점(Q-SC03-20, v1.6)."""
+    from ksxchat import evalrun
+    q = {"id": "Q", "kind": "table", "key": ["window"], "tol": 0.5}
+    ans = {"Q": [{"window": "before_24h", "avg_v": 210.0, "max_v": 225.5}, {"window": "jump", "avg_v": 237.114, "max_v": 237.114}]}
+    ok = "직전 24시간 평균 210.0°C, 최대 225.5°C로 상승 징후가 없고, 06:00에 237.1°C로 급등했습니다."
+    assert evalrun.score(q, {"answer": ok, "verified": True}, [], ans)["answer_ok"]
+    assert not evalrun.score(q, {"answer": "직전 24시간 평균 210.0°C, 최대 225.5°C입니다.", "verified": True}, [], ans)["answer_ok"]

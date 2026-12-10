@@ -191,6 +191,7 @@ Q-SC04-16:
 Q-SC04-17:
   source: ledger
   kind: number
+  num: avg_clear_min    # 채점 값(정답 행에 건수 n도 있음)
   tol: 0.5
   sql: |
     select round(avg(extract(epoch from off."EventDateTime" - a."EventDateTime") / 60), 1) as avg_clear_min, count(*) as n

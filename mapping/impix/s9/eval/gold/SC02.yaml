@@ -189,6 +189,7 @@ Q-SC02-17:
 Q-SC02-18:
   source: ledger
   kind: number
+  num: yield_pct        # 채점 값 — 정답 행의 첫 열(lots 71)을 보던 결함(⑥ 2026-12-10, v1.6)
   tol: 0.1
   note: "완제품 LOT별 포장 양품 ÷ 투입 하우징 LOT의 주조 투입(200), 포장까지 끝난 LOT 평균(%)"
   sql: |

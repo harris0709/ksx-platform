@@ -44,6 +44,26 @@ def _gold_numbers(rows: list[dict], key: list[str]) -> list[float]:
     return out
 
 
+DURATION = re.compile(r"(?:(\d+)\s*일\s*)?(\d+)\s*시간\s*(?:(\d+)\s*분)?")
+
+
+def duration_numbers(text: str) -> list[float]:
+    """"2일 10시간 5분"·"10시간 35분" → 시간·분 합계(58.08시간·3485분). ⑥ 2026-12-10 gemma4-31b Q-SC04-16: 맞는 간격을
+    일·시간·분으로 써서 정답 58.1시간을 못 찾음(검사기는 #49로 같은 표기를 이미 검산한다)."""
+    out = []
+    for m in DURATION.finditer(text):
+        d, h, mi = (int(x) if x else 0 for x in m.groups())
+        if d or mi:
+            hours = d * 24 + h + mi / 60
+            out += [hours, hours * 60]
+    return out
+
+
+# 정답 SQL이 행을 구분하려고 붙인 이름표 열(window "before_24h"·metric "corr" 등) — 답 글에 나올 말이 아니므로 키 대조에서 뺀다.
+# 수치는 그대로 채점. ⑥ 2026-12-10 Q-SC03-20: 키가 "before_24h"·"jump"라 어떤 답도 키 재현율 0 → 채점 불가였다(v1.6)
+LABEL_COLS = {"window", "metric", "grp", "kind", "level", "step", "part", "housing", "cast_eq"}
+
+
 def _has(x: float, nums: list[float], tol: float) -> bool:
     return any(abs(n - x) <= max(tol, abs(x) * 0.005, 0.5 if abs(x) >= 100 else 0.05) for n in nums)
 
@@ -67,7 +87,7 @@ def key_in(k: str, text: str) -> bool:
 
 def score(q: dict, final: dict, used: list[str], answers: dict) -> dict:
     text = normalize(final.get("answer") or "")       # ASM‑01(U+2011)·3 125(U+202F) → 키·수 비교 전에 보통 문자로
-    nums = answer_numbers(text) + table_cell_numbers(text)
+    nums = answer_numbers(text) + table_cell_numbers(text) + duration_numbers(text)
     gold = answers.get(q["id"])
     exp = q.get("expect", "answer")
     allowed = set(evalset.tools_for(q))
@@ -89,14 +109,15 @@ def score(q: dict, final: dict, used: list[str], answers: dict) -> dict:
         return r
     if q.get("kind") == "table" and isinstance(gold, list) and gold:
         g = _gold_numbers(gold, q.get("key") or [])
-        keys = {str(v) for row in gold for c, v in row.items() if c in (q.get("key") or [])}
+        keys = {str(v) for row in gold for c, v in row.items() if c in (q.get("key") or []) and c not in LABEL_COLS}
         hit_n = sum(_has(x, nums, float(q.get("tol") or 0)) for x in g) / len(g) if g else 1.0
         hit_k = sum(key_in(k, text) for k in keys) / len(keys) if keys else 1.0
         r["recall_num"], r["recall_key"] = round(hit_n, 3), round(hit_k, 3)
         r["answer_ok"] = hit_n >= 0.8 and hit_k >= 0.8
     elif q.get("kind") == "number" and gold not in (None, []):
         v = gold[0] if isinstance(gold, list) else gold
-        v = next(iter(v.values())) if isinstance(v, dict) else v
+        # 정답 행에 열이 여럿이면 num이 채점 값 — Q-SC02-18은 첫 열(lots 71)을 봐서 수율 97.0%(허용 0.1)를 모두 오답 처리(⑥ 2026-12-10)
+        v = (v.get(q["num"]) if q.get("num") else next(iter(v.values()))) if isinstance(v, dict) else v
         r["answer_ok"] = isinstance(v, (int, float)) and _has(float(v), nums, float(q.get("tol") or 0))
     else:
         r["answer_ok"] = None          # 서술형(rubric) — ⑤ 사람·판정 모델 평가
