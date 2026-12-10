@@ -14,6 +14,10 @@ if [ ! -x /workspace/venv-vllm/bin/vllm ]; then
   /workspace/venv-vllm/bin/pip install -q -U pip
   /workspace/venv-vllm/bin/pip install -q "vllm>=0.27.1"
 fi
+# FlashInfer는 KV 8비트 등 일부 조합의 커널을 처음 쓸 때 JIT로 빌드한다 — ninja가 PATH에 있어야 한다
+# (⑥ 2026-12-10 RTX 6000 Ada·vLLM 0.35.0 qwen3.8-27b: "No such file or directory: 'ninja'"로 KV 캐시 초기화 실패)
+[ -x /workspace/venv-vllm/bin/ninja ] || /workspace/venv-vllm/bin/pip install -q ninja
+export PATH="/workspace/venv-vllm/bin:$PATH"
 /workspace/venv-vllm/bin/python -c "import vllm, torch; print('[llm] vllm', vllm.__version__, 'torch', torch.__version__, torch.cuda.get_device_name(0))"
 pkill -f "vllm serve" 2>/dev/null || true; sleep 3
 MEM=${GPU_MEM:-0.80}      # 같은 GPU의 임베딩·재정렬(tei_compat, 약 3GB)을 위해 20% 남긴다
