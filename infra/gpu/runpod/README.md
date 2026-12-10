@@ -5,16 +5,16 @@ S9 개발·검증용 GPU는 RunPod 시간제로 쓴다(`mapping/impix/S9_판단�
 
 | 항목 | 값 |
 |---|---|
-| GPU | 개발: 재고 있는 24GB GPU(RTX 3090·4090·L4 등)를 볼륨 없이 Any region / 검증: L40S 48GB(D-1 사용 방식 조정, 2026-11-26) |
+| GPU | 개발: 재고 있는 24GB GPU(RTX 3090·4090·L4 등) / 검증: 48GB급 Ada(L40S, 재고 없으면 RTX 6000 Ada) — 모두 Any region, 볼륨 없이(D-1, 2026-12-10) |
 | 데이터센터 | US-TX-3 |
-| 네트워크 볼륨 | `ksx-models` 100GB($7/월) — /workspace에 붙음: 가상환경 /workspace/venv, 모델 /workspace/hf |
-| Pod 템플릿 | RunPod 공식 PyTorch(SSH 내장), 볼륨 `ksx-models`, TCP 22 노출 |
+| 디스크 | 네트워크 볼륨은 쓰지 않는다(2026-12-10 삭제 — US-TX-3 재고가 없어 거의 못 쓰고 요금만 나감). **Container Disk: 24GB 단계 100GB, 48GB 단계 200GB**(2단계 원본 모델 50~70GB씩). 가상환경 /workspace/venv-vllm, 모델 /workspace/hf — Pod를 지우면 함께 없어진다 |
+| Pod 템플릿 | RunPod 공식 PyTorch(SSH 내장), TCP 22 노출 |
 | 서버 | `tei_compat.py` — TEI 형식 /embed(bge-m3)·/rerank(bge-reranker-v2-m3), 127.0.0.1:8082 |
 | 안전장치 | 선불(자동 결제 끔)·잔액 알림 $20·유휴 30분 자동 정지(`idle_stop.sh`) |
 
 ## 쓰는 순서 (PC, MSYS2 UCRT64, 저장소 최상위)
 
-1. RunPod 콘솔 → Pods → Deploy → 템플릿 **Runpod PyTorch**, Region **Any region**, 볼륨 없음(검증 L40S는 US-TX-3 재고가 있으면 `ksx-models`), GPU 1개, **On-Demand** → Deploy. 계정의 SSH 키가 자동으로 들어간다.
+1. RunPod 콘솔 → Pods → Deploy → 템플릿 **Runpod PyTorch**, Region **Any region**, 볼륨 없음, GPU 1개, **On-Demand**, **Container Disk 100GB(24GB 단계)·200GB(48GB 단계)** → Deploy. 계정의 SSH 키가 자동으로 들어간다.
 2. Pod → **Connect** → "SSH over exposed TCP"의 `root@<IP> -p <PORT>`를 확인.
 3. 설치·예열: `bash infra/gpu/runpod/gpu.sh up <IP> <PORT>` (처음 수 분 — 모델 약 5GB 받기, 이후 1분)
 4. 새 창에서 터널: `bash infra/gpu/runpod/gpu.sh tunnel <IP> <PORT>` (열어 둔다)
@@ -30,12 +30,13 @@ S9 개발·검증용 GPU는 RunPod 시간제로 쓴다(`mapping/impix/S9_판단�
    - 볼륨 없이 띄운 Pod는 가상환경·모델이 없어 `llm` 첫 실행이 15~20분(vLLM 설치 + 모델 받기) — 정상
 
 ## 종료 점검표 (개발·검증 끝날 때 — D-1)
-결과가 PC·GitHub에 있는지 → (미세조정했다면) 결과물 내려받기 → Pod 삭제 → 볼륨 `ksx-models` 삭제 → SSH 키 회수(Credentials) → 다음 달 청구서 0 확인.
+결과가 PC·GitHub에 있는지 → (미세조정했다면) 결과물 내려받기 → Pod 삭제 → SSH 키 회수(Credentials) → 다음 달 청구서 0 확인.
 
 ## 문제 해결
 | 증상 | 원인 | 해결 |
 |---|---|---|
-| Pod를 켤 수 없음(재고 없음) | US-TX-3 L40S 소진(재고 Low) | 잠시 뒤 다시, 또는 볼륨 없이 다른 데이터센터 48GB급 Pod → `gpu.sh up`(모델 새로 받기 5~10분) |
+| Pod를 켤 수 없음(재고 없음) | L40S 소진 | 같은 Ada 48GB인 RTX 6000 Ada로(설정·8비트 그대로). Ampere(A6000·A40)는 8비트 연산 미지원이라 속도 비교 제외 |
+| `No space left on device`(모델 받기) | Container Disk 부족 | Pod Edit에서 Container Disk를 늘리거나, 측정 끝난 모델을 HF 캐시에서 지운다(`scan_cache_dir().delete_revisions`) |
 | `gpu.sh up` 접속 거부 | Pod가 아직 뜨는 중 / TCP 22 미노출 | 1~2분 뒤 다시, 템플릿에 TCP 22 노출 확인 |
 | 도구에서 `임베딩 서버 접속 실패 host.docker.internal` | 터널이 127.0.0.1에만 열림 | `GPU_BIND=0.0.0.0 bash …/gpu.sh tunnel …`(Windows 방화벽 허용 확인) |
 | 30분 뒤 Pod가 멈춤 | 유휴 자동 정지(정상) | 콘솔에서 Start → `gpu.sh up` 다시(1분) |
