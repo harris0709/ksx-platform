@@ -63,6 +63,7 @@ Q-SC02-05:
     join ksx."Lot" l using ("LotID")
     join ksx."RoutingHeader" h on h."ItemID" = l."ItemID"
     join ksx."RoutingLine" r on r."RoutingID" = h."RoutingID" and r."OperationID" = s."OperationID"
+    where e."OperationEndTime" >= '2026-10-01' and e."OperationEndTime" <= :as_of   -- 기간 없는 집계 = 기준월(결정 #52)
     group by 1 order by 1
 Q-SC02-06:
   source: inferred
@@ -199,6 +200,7 @@ Q-SC02-18:
     select round(100 * avg((pk."ProducedQuantity" - pk."DefectQuantity") / c."LotCreatedQuantity"), 1) as yield_pct, count(*) as lots
     from g join ksx."OperationEnd" pk on pk."LotID" = g.fg and pk."OperationID" = 'A400'
     join ksx."OperationStart" c on c."LotID" = g.hsg and c."OperationID" = 'P100'
+    where pk."OperationEndTime" >= '2026-10-01' and pk."OperationEndTime" <= :as_of   -- 기간 없는 집계 = 기준월(결정 #52) — 10월에 포장까지 끝난 LOT
 Q-SC02-19:
   source: ledger
   kind: table
