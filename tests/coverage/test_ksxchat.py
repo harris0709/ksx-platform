@@ -896,3 +896,14 @@ def test_decision51_names_identify():
     assert evalrun.score(q, {"answer": text, "verified": True}, [], ans, names)["answer_ok"]
     assert not evalrun.score(q, {"answer": text, "verified": True}, [], ans)["answer_ok"]          # 이름표 없이는 ID만
     assert not evalrun.score(q, {"answer": text.replace("8,740", "5,000"), "verified": True}, [], ans, names)["answer_ok"]  # 수가 틀리면 오답
+
+
+def test_decision51_unique_day_identifies():
+    """결정 #51: 정답 행 가운데 하나뿐인 날짜는 시각 없이도 식별(Q-SC04-03), 같은 날 두 건이면 시각이 필요."""
+    from ksxchat import evalrun
+    q = {"id": "Q", "kind": "table", "key": ["start"], "tol": 1}
+    ans = {"Q": [{"start": "2026-10-04T04:30:00", "down_min": 90.0}, {"start": "2026-10-05T05:00:00", "down_min": 70.0}]}
+    t = "- 2026-10-04: 정지 90분\n- 2026-10-05: 정지 70분"
+    assert evalrun.score(q, {"answer": t, "verified": True}, [], ans)["answer_ok"]
+    ans2 = {"Q": [{"start": "2026-10-04T04:30:00", "down_min": 90.0}, {"start": "2026-10-04T15:00:00", "down_min": 70.0}]}
+    assert not evalrun.score(q, {"answer": t.replace("10-05", "10-04"), "verified": True}, [], ans2)["answer_ok"]

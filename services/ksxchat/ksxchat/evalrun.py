@@ -137,7 +137,10 @@ def score(q: dict, final: dict, used: list[str], answers: dict, names: dict | No
         g = _gold_numbers(gold, q.get("key") or [])
         keys = {str(v) for row in gold for c, v in row.items() if c in (q.get("key") or []) and c not in LABEL_COLS}
         hit_n = sum(_has(x, nums, float(q.get("tol") or 0)) for x in g) / len(g) if g else 1.0
-        hit_k = sum(key_in(k, text) or any(n in text for n in (names or {}).get(k, ())) for k in keys) / len(keys) if keys else 1.0
+        # 결정 #51: 날짜가 정답 행 가운데 하나뿐이면 날짜만으로도 그 행을 알아본다(gemma4-31b Q-SC04-03 "2026-10-04 … 90분")
+        days = [k[:10] for k in keys if re.fullmatch(r"\d{4}-\d{2}-\d{2}T.*", k)]
+        hit_k = sum(key_in(k, text) or any(n in text for n in (names or {}).get(k, ()))
+                    or (k[:10] in days and days.count(k[:10]) == 1 and k[:10] in text) for k in keys) / len(keys) if keys else 1.0
         r["recall_num"], r["recall_key"] = round(hit_n, 3), round(hit_k, 3)
         r["answer_ok"] = hit_n >= 0.8 and hit_k >= 0.8
     elif q.get("kind") == "number" and gold not in (None, []):
