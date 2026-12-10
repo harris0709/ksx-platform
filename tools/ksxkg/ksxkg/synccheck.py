@@ -20,7 +20,7 @@ import urllib.request
 
 from .base import Config, sparql, update
 from .materialize import end_run, start_run
-from .sync import (AUDIT_SQL, RDF_TYPE, age_dump, apply_age, build, code_labels, compare, compare_line, fetch, graph_filter, quality_filter,
+from .sync import (AUDIT_SQL, RDF_TYPE, affected, age_dump, apply_age, build, object_nodes, code_labels, compare, compare_line, fetch, graph_filter, quality_filter,
                    local, log, psql_at, settings)
 
 PROBE = "http://ksx.local/s8check#syncProbe"
@@ -182,21 +182,24 @@ def sync_check(cfg: Config, out=print) -> bool:
             update(cfg.update, f"DELETE WHERE {{ GRAPH <{ig}> {{ <{iiri}> <{PROBE}> ?v }} }}; "
                                f"INSERT DATA {{ GRAPH <{ig}> {{ <{iiri}> <{PROBE}> \"r{i}\" }} }}")
             t1 = time.time()
-            kg5 = build(cfg, fetch(cfg), labels)
+            # 바뀐 이름 그래프만 반영(sync_graphs) — 전체 내보내기·비교를 매번 하던 것이 지연의 대부분(내보내기 약 6.5초·반영 약 3.3초)이라
+            # p95가 10초 근처에서 오르내렸다(PR #62 CI 10.26·10.37초). 아래 E2의 전체 반영이 노드 변경 1로 끝나면 부분 반영 결과가 전체와 같다.
+            subj = affected(cfg, s, [ig])
+            kg5 = build(cfg, fetch(cfg, subj), labels, known=object_nodes(cfg, subj))
             t2 = time.time()
-            a5 = apply_age(cfg, s, kg5)
+            a5 = apply_age(cfg, s, kg5, scope_iris=subj)
             t3 = time.time()
             seen = cypher_one(cfg, s, f"MATCH (n {{iri: '{iiri}'}}) RETURN n.syncProbe")
             t4 = time.time()
             res["lat"].append({"round": i, "total": round(t4 - t0, 2), "update": round(t1 - t0, 2), "export": round(t2 - t1, 2),
-                               "apply": round(t3 - t2, 2), "read": round(t4 - t3, 2), "seen": seen == [f"r{i}"],
+                               "apply": round(t3 - t2, 2), "read": round(t4 - t3, 2), "seen": seen == [f"r{i}"], "scope": len(subj),
                                "changed": a5["nodes"]["updated"]})
             out(f"    지연 {i}/{rounds}: {t4 - t0:.2f}초 (갱신 {t1 - t0:.2f} · 내보내기 {t2 - t1:.2f} · 반영 {t3 - t2:.2f} · 조회 {t4 - t3:.2f}) "
                 f"{'보임' if seen == [f'r{i}'] else '안 보임 ' + str(seen)}")
         tot = [x["total"] for x in res["lat"]]
         res["p95"] = p95(tot)
         res["target"] = target
-        step("E1", f"반영 지연 p95(배치, {rounds}회, {local(iiri)} 값 바꿈 → 조회 계정에서 보임)", f"≤ {target:g}초",
+        step("E1", f"반영 지연 p95(바뀐 그래프만, {rounds}회, {local(iiri)} 값 바꿈 → 조회 계정에서 보임)", f"≤ {target:g}초",
              f"p95 {res['p95']:.2f}초 · 중앙 {sorted(tot)[len(tot) // 2]:.2f} · 최대 {max(tot):.2f}",
              res["p95"] <= target and all(x["seen"] and x["changed"] == 1 for x in res["lat"]))
         update(cfg.update, undo.pop()[1])
@@ -238,7 +241,7 @@ def report(cfg: Config, res: dict, ok: bool):
     md += ["## 점검 항목", "", "| ID | 내용 | 기대 | 결과 | 판정 |", "|---|---|---|---|---|"]
     md += [f"| {x['id']} | {x['desc']} | {x['expected']} | {x['got']} | {'✔' if x['ok'] else '✘'} |" for x in res["steps"]]
     if res["lat"]:
-        md += ["", f"## 반영 지연 (E2E-07, 배치 기준) — p95 {res.get('p95', 0):.2f}초 / 목표 {res.get('target', 10):g}초", "",
+        md += ["", f"## 반영 지연 (E2E-07, 바뀐 이름 그래프만 반영) — p95 {res.get('p95', 0):.2f}초 / 목표 {res.get('target', 10):g}초", "",
                "추론 그래프의 값 하나를 바꾼 때부터 조회 계정 cypher로 새 값이 보일 때까지. 내보내기는 매번 전체(데이터·추론 그래프)를 읽는다.", "",
                "| 회차 | 전체(초) | 갱신 | 내보내기 | 반영 | 조회 | 보임 |", "|---:|---:|---:|---:|---:|---:|---|"]
         md += [f"| {x['round']} | {x['total']} | {x['update']} | {x['export']} | {x['apply']} | {x['read']} | {'✔' if x['seen'] else '✘'} |"
