@@ -192,7 +192,9 @@ Q-SC03-17:
   note: "표준 = 주조(P100) 라우팅 RunTime: HSG-A100 45초, HSG-B200 55초. 설비별 평균 사이클타임"
   sql: |
     select t."EquipmentID", round(avg(t."ParameterValue"), 1) as avg_cycle_s
-    from ksx."TraceParameter" t where t."ParameterID" like 'DCM-%_CYCLE_T' group by 1 order by 1
+    from ksx."TraceParameter" t where t."ParameterID" like 'DCM-%_CYCLE_T'
+      and t."EventDateTime" >= '2026-10-01' and t."EventDateTime" <= :as_of   -- 기간 없는 집계 = 기준월(결정 #52)
+    group by 1 order by 1
 Q-SC03-18:
   source: ledger
   kind: table
@@ -211,7 +213,9 @@ Q-SC03-19:
   tol: 0
   note: "원장 검증결과코드는 NORMAL·OVER_USL만 있다(UNDER_LSL 0건, 빈 값은 코드 없이 NORMAL)"
   sql: |
-    select "ValidationResultCode", count(*) as n from ksx."TraceParameter" where "ValidationResultCode" <> 'NORMAL' group by 1 order by 1
+    select "ValidationResultCode", count(*) as n from ksx."TraceParameter" where "ValidationResultCode" <> 'NORMAL'
+      and "EventDateTime" >= '2026-10-01' and "EventDateTime" <= :as_of   -- 기간 없는 집계 = 기준월(결정 #52)
+    group by 1 order by 1
 Q-SC03-20:
   source: ledger
   kind: table

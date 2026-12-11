@@ -157,7 +157,7 @@ def bind(sql: str, p: dict) -> str:
 def run(dsn: Dsn, sql: str, session: dict | None = None) -> list[dict]:
     """정답 질의 → 행 목록(JSON 값). session: 조회 계정 세션 변수(격리 세트)."""
     pre = "".join(f"select set_config('{k}', '{v}', false);\n" for k, v in (session or {}).items())
-    q = f"{pre}select coalesce(json_agg(row_to_json(__r)), '[]') from ({sql.strip().rstrip(';')}) __r;"
+    q = f"{pre}select coalesce(json_agg(row_to_json(__r)), '[]') from ({sql.strip().rstrip(';')}\n) __r;"   # 줄바꿈: 정답 질의 끝 줄의 '-- 주석'이 닫는 괄호를 삼키지 않게(2026-12-11 Q-SC02-18)
     p = subprocess.run(["psql", *dsn.args(), "-A", "-t", "-q", "-f", "-"], input=q, capture_output=True, text=True, env=dsn.environ())
     if p.returncode != 0:
         raise DbError((p.stderr or p.stdout).strip()[-1500:])

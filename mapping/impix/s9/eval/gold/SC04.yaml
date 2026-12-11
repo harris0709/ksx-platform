@@ -89,7 +89,9 @@ Q-SC04-08:
   note: "원천 A101(금형온도 상한 초과)은 온도 이상(EQ-003)의 하위 코드 EQ-003-01로 대응(2026-12-02 컨설턴트). 고장에 딸린 상급 알람 2건은 메시지가 고장 비고라 '(USL 240)'로 상한 초과 경보만. 발생(ON) 기준, 시간대(시) 분포"
   sql: |
     select extract(hour from "EventDateTime")::int as hour, count(*) as n from ksx."Alarm"
-    where "AlarmID" like '%-ON' and "ErrorCode" = 'EQ-003-01' and "ErrorMessage" like '%(USL 240)%' group by 1 order by 1
+    where "AlarmID" like '%-ON' and "ErrorCode" = 'EQ-003-01' and "ErrorMessage" like '%(USL 240)%'
+      and "EventDateTime" >= '2026-10-01' and "EventDateTime" <= :as_of   -- 기간 없는 집계 = 기준월(결정 #52)
+    group by 1 order by 1
 Q-SC04-09:
   source: ledger
   kind: table
@@ -191,6 +193,7 @@ Q-SC04-16:
 Q-SC04-17:
   source: ledger
   kind: number
+  num: avg_clear_min    # 채점 값(정답 행에 건수 n도 있음)
   tol: 0.5
   sql: |
     select round(avg(extract(epoch from off."EventDateTime" - a."EventDateTime") / 60), 1) as avg_clear_min, count(*) as n

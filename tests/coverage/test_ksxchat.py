@@ -822,3 +822,88 @@ if __name__ == "__main__":     # 맨 끝에 둔다 — 중간에 두면 그 아�
             fn()
             print("PASS", name)
 
+
+
+def test_s9_6_v16_stage2_false_blocks():
+    """⑥ 2단계 v1.5(2026-12-10)에서 맞는 답을 막은 검사기 결함 6건(동결 v1.6). 고친 뒤에도 같은 꼴의 근거 없는 답은 막는다."""
+    # ① 질문의 수만 되풀이한 문장은 수치 단정이 아니다 — gemma4-31b Q-SC01-19 "001에서 002로"
+    q = "EWP-A100 BOM이 001에서 002로 바뀌며 추가된 자품목은?"
+    bom = [{"tool": "get_struct", "rows": [{"ChildItemID": "HSG-A100", "Qty": 1}]},
+           {"tool": "get_struct", "rows": [{"ChildItemID": "CON-3P", "Qty": 1}, {"ChildItemID": "BOX-EWP", "Qty": 0.1}]}]
+    t = "EWP-A100의 BOM 버전이 001에서 002로 변경되면서 추가된 자품목은 다음과 같습니다.\n\n* **CON-3P** [R2]\n* **BOX-EWP** [R2]"
+    assert check.check(t, bom, q)["ok"], check.check(t, bom, q)["problems"]
+    # 질문에 없는 수를 더하면 여전히 근거가 필요하다(지어낸 '37개'는 막힘)
+    assert not check.check(t.replace("변경되면서", "37개 라인으로 변경되면서"), bom, q)["ok"]
+    # ② 되묻는 문장은 원인 주장이 아니다 — qwen3.8-27b Q-SC03-06
+    assert not check.claim_problems("횟수는 63회입니다[R1].\n\n원인을 확인하려면 CNC-03의 알람 이력을 함께 조회해 보시겠어요?",
+                                    [{"tool": "spec_out_windows", "rows": [{"n": 63}]}])
+    assert check.claim_problems("횟수는 63회입니다[R1].\n\n원인은 공구 마모 때문입니다.", [{"tool": "spec_out_windows", "rows": [{"n": 63}]}])
+    # ③ 정제 이력 판정 글의 작은 수("10배") — gemma4-26b Q-SC03-07
+    cl = [{"tool": "get_cleansing_history", "rows": [{"rule": "R05", "value": 1083.0, "note": "규격 상한의 10배를 넘는 수집값 — 단위 오류 의심"}]}]
+    assert check.check("값 1,083은 규격 상한의 10배를 넘어 단위 오류 의심으로 격리되었습니다[R1].", cl)["ok"]
+    assert not check.check("값 1,083은 규격 상한의 20배를 넘어 격리되었습니다[R1].", cl)["ok"]
+    # ④ "…[R1]:"로 끝나는 머리 줄이 빈 줄 아래 표를 이끈다 — qwen3.8-27b Q-SC03-07·20
+    tp = [{"tool": "sql_query", "rows": [{"hr": "10/19 17:00", "avg": 208.6}, {"hr": "10/20 08:00", "avg": 215.4}]},
+          {"tool": "alarm_history", "rows": []}]
+    t = "시간대별 평균 추이 — 상승 추세 없음[R1]:\n\n| 시간대 | 평균 |\n|---|---|\n| 10/19 17:00 | 208.6 |\n| 10/20 08:00 | 215.4 |\n\n알람은 0건입니다[R2]."
+    assert not any("근거 번호 없음" in p for p in check.check(t, tp)["problems"]), check.check(t, tp)["problems"]
+    assert not check.check(t.replace("[R1]:", ":"), tp)["ok"]          # 머리 줄에 인용이 없으면 표의 수는 근거를 못 찾는다
+    # ⑤ 원인 코드를 옮겨 적은 문장은 원인 추정이 아니다 — qwen3.6 Q-SC04-03
+    f = [{"tool": "equipment_faults", "rows": [{"등록원인": "EQ-006", "알람원인": "EQ-001-01"}]}]
+    assert not check.claim_problems("10-07 고장: 등록 기준 원인(EQ-006 자재부족)과 알람 기준 원인(EQ-001-01 비상정지 발생)이 다릅니다. "
+                                    "두 기록의 코드가 일치하지 않습니다[R1].", f)
+    assert check.claim_problems("10-07 고장은 자재 공급 지연 때문입니다. 코드가 다릅니다[R1].", f)
+    # ⑥ "이번 조회로는 확인되지 않았습니다[R2]" — 실패를 밝힌 인용 — qwen3.8-27b Q-SC03-07
+    err = [{"tool": "sql_query", "rows": [{"v": 1}]}, {"tool": "sql_query", "error": {"code": "invalid_args"}, "rows": []}]
+    assert not check.error_cite_problems("LOT 영향은 원장에 연결 열이 없어 이번 조회로는 확인되지 않았습니다[R2].", err)
+    assert check.error_cite_problems("해당 LOT은 영향이 없습니다[R2].", err)
+
+
+def test_s9_6_v16_grader():
+    """⑥ 2단계(2026-12-10) 채점 결함 3건 — 맞는 답을 오답으로 채점(v1.6)."""
+    from ksxchat import evalrun
+    # ① 정답 행의 열이 여럿이면 num 열로 채점 — Q-SC02-18(lots 71이 아니라 수율 97.1, 허용 0.1)
+    q = {"id": "Q", "kind": "number", "num": "yield_pct", "tol": 0.1}
+    ans = {"Q": [{"lots": 71.0, "yield_pct": 97.1}]}
+    assert evalrun.score(q, {"answer": "평균 수율은 97.0%입니다[R1].", "verified": True}, [], ans)["answer_ok"]
+    assert not evalrun.score(q, {"answer": "평균 수율은 95.0%입니다[R1].", "verified": True}, [], ans)["answer_ok"]
+    # ② "2일 10시간 5분" = 58.08시간 — Q-SC04-16
+    q = {"id": "Q", "kind": "number", "tol": 0.5}
+    ans = {"Q": [{"hours": 58.1}]}
+    assert evalrun.score(q, {"answer": "간격은 2일 10시간 5분입니다.", "verified": True}, [], ans)["answer_ok"]
+    assert not evalrun.score(q, {"answer": "간격은 10시간 35분입니다.", "verified": True}, [], ans)["answer_ok"]
+    # ③ "인원은 없습니다"도 '없음' — Q-SC01-18
+    assert check.NONE.search("퇴직자 중 설비 관리자로 등록된 인원은 없습니다.")
+
+
+def test_s9_6_v16_label_keys():
+    """정답 행의 이름표 열(window 등)은 답에 나올 말이 아니다 — 수치로만 채점(Q-SC03-20, v1.6)."""
+    from ksxchat import evalrun
+    q = {"id": "Q", "kind": "table", "key": ["window"], "tol": 0.5}
+    ans = {"Q": [{"window": "before_24h", "avg_v": 210.0, "max_v": 225.5}, {"window": "jump", "avg_v": 237.114, "max_v": 237.114}]}
+    ok = "직전 24시간 평균 210.0°C, 최대 225.5°C로 상승 징후가 없고, 06:00에 237.1°C로 급등했습니다."
+    assert evalrun.score(q, {"answer": ok, "verified": True}, [], ans)["answer_ok"]
+    assert not evalrun.score(q, {"answer": "직전 24시간 평균 210.0°C, 최대 225.5°C입니다.", "verified": True}, [], ans)["answer_ok"]
+
+
+def test_decision51_names_identify():
+    """결정 #51(2026-12-10): ID 없이 사람이 알아보는 이름으로 맞게 답하면 정답 — qwen3.6 Q-SC02-21 "CNC가공"."""
+    from ksxchat import evalrun
+    q = {"id": "Q", "kind": "table", "key": ["OperationID"], "tol": 0}
+    ans = {"Q": [{"OperationID": "P100", "good": 9570.0}, {"OperationID": "P200", "good": 8740.0}]}
+    text = "| 공정명 | 양품 |\n|---|---|\n| 다이캐스팅 | 9,570개 |\n| CNC가공 | 8,740개 |"
+    names = {"P100": {"다이캐스팅"}, "P200": {"CNC가공"}}
+    assert evalrun.score(q, {"answer": text, "verified": True}, [], ans, names)["answer_ok"]
+    assert not evalrun.score(q, {"answer": text, "verified": True}, [], ans)["answer_ok"]          # 이름표 없이는 ID만
+    assert not evalrun.score(q, {"answer": text.replace("8,740", "5,000"), "verified": True}, [], ans, names)["answer_ok"]  # 수가 틀리면 오답
+
+
+def test_decision51_unique_day_identifies():
+    """결정 #51: 정답 행 가운데 하나뿐인 날짜는 시각 없이도 식별(Q-SC04-03), 같은 날 두 건이면 시각이 필요."""
+    from ksxchat import evalrun
+    q = {"id": "Q", "kind": "table", "key": ["start"], "tol": 1}
+    ans = {"Q": [{"start": "2026-10-04T04:30:00", "down_min": 90.0}, {"start": "2026-10-05T05:00:00", "down_min": 70.0}]}
+    t = "- 2026-10-04: 정지 90분\n- 2026-10-05: 정지 70분"
+    assert evalrun.score(q, {"answer": t, "verified": True}, [], ans)["answer_ok"]
+    ans2 = {"Q": [{"start": "2026-10-04T04:30:00", "down_min": 90.0}, {"start": "2026-10-04T15:00:00", "down_min": 70.0}]}
+    assert not evalrun.score(q, {"answer": t.replace("10-05", "10-04"), "verified": True}, [], ans2)["answer_ok"]

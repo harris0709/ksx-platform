@@ -59,7 +59,8 @@ def _numbers_in(obj, out: set):
 
 # 문서(작업표준·규정) 본문의 수 — 원장 JSON과 달리 본문 문장에는 1~2자리 수도 그 자체가 근거("1회 2시간", "19시")
 # ⑥ 2026-12-08 Q-SC04-06: get_clause 6절 "매주 토요일 19시, 1회 2시간"을 인용한 답의 '2시간'이 근거 없는 수로 막힘(NUM은 3자리 이상만)
-DOC_TOOLS = {"search_docs", "get_clause"}
+DOC_TOOLS = {"search_docs", "get_clause", "get_cleansing_history"}
+# 정제 이력의 판정 근거 글("규격 상한의 10배를 넘는 수집값")도 본문 — ⑥ 2026-12-10 gemma4-26b Q-SC03-07: 그 글을 인용한 답의 "10배"가 근거 없는 수로 막힘(v1.6)
 DOC_NUM = re.compile(r"(?<![0-9A-Za-z_.\-/])(\d+(?:\.\d+)?)(?![0-9A-Za-z_\-/]|[.,]\d)")
 
 
@@ -210,10 +211,12 @@ SCOPE_REFUSE = re.compile(r"권한 범위|범위\(.*\) 밖|범위 밖")      # �
 REFUSE = re.compile(r"확인된 데이터가 없|데이터가 없|찾을 수 없|조회할 수 없|권한|범위 밖|범위\(.*\) 밖|확인 불가|확정하지 못")
 # '없음'(부재) 주장과 '조회 실패' 고백 — 2-2 근본 조치(2026-12-03): 조회 실패를 "없음"으로 답하면 사용자는 사실로 받아들인다
 NONE = re.compile(r"확인된 데이터가 없|데이터가 없|조회 결과가 없|결과가 없습니다|결과에 없|찾을 수 없|이력이 없|기록이 없|발생하지 않았|한 번도 없|(?<![\d,.])0\s*건|존재하지 않|남아\s*있지\s*않"
-                  r"|조회되지\s*않|(?:범위|기간|원장)[^.\n]{0,20}에서\s*없(?:습니다|음|다)|(?:행|건|대상|LOT|로트|항목|품목|자품목|오더|설비|장비|데이터|자료|사례|경우|기록|이력|구간|측정값?|알람)(?:은|는|이|가)?\s*(?:현재\s*|아직\s*)?\**\s*없(?:습니다|음|다)")
+                  r"|조회되지\s*않|(?:범위|기간|원장)[^.\n]{0,20}에서\s*없(?:습니다|음|다)|(?:행|건|대상|LOT|로트|항목|품목|자품목|오더|설비|장비|데이터|자료|사례|경우|기록|이력|구간|측정값?|알람|인원|사원|작업자|관리자)(?:은|는|이|가)?\s*(?:현재\s*|아직\s*)?\**\s*없(?:습니다|음|다)")
 # 1회차(2026-12-06): "기록한 행이 없습니다"·"존재하지 않습니다"를 '없음'으로 알아보지 못해 실패한 조회를 근거로 한 '없음'이 통과했다
+# ⑥ 2026-12-10 gpt-oss Q-SC01-18: "퇴직자 … 인원은 없습니다"를 '없음'으로 못 읽어 맞는 답이 오답(채점·부재 검사 공통, v1.6)
 PARTIAL = re.compile(r"일부|상위|하위|앞의?\s*\d|\d+\s*(?:개|건|행)\s*(?:만|중)|중\s*\d+|외\s*\d|더\s*있|이상 있|잘[렸려]")
-FAILED = re.compile(r"조회하지 못|확인하지 못|확정하지 못|조회할 수 없|확인 불가|오류(?:가|로|가 나)")
+FAILED = re.compile(r"조회하지 못|확인하지 못|확정하지 못|조회할 수 없|확인 불가|오류(?:가|로|가 나)|조회(?:로는|에서는?)\s*확인되지\s*않")
+# "이번 조회로는 확인되지 않았습니다" — 실패를 실패로 밝힌 문장(⑥ 2026-12-10 qwen3.8-27b Q-SC03-07, v1.6)
 LISTING = re.compile(r"(?m)(?:^\s*\|.*\|\s*$\n?){3,}|(?:^\s*(?:[-*•]|\d+\.)\s+\S.*$\n?){2,}")   # 표(머리·구분·행) 또는 목록 2줄 이상
 VALUE_ABSENT = re.compile(r"없는\s*(?:조건\s*)?(?:값|코드)|값이\s*(?:원장에\s*)?없|코드가\s*(?:아니|없)|값을\s*확인하지\s*못|사용하지\s*않는\s*(?:값|코드)")
 META_TOOLS = {"get_noun_card", "search_nouns", "search_docs"}   # 데이터가 아닌 도구 — '없음'의 근거가 못 된다
@@ -228,6 +231,7 @@ FOOTER = re.compile(r"^\W*근거\W*(?:\[R\d+\][\s,·]*)+|^\W*근거\s*[:：]")  
 FOOTHEAD = re.compile(r"^\W*근거\W*$")                                         # "**근거**" 머리 + 아래 목록(3회차 Q-SC02-22)
 # 근거 번호만 있는 줄 "[R2][R3]" — 바로 위 표·목록의 인용(⑥ 2026-12-10 qwen3.8-27b: 표 아래 따로 단 인용을 못 읽어 맞는 답 7건이 막힘)
 CITEONLY = re.compile(r"^\W*(?:\[R\d+\]\W*)+$")
+LEADIN = re.compile(r"\[R\d+\]\W*[:：]\W*$")                                   # "…추세 없음[R2]:" + 빈 줄 + 표
 TITLE = re.compile(r"^\s*(?:#{1,6}\s+.*|\*\*[^*]+\*\*\s*:?)\s*$")               # 제목 줄(굵은 글씨만·# 머리) — 주장이 아니다
 FULLCITE = re.compile(r"[【\[]\s*R\s*(\d+)((?:\s*[,·]\s*R?\s*\d+)*)\s*[】\]]")
 
@@ -273,6 +277,9 @@ def units(text: str, default: int | None = None, inherit: bool = True) -> list[t
             while j >= 0 and not gc[j]:
                 gc[j] = set(gc[i])
                 j -= 1
+    for i in range(len(groups) - 1):                    # "…[R4]:"로 끝나는 머리 줄이 바로 아래 인용 없는 표·목록을 이끈다
+        if gc[i] and not gc[i + 1] and LEADIN.search(groups[i][-1]):   # ⑥ 2026-12-10 qwen3.8-27b Q-SC03-07·20(v1.6)
+            gc[i + 1] = set(gc[i])
     out: list[tuple[str, set[int]]] = []
     for g, cites in zip(groups, gc):
         cites = cites or ({default} if default else set())
@@ -410,7 +417,10 @@ def check(text: str, sources: list[dict], question: str = "") -> dict:
     if bad:
         problems.append(f"없는 근거 번호: {bad}")
     has_rows = any((s.get("rows") or []) for s in sources if not s.get("error"))
-    uncited = [u for u, c in us if answer_numbers(u) and not c]
+    # 질문에 나온 수만 되풀이한 문장("001에서 002로", "이상 전 24시간")은 새 수치를 단정하지 않는다 — ⑥ 2026-12-10
+    # gemma4-31b Q-SC01-19·Q-SC03-20: 맞는 답의 첫 문장이 "수치 문장에 근거 번호 없음"으로 막힘(v1.6)
+    asked = set(answer_numbers(question))
+    uncited = [u for u, c in us if [n for n in answer_numbers(u) if n not in asked] and not c]
     if uncited and sources:
         problems.append(f"수치 문장 {len(uncited)}개에 근거 번호 없음")
     if not has_rows and unsupported:
@@ -608,7 +618,9 @@ def defect_view_problems(question: str, text: str, sources: list[dict]) -> list[
 # 원인·조치를 담은 결과여야 한다. 숫자가 없는 문장이라 수치 검사로는 잡히지 않던 서술을 검사로 강제한다.
 CAUSE = re.compile(r"원인|때문|탓|기인|(?:로|으로)\s*인(?:해|한)|영향으로|발생\s*요인")
 ADVICE = re.compile(r"권장|권고|좋겠|바랍니다|필요합니다|해야\s*합니다|하십시오|조치(?:가|를|로|는|해|하)|개선(?:이|을|하|해)|대책|점검(?:을|이)?\s*(?:하|권|필요)")
-NO_CLAIM = re.compile(r"확인(?:된|되지)[^.。]*(?:원인|조치|대안)[^.。]*없|(?:원인|조치|대안)[^.。]*확인되지\s*않|(?:원인|조치|대안)[^.。]*알\s*수\s*없|근거가\s*없|다음과\s*같|아래와\s*같|아래\s*표|:\s*$")   # 단정하지 않거나 뒤의 근거 있는 항목을 이끄는 문장
+NO_CLAIM = re.compile(r"확인(?:된|되지)[^.。]*(?:원인|조치|대안)[^.。]*없|(?:원인|조치|대안)[^.。]*확인되지\s*않|(?:원인|조치|대안)[^.。]*알\s*수\s*없|근거가\s*없|다음과\s*같|아래와\s*같|아래\s*표|:\s*$|\?\s*$")   # 단정하지 않거나 뒤의 근거 있는 항목을 이끄는 문장 · 되묻는 문장("…조회해 보시겠어요?" — ⑥ 2026-12-10 qwen3.8 Q-SC03-06, v1.6)
+# 원인 코드를 옮겨 적은 말("등록 기준 원인(EQ-006 자재부족)")은 원인 추정이 아니라 기록된 값 — ⑥ 2026-12-10 qwen3.6 Q-SC04-03(v1.6)
+CAUSE_CODE = re.compile(r"원인\s*(?:코드\s*)?[(（]?\s*[A-Z]{2,4}-\d{2,3}(?:-\d{1,3})?")
 REASON_TOOLS = {"search_docs", "get_clause", "explain_inference", "equipment_faults", "alarm_history", "get_lot_genealogy",
                 "find_affected_orders", "production_output", "lot_quantity", "defect_breakdown", "get_cleansing_history",
                 "spec_out_windows"}
@@ -636,7 +648,7 @@ def claim_problems(text: str, sources: list[dict]) -> list[str]:
         body = CITE.sub("", sent)
         if not body.strip() or NO_CLAIM.search(body):
             continue
-        advice, cause = bool(ADVICE.search(body)), bool(CAUSE.search(body))
+        advice, cause = bool(ADVICE.search(body)), bool(CAUSE.search(CAUSE_CODE.sub(" ", body)))
         if not (advice or cause):
             continue
         cited = [c for c in sorted(cites) if 1 <= c <= len(sources)]
