@@ -3327,21 +3327,21 @@
 "Q-SC02-05": [
 {
 "OperationID": "A100",
-"actual_min": 212.2,
+"actual_min": 212.5,
 "diff_min": 0.0,
-"std_min": 212.2
+"std_min": 212.5
 },
 {
 "OperationID": "A200",
-"actual_min": 106.2,
-"diff_min": 2.9,
-"std_min": 103.4
+"actual_min": 106.4,
+"diff_min": 3.0,
+"std_min": 103.5
 },
 {
 "OperationID": "A300",
-"actual_min": 70.5,
+"actual_min": 70.8,
 "diff_min": 0.0,
-"std_min": 70.5
+"std_min": 70.8
 },
 {
 "OperationID": "A400",
@@ -3351,21 +3351,21 @@
 },
 {
 "OperationID": "P100",
-"actual_min": 162.3,
-"diff_min": 1.5,
-"std_min": 160.8
+"actual_min": 162.7,
+"diff_min": 1.6,
+"std_min": 161.1
 },
 {
 "OperationID": "P200",
-"actual_min": 342.6,
+"actual_min": 343.3,
 "diff_min": -0.1,
-"std_min": 342.7
+"std_min": 343.4
 },
 {
 "OperationID": "P300",
-"actual_min": 75.8,
+"actual_min": 76.0,
 "diff_min": 4.3,
-"std_min": 71.5
+"std_min": 71.7
 }
 ],
 "Q-SC02-06": [
@@ -3895,7 +3895,7 @@
 ],
 "Q-SC02-18": [
 {
-"lots": 71.0,
+"lots": 45.0,
 "yield_pct": 97.1
 }
 ],
@@ -4904,7 +4904,7 @@
 },
 {
 "EquipmentID": "DCM-02",
-"avg_cycle_s": 48.0
+"avg_cycle_s": 48.1
 },
 {
 "EquipmentID": "DCM-03",
