@@ -120,9 +120,11 @@
   key: [OperationID]
   tol: 0
   question: "공정별로 고장이 몇 번 났어?"
+  note: "기간을 말하지 않은 집계 = 기준월(결정 #52, 경계는 #61 질문 유형으로)"
   sql: |
     select e."OperationID", count(*) as fails from ksx."EquipmentState" s join ksx."Equipment" e using ("EquipmentID")
-    where s."EquipmentState" = 'DOWN' group by 1 order by 2 desc, 1
+    join ext."EquipmentStateExt" x using ("EquipmentStateID")
+    where s."EquipmentState" = 'DOWN' and x."StateStartDateTime" >= '2026-10-01' and x."StateStartDateTime" <= :as_of group by 1 order by 2 desc, 1
 - id: D-SC04-11
   scenario: SC04
   type: 집계
@@ -133,8 +135,10 @@
   key: [EquipmentState]
   tol: 0
   question: "로컬(현장) 제어로 돌린 상태 기록은 어떤 상태들이고 몇 건이야?"
+  note: "기간을 말하지 않은 집계 = 기준월(결정 #52, 경계는 #61 질문 유형으로)"
   sql: |
-    select "EquipmentControlMode", "EquipmentState", count(*) as n from ksx."EquipmentState" where "EquipmentControlMode" = 'LOCAL' group by 1, 2 order by 2
+    select s."EquipmentControlMode", s."EquipmentState", count(*) as n from ksx."EquipmentState" s join ext."EquipmentStateExt" x using ("EquipmentStateID")
+    where s."EquipmentControlMode" = 'LOCAL' and x."StateStartDateTime" >= '2026-10-01' and x."StateStartDateTime" <= :as_of group by 1, 2 order by 2
 - id: D-SC04-12
   scenario: SC04
   type: 추적
@@ -180,9 +184,10 @@
   key: [AlarmSeverityCode]
   tol: 0
   question: "알람 중요도별 발생 건수는?"
+  note: "기간을 말하지 않은 집계 = 기준월(결정 #52, 경계는 #61 질문 유형으로)"
   sql: |
     select x."AlarmSeverityCode", count(*) as n from ksx."Alarm" a join ext."AlarmExt" x using ("AlarmID")
-    where a."AlarmID" like '%-ON' group by 1 order by 1
+    where a."AlarmID" like '%-ON' and a."EventDateTime" >= '2026-10-01' and a."EventDateTime" <= :as_of group by 1 order by 1
 - id: D-SC04-16
   scenario: SC04
   type: 진단

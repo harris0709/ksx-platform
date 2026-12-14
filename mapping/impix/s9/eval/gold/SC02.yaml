@@ -102,7 +102,7 @@ Q-SC02-09:
   kind: table
   key: [ProductionOrderID]
   tol: 0.1
-  note: "취소·미착수(확정) 오더 제외. MO260925001·MO261008002는 LOT 오더 번호 오류로 실적이 덜 잡힌다"
+  note: "제조오더마다의 달성률(대상의 값) — 기간으로 자르면 9월에 시작한 오더의 달성률이 틀어져 기간 제한 없음(결정 #61). 취소·미착수(확정) 오더 제외. MO260925001·MO261008002는 LOT 오더 번호 오류로 실적이 덜 잡힌다"
   sql: |
     with done as (
       select l."ProductionOrderID", sum((e."ProducedQuantity" - e."DefectQuantity")) as good
@@ -150,12 +150,12 @@ Q-SC02-14:
   kind: table
   key: [LineID]
   tol: 0.1
-  note: "포장(A400) 완공 양품, 생산이 있었던 날 평균. 라인은 오더의 라인(오더 참조가 빈 LOT은 품목 B200 → AL02)"
+  note: "기간을 말하지 않은 집계 = 기준월(결정 #52, 경계는 #61 질문 유형으로) · 포장(A400) 완공 양품, 생산이 있었던 날 평균. 라인은 오더의 라인(오더 참조가 빈 LOT은 품목 B200 → AL02)"
   sql: |
     with d as (
       select e."OperationEndTime"::date as d, sum((e."ProducedQuantity" - e."DefectQuantity")) as good
       from ksx."OperationEnd" e join ksx."Lot" l using ("LotID")
-      where e."OperationID" = 'A400' and l."ItemID" = 'EWP-B200' group by 1)
+      where e."OperationID" = 'A400' and l."ItemID" = 'EWP-B200' and e."OperationEndTime" >= '2026-10-01' and e."OperationEndTime" <= :as_of group by 1)
     select 'AL02' as "LineID", round(avg(good), 1) as avg_per_day,
            round(100 * avg(good) / (select "StandardCapacity" from ksx."Line" where "LineID" = 'AL02'), 1) as pct_of_capacity, count(*) as days
     from d

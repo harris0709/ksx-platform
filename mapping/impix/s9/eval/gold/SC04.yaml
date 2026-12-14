@@ -151,9 +151,10 @@ Q-SC04-13:
   kind: table
   key: [OperationID]
   tol: 0
+  note: "기간을 말하지 않은 집계 = 기준월(결정 #52, 경계는 #61 질문 유형으로)"
   sql: |
     select e."OperationID", count(*) as alarms from ksx."Alarm" a join ksx."Equipment" e using ("EquipmentID")
-    where a."AlarmID" like '%-ON' group by 1 order by 2 desc limit 1
+    where a."AlarmID" like '%-ON' and a."EventDateTime" >= '2026-10-01' and a."EventDateTime" <= :as_of group by 1 order by 2 desc limit 1
 Q-SC04-14:
   source: ledger
   kind: table
@@ -196,11 +197,12 @@ Q-SC04-17:
   kind: number
   num: avg_clear_min    # 채점 값(정답 행에 건수 n도 있음)
   tol: 0.5
+  note: "기간을 말하지 않은 집계 = 기준월(결정 #52, 경계는 #61 질문 유형으로)"
   sql: |
     select round(avg(extract(epoch from off."EventDateTime" - a."EventDateTime") / 60), 1) as avg_clear_min, count(*) as n
     from ksx."Alarm" a join ext."AlarmExt" x using ("AlarmID")
     join ksx."Alarm" off on off."AlarmID" = replace(a."AlarmID", '-ON', '-OFF')
-    where a."AlarmID" like '%-ON' and x."AlarmSeverityCode" = 'HIGH'
+    where a."AlarmID" like '%-ON' and x."AlarmSeverityCode" = 'HIGH' and a."EventDateTime" >= '2026-10-01' and a."EventDateTime" <= :as_of
 Q-SC04-18:
   source: ledger
   kind: table

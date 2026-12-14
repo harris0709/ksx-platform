@@ -851,6 +851,22 @@ def test_s9_6_q_sc03_20_event_anchored_window():
     assert not ER.score(q, {"answer": bad, "verified": True}, [], gold)["answer_ok"]
     assert "그 사건 시점이 기준" in open(PL.__file__, encoding="utf-8").read()
 
+def test_decision61_base_month_by_question_type():
+    """결정 #61: 기간 없는 '집계' 질문만 기준월, 진단·추적·판단·기준정보·대상 찾기는 기간 제한 없음 — 정답과 AI 지시가 같은 기준."""
+    import re
+    import yaml
+    sys.path.insert(0, os.path.join(ROOT, "tools", "ksxkg"))
+    from ksxkg import evalset as EV
+    from ksxkg.base import load_config
+    from ksxchat import pipeline as PL
+    assert "원인·관계·비교를 묻는 진단과 추적은 기간을 제한하지 않습니다" in open(PL.__file__, encoding="utf-8").read()
+    allq = EV.load_all(load_config("mapping/impix/s9_plan.yaml", ROOT))
+    live = {q["id"]: q for q in allq["s1"] + allq["dev_new"] if not q.get("retired")}
+    for i in ("Q-SC05-02", "Q-SC05-12", "D-SC03-08", "D-SC04-10", "D-SC05-06", "D-SC06-03", "Q-SC03-04", "Q-SC05-15"):
+        assert re.search(r"'2026-10-01'", live[i]["sql"]) and ":as_of" in live[i]["sql"], i
+    for i in ("Q-SC05-17", "Q-SC02-19", "Q-SC01-05", "Q-SC02-09"):          # 진단·대상 찾기·기준정보·대상의 값
+        assert "'2026-10-01'" not in live[i]["sql"], i
+
 if __name__ == "__main__":     # 맨 끝에 둔다 — 중간에 두면 그 아래 시험은 스크립트 실행(CI)에서 빠진다
     for name, fn in list(globals().items()):
         if name.startswith("test_"):

@@ -31,12 +31,13 @@ Q-SC03-04:
   kind: table
   key: [EquipmentID]
   tol: 0.01
-  note: "기대 건수 = 파라미터 수 × 30일 × 144회(10분 주기). 누락 = 기대 − 값 있는 기록(빈 값·공백 구간·격리된 단위 오류 7건 포함)"
+  note: "기간을 말하지 않은 집계 = 기준월(결정 #52, 경계는 #61 질문 유형으로) · 기대 건수 = 파라미터 수 × 30일 × 144회(10분 주기). 누락 = 기대 − 값 있는 기록(빈 값·공백 구간·격리된 단위 오류 7건 포함)"
   sql: |
-    select p."EquipmentID", count(distinct p."ParameterID") * 4320 as expected, count(t."ParameterValue") as collected,
-           round(100.0 * (count(distinct p."ParameterID") * 4320 - count(t."ParameterValue")) / (count(distinct p."ParameterID") * 4320), 2) as missing_pct
-    from ksx."EquipmentParameter" p left join ksx."TraceParameter" t using ("ParameterID")
-    group by 1 order by 1
+    with w as (select (floor(extract(epoch from (:as_of - timestamp '2026-10-01')) / 600) + 1)::int as slots)   -- 기준월 10분 주기 수집 슬롯 수
+    select p."EquipmentID", count(distinct p."ParameterID") * w.slots as expected, count(t."ParameterValue") as collected,
+           round(100.0 * (count(distinct p."ParameterID") * w.slots - count(t."ParameterValue")) / (count(distinct p."ParameterID") * w.slots), 2) as missing_pct
+    from w, ksx."EquipmentParameter" p left join ksx."TraceParameter" t on t."ParameterID" = p."ParameterID" and t."EventDateTime" >= '2026-10-01' and t."EventDateTime" <= :as_of
+    group by 1, w.slots order by 1
 Q-SC03-05:
   source: ledger
   kind: table
@@ -101,10 +102,11 @@ Q-SC03-09:
   kind: table
   key: [EquipmentID, d]
   tol: 0.1
+  note: "기간을 말하지 않은 집계 = 기준월(결정 #52, 경계는 #61 질문 유형으로)"
   sql: |
     select t."EquipmentID", t."EventDateTime"::date as d, round(avg(t."ParameterValue"), 1) as avg_temp
     from ksx."TraceParameter" t join ksx."EquipmentParameter" p using ("ParameterID")
-    where p."ParameterName" = '금형온도' and t."EquipmentID" in ('DCM-01', 'DCM-02', 'DCM-03', 'DCM-04')
+    where p."ParameterName" = '금형온도' and t."EquipmentID" in ('DCM-01', 'DCM-02', 'DCM-03', 'DCM-04') and t."EventDateTime" >= '2026-10-01' and t."EventDateTime" <= :as_of
     group by 1, 2 order by 1, 2
 Q-SC03-10:
   source: meta
@@ -115,10 +117,11 @@ Q-SC03-11:
   kind: table
   key: [ParameterID]
   tol: 0
+  note: "기간을 말하지 않은 집계 = 기준월(결정 #52, 경계는 #61 질문 유형으로)"
   sql: |
     select t."ParameterID", count(*) as n
     from ksx."TraceParameter" t join ext."EquipmentParameterExt" x using ("ParameterID")
-    where t."ParameterValue" > x."UCL" or t."ParameterValue" < x."LCL" group by 1 order by 2 desc limit 1
+    where (t."ParameterValue" > x."UCL" or t."ParameterValue" < x."LCL") and t."EventDateTime" >= '2026-10-01' and t."EventDateTime" <= :as_of group by 1 order by 2 desc limit 1
 Q-SC03-12:
   source: ledger
   kind: table

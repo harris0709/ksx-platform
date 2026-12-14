@@ -64,8 +64,9 @@
   key: [EquipmentID]
   tol: 0.1
   question: "다이캐스팅기별 사이클타임 최대값은?"
+  note: "기간을 말하지 않은 집계 = 기준월(결정 #52, 경계는 #61 질문 유형으로)"
   sql: |
-    select "EquipmentID", max("ParameterValue") as max_cycle_s from ksx."TraceParameter" where "ParameterID" like 'DCM-%_CYCLE_T' group by 1 order by 1
+    select "EquipmentID", max("ParameterValue") as max_cycle_s from ksx."TraceParameter" where "ParameterID" like 'DCM-%_CYCLE_T' and "EventDateTime" >= '2026-10-01' and "EventDateTime" <= :as_of group by 1 order by 1
 - id: D-SC03-07
   scenario: SC03
   type: 집계
@@ -88,7 +89,9 @@
   kind: number
   tol: 0
   question: "규격 하한보다 낮게 측정돼 UNDER_LSL로 판정된 값은 몇 건이야?"
-  sql: select count(*) as n from ksx."TraceParameter" where "ValidationResultCode" = 'UNDER_LSL'
+  note: "기간을 말하지 않은 집계 = 기준월(결정 #52, 경계는 #61 질문 유형으로)"
+  sql: |
+    select count(*) as n from ksx."TraceParameter" where "ValidationResultCode" = 'UNDER_LSL' and "EventDateTime" >= '2026-10-01' and "EventDateTime" <= :as_of
 - id: D-SC03-09
   scenario: SC03
   type: 진단
@@ -129,8 +132,9 @@
   key: [ParameterID]
   tol: 0.05
   question: "누설시험기 두 대의 시험압력 평균은?"
+  note: "기간을 말하지 않은 집계 = 기준월(결정 #52, 경계는 #61 질문 유형으로)"
   sql: |
-    select "ParameterID", round(avg("ParameterValue"), 2) as avg_kpa from ksx."TraceParameter" where "ParameterID" like 'LKT-%_TEST_PRESS' group by 1 order by 1
+    select "ParameterID", round(avg("ParameterValue"), 2) as avg_kpa from ksx."TraceParameter" where "ParameterID" like 'LKT-%_TEST_PRESS' and "EventDateTime" >= '2026-10-01' and "EventDateTime" <= :as_of group by 1 order by 1
 - id: D-SC03-13
   scenario: SC03
   type: 집계
@@ -140,9 +144,10 @@
   key: [ParameterID]
   tol: 0.01
   question: "조립기 체결토크의 최소·최대 측정값은?"
+  note: "기간을 말하지 않은 집계 = 기준월(결정 #52, 경계는 #61 질문 유형으로)"
   sql: |
     select "ParameterID", min("ParameterValue") as min_v, max("ParameterValue") as max_v from ksx."TraceParameter"
-    where "ParameterID" like 'ASM-%_TORQUE' group by 1 order by 1
+    where "ParameterID" like 'ASM-%_TORQUE' and "EventDateTime" >= '2026-10-01' and "EventDateTime" <= :as_of group by 1 order by 1
 - id: D-SC03-14
   scenario: SC03
   type: 추적
@@ -233,5 +238,6 @@
   kind: number
   tol: 0
   question: "DCM-02 금형온도 측정값 중 정확히 240℃ 이하이면서 관리상한 228℃를 넘은 값은 몇 건이야?"
+  note: "기간을 말하지 않은 집계 = 기준월(결정 #52, 경계는 #61 질문 유형으로)"
   sql: |
-    select count(*) as n from ksx."TraceParameter" where "ParameterID" = 'DCM-02_MOLD_TEMP' and "ParameterValue" > 228 and "ParameterValue" <= 240
+    select count(*) as n from ksx."TraceParameter" where "ParameterID" = 'DCM-02_MOLD_TEMP' and "ParameterValue" > 228 and "ParameterValue" <= 240 and "EventDateTime" >= '2026-10-01' and "EventDateTime" <= :as_of

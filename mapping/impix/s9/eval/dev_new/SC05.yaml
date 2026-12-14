@@ -23,9 +23,10 @@
   key: [DefectTypeDetailCode]
   tol: 0
   question: "세척·외관 공정(P300)에서 나온 불량은 어떤 유형이 몇 개야?"
+  note: "기간을 말하지 않은 집계 = 기준월(결정 #52, 경계는 #61 질문 유형으로)"
   sql: |
-    select "DefectTypeDetailCode", sum("DefectTypeQuantity") as qty from ksx."ProductionPerformanceQuality"
-    where "OperationID" = 'P300' group by 1 order by 2 desc
+    select q."DefectTypeDetailCode", sum(q."DefectTypeQuantity") as qty from ksx."ProductionPerformanceQuality" q join ksx."ProductionPerformance" pp using ("ProductionPerformanceID", "ProductionPerformanceSequence")
+    where q."OperationID" = 'P300' and pp."ExecutionEndDateTime" >= '2026-10-01' and pp."ExecutionEndDateTime" <= :as_of group by 1 order by 2 desc
 - id: D-SC05-03
   scenario: SC05
   type: 집계
@@ -35,8 +36,10 @@
   kind: number
   tol: 0
   question: "스크래치 불량은 모두 몇 개 나왔어?"
-  note: "스크래치 = APP-SCR"
-  sql: select sum("DefectTypeQuantity") as qty from ksx."ProductionPerformanceQuality" where "DefectTypeDetailCode" = 'APP-SCR'
+  note: "기간을 말하지 않은 집계 = 기준월(결정 #52, 경계는 #61 질문 유형으로) · 스크래치 = APP-SCR"
+  sql: |
+    select sum(q."DefectTypeQuantity") as qty from ksx."ProductionPerformanceQuality" q join ksx."ProductionPerformance" pp using ("ProductionPerformanceID", "ProductionPerformanceSequence")
+    where q."DefectTypeDetailCode" = 'APP-SCR' and pp."ExecutionEndDateTime" >= '2026-10-01' and pp."ExecutionEndDateTime" <= :as_of
 - id: D-SC05-04
   scenario: SC05
   type: 집계
@@ -75,9 +78,10 @@
     - { n: "06", pct: "5", th: "0.05" }
     - { n: "07", pct: "1", th: "0.01" }
   question: "불량률이 {pct}%를 넘은 검사는 몇 건이야?"
+  note: "기간을 말하지 않은 집계 = 기준월(결정 #52, 경계는 #61 질문 유형으로)"
   sql: |
     select count(*) as n from ksx."ProductionPerformance" pp join ext."ProductionPerformanceExt" x using ("ProductionPerformanceID", "ProductionPerformanceSequence")
-    where x."InspectionQuantity" > 0 and
+    where x."InspectionQuantity" > 0 and pp."ExecutionEndDateTime" >= '2026-10-01' and pp."ExecutionEndDateTime" <= :as_of and
       (select coalesce(sum(q."DefectTypeQuantity"), 0) from ksx."ProductionPerformanceQuality" q where q."ProductionPerformanceID" = pp."ProductionPerformanceID") / x."InspectionQuantity" > {th}
 - id: D-SC05-08
   scenario: SC05
@@ -168,10 +172,11 @@
   key: [d]
   tol: 0
   question: "스크래치 불량이 가장 많이 나온 날과 수량은?"
+  note: "기간을 말하지 않은 집계 = 기준월(결정 #52, 경계는 #61 질문 유형으로)"
   sql: |
     select pp."ExecutionEndDateTime"::date as d, sum(q."DefectTypeQuantity") as qty
     from ksx."ProductionPerformanceQuality" q join ksx."ProductionPerformance" pp using ("ProductionPerformanceID", "ProductionPerformanceSequence")
-    where q."DefectTypeDetailCode" = 'APP-SCR' group by 1 order by 2 desc, 1 limit 1
+    where q."DefectTypeDetailCode" = 'APP-SCR' and pp."ExecutionEndDateTime" >= '2026-10-01' and pp."ExecutionEndDateTime" <= :as_of group by 1 order by 2 desc, 1 limit 1
 - id: D-SC05-15
   scenario: SC05
   type: 집계

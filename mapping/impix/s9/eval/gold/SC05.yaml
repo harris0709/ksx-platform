@@ -22,8 +22,10 @@ Q-SC05-02:
   kind: table
   key: [DefectTypeDetailCode]
   tol: 0
+  note: "기간을 말하지 않은 집계 = 기준월(결정 #52, 경계는 #61 질문 유형으로)"
   sql: |
-    select "DefectTypeDetailCode", sum("DefectTypeQuantity") as qty from ksx."ProductionPerformanceQuality" group by 1 order by 2 desc
+    select q."DefectTypeDetailCode", sum(q."DefectTypeQuantity") as qty from ksx."ProductionPerformanceQuality" q join ksx."ProductionPerformance" pp using ("ProductionPerformanceID", "ProductionPerformanceSequence")
+    where pp."ExecutionEndDateTime" >= '2026-10-01' and pp."ExecutionEndDateTime" <= :as_of group by 1 order by 2 desc
 Q-SC05-03:
   source: ledger
   kind: table
@@ -88,23 +90,25 @@ Q-SC05-08:
   kind: table
   key: [ItemID]
   tol: 0.1
-  note: "완제품 포장 양품 ÷ 투입 하우징의 주조 투입(LOT 계보로 연결된 것만)"
+  note: "기간을 말하지 않은 집계 = 기준월(결정 #52, 경계는 #61 질문 유형으로) · 완제품 포장 양품 ÷ 투입 하우징의 주조 투입(LOT 계보로 연결된 것만)"
   sql: |
     select l."ItemID", round(100 * sum((pk."ProducedQuantity" - pk."DefectQuantity")) / sum(c."LotCreatedQuantity"), 2) as yield_pct
     from ksx."ProductionPerformanceItem" i join ksx."ProductionPerformance" pp using ("ProductionPerformanceID", "ProductionPerformanceSequence")
     join ksx."Lot" l on l."LotID" = pp."LotID"
     join ksx."OperationEnd" pk on pk."LotID" = pp."LotID" and pk."OperationID" = 'A400'
     join ksx."OperationStart" c on c."LotID" = i."LotID" and c."OperationID" = 'P100'
+    where pk."OperationEndTime" >= '2026-10-01' and pk."OperationEndTime" <= :as_of   -- 포장 완공이 기준월인 완제품
     group by 1 order by 1
 Q-SC05-09:
   source: ledger
   kind: table
   key: [d]
   tol: 0
+  note: "기간을 말하지 않은 집계 = 기준월(결정 #52, 경계는 #61 질문 유형으로)"
   sql: |
     select pp."ExecutionEndDateTime"::date as d, sum(q."DefectTypeQuantity") as qty
     from ksx."ProductionPerformanceQuality" q join ksx."ProductionPerformance" pp using ("ProductionPerformanceID", "ProductionPerformanceSequence")
-    where q."OperationID" = 'P200' and q."DefectTypeDetailCode" = 'DIM-OVR' group by 1 order by 1
+    where q."OperationID" = 'P200' and q."DefectTypeDetailCode" = 'DIM-OVR' and pp."ExecutionEndDateTime" >= '2026-10-01' and pp."ExecutionEndDateTime" <= :as_of group by 1 order by 1
 Q-SC05-10:
   source: meta
   kind: text
@@ -126,21 +130,22 @@ Q-SC05-12:
   source: ledger
   kind: number
   tol: 0
+  note: "기간을 말하지 않은 집계 = 기준월(결정 #52, 경계는 #61 질문 유형으로)"
   sql: |
     select count(*) as n from ksx."ProductionPerformance" pp join ext."ProductionPerformanceExt" x using ("ProductionPerformanceID", "ProductionPerformanceSequence")
     where x."InspectionQuantity" > 0 and
-      (select coalesce(sum(q."DefectTypeQuantity"), 0) from ksx."ProductionPerformanceQuality" q where q."ProductionPerformanceID" = pp."ProductionPerformanceID") / x."InspectionQuantity" > 0.03
+      (select coalesce(sum(q."DefectTypeQuantity"), 0) from ksx."ProductionPerformanceQuality" q where q."ProductionPerformanceID" = pp."ProductionPerformanceID") / x."InspectionQuantity" > 0.03 and pp."ExecutionEndDateTime" >= '2026-10-01' and pp."ExecutionEndDateTime" <= :as_of
 Q-SC05-13:
   source: ledger
   kind: table
   key: [PersonnelID]
   tol: 0.01
-  note: "검사 공정 실적의 작업자를 검사자로 본다"
+  note: "기간을 말하지 않은 집계 = 기준월(결정 #52, 경계는 #61 질문 유형으로) · 검사 공정 실적의 작업자를 검사자로 본다"
   sql: |
     select pp."PersonnelID", count(*) as inspections, sum(x."InspectionQuantity") as insp,
            round(100 * sum((select coalesce(sum(q."DefectTypeQuantity"), 0) from ksx."ProductionPerformanceQuality" q where q."ProductionPerformanceID" = pp."ProductionPerformanceID")) / sum(x."InspectionQuantity"), 2) as detect_pct
     from ksx."ProductionPerformance" pp join ext."ProductionPerformanceExt" x using ("ProductionPerformanceID", "ProductionPerformanceSequence")
-    where x."InspectionQuantity" is not null group by 1 order by 1
+    where x."InspectionQuantity" is not null and pp."ExecutionEndDateTime" >= '2026-10-01' and pp."ExecutionEndDateTime" <= :as_of group by 1 order by 1
 Q-SC05-14:
   source: inferred
   kind: table
@@ -163,9 +168,12 @@ Q-SC05-15:
   source: ledger
   kind: number
   tol: 0.01
+  note: "기간을 말하지 않은 집계 = 기준월(결정 #52, 경계는 #61 질문 유형으로)"
   sql: |
-    select round(100 * (select sum("DefectTypeQuantity") from ksx."ProductionPerformanceQuality" where "OperationID" = 'A300' and "DefectTypeDetailCode" = 'FUNC-NOI')
-           / (select sum(x."InspectionQuantity") from ksx."ProductionPerformance" pp join ext."ProductionPerformanceExt" x using ("ProductionPerformanceID", "ProductionPerformanceSequence") where pp."OperationID" = 'A300'), 3) as noise_pct
+    select round(100 * (select sum(q."DefectTypeQuantity") from ksx."ProductionPerformanceQuality" q join ksx."ProductionPerformance" pp using ("ProductionPerformanceID", "ProductionPerformanceSequence")
+                         where q."OperationID" = 'A300' and q."DefectTypeDetailCode" = 'FUNC-NOI' and pp."ExecutionEndDateTime" >= '2026-10-01' and pp."ExecutionEndDateTime" <= :as_of)
+           / (select sum(x."InspectionQuantity") from ksx."ProductionPerformance" pp join ext."ProductionPerformanceExt" x using ("ProductionPerformanceID", "ProductionPerformanceSequence")
+              where pp."OperationID" = 'A300' and pp."ExecutionEndDateTime" >= '2026-10-01' and pp."ExecutionEndDateTime" <= :as_of), 3) as noise_pct
 Q-SC05-16:
   source: inferred
   kind: table

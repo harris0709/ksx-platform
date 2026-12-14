@@ -31,7 +31,9 @@
   key: [CustomerID]
   tol: 0
   question: "고객별 클레임 금액 합계는?"
-  sql: select "CustomerID", sum("ComplaintAmount") as amount from ext."CustomerComplaint" group by 1 order by 2 desc
+  note: "기간을 말하지 않은 집계 = 기준월(결정 #52, 경계는 #61 질문 유형으로)"
+  sql: |
+    select "CustomerID", sum("ComplaintAmount") as amount from ext."CustomerComplaint" where "OccurrenceDate" between '2026-10-01' and :as_of_date group by 1 order by 2 desc
 - id: D-SC06-{n}
   scenario: SC06
   type: 집계
@@ -196,9 +198,10 @@
   key: [VendorID]
   tol: 0
   question: "수입검사에서 시료 불량이 한 번이라도 나온 협력업체와 그 건수는?"
+  note: "기간을 말하지 않은 집계 = 기준월(결정 #52, 경계는 #61 질문 유형으로)"
   sql: |
     select s."VendorID", count(*) as inspections from ksx."SupplierInspectionResult" s join ext."SupplierInspectionResultExt" x using ("InspectionResultID")
-    where x."DefectQuantity" > 0 group by 1 order by 1
+    where x."DefectQuantity" > 0 and s."InspectionDate" between '2026-10-01' and :as_of_date group by 1 order by 1
 - id: D-SC06-16
   scenario: SC06
   type: 조회
@@ -235,8 +238,9 @@
   key: [DetectionLocationType]
   tol: 0
   question: "협력업체 부적합은 어디서 발견됐는지(수입검사·라인·고객) 건수로 보여줘"
+  note: "기간을 말하지 않은 집계 = 기준월(결정 #52, 경계는 #61 질문 유형으로)"
   sql: |
-    select x."DetectionLocationType", count(*) as n from ext."CorrectiveActionRequestExt" x group by 1 order by 1
+    select x."DetectionLocationType", count(*) as n from ext."CorrectiveActionRequestExt" x where x."OccurrenceDate" between '2026-10-01' and :as_of_date group by 1 order by 1
 - id: D-SC06-20
   scenario: SC06
   type: 집계
