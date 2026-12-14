@@ -594,6 +594,24 @@ def test_s9_evalset_split_score_expand():
     assert tools[0] == "ksx-kpi.get_kpi" and "ksx-ontology.get_lot_genealogy" in tools and "ksx-timeseries.spec_out_windows" in tools
 
 
+def test_decision54_retired_question_keeps_split():
+    """결정 #54(2026-12-14): 퇴역 문항(retired)은 측정에서 빠지되 홀드아웃 분할은 그대로 — 하나를 빼도 개발 문항이 홀드아웃으로 옮겨 가지 않는다."""
+    import yaml
+    from ksxkg import evalset as EV
+    from ksxkg.base import load_config
+    sys.path.insert(0, os.path.join(ROOT, "services", "ksxchat"))
+    from ksxchat.evalrun import items_for
+    cfg = load_config("mapping/impix/s9_plan.yaml", ROOT)
+    allq, e = EV.load_all(cfg), EV.plan(cfg)
+    sp = yaml.safe_load(open(os.path.join(ROOT, "mapping/impix/s9/eval/split.yaml"), encoding="utf-8"))
+    assert EV.split(allq["s1"], e["split"]["seed"], e["split"]["holdout"]) == sp["holdout"]   # 퇴역 포함 계산 — 봉인 분할 그대로
+    retired = {q["id"] for q in allq["s1"] + allq["dev_new"] if q.get("retired")}
+    assert "Q-SC01-15" in retired and "Q-SC01-15" in sp["holdout"]
+    hold, dev = items_for(cfg, "holdout"), items_for(cfg, "dev")
+    assert not retired & {q["id"] for q in hold + dev}
+    assert len(hold) == len(sp["holdout"]) - len(retired & set(sp["holdout"]))
+
+
 if __name__ == "__main__":
     for name, fn in list(globals().items()):
         if name.startswith("test_"):

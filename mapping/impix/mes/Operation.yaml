@@ -1,8 +1,8 @@
-# Operation ← mes.tm_proc (N→1(MES 공정 + ERP 작업장)) — automap 생성, 계획: s2_plan.yaml
+# Operation ← mes.tm_proc (1:1(MES 공정 = ERP 작업장 — 공정으로 흡수)) — automap 생성, 계획: s2_plan.yaml
 # 상태: draft(자동) → reviewed(데이터 엔지니어) → approved(도메인·현업)
 noun: Operation
 layer: core
-structure: N→1(MES 공정 + ERP 작업장)
+structure: 1:1(MES 공정 = ERP 작업장 — 공정으로 흡수)
 source: {system: MES, table: mes.tm_proc}
 join:
 - {table: erp.tb_pp_wc, as: w, 'on': erp_wc_cd = w.wc_cd}
@@ -17,4 +17,9 @@ attributes:
   UseIndicator: {from: use_flag, match: normalized, transform: yn(use_flag), status: approved}
 extension: {}
 excluded:
+- {column: w.wc_nm, reason: '작업장명 — 공정명과 같은 뜻(1:1, 결정 #54 2026-12-14)'}
+- {column: w.wc_tp, reason: 작업장유형 — 공정유형(proc_tp)과 중복}
+- {column: w.plant_cd, reason: ERP 공장 — 공장은 MES fac_id(xref)로}
+- {column: w.use_yn, reason: 사용여부 — 공정 use_flag로}
 - {column: seq_no, reason: 화면 표시 순서 — 공정 순서는 RoutingLine.OperationSequence}
+- {column: erp_wc_cd, reason: 'ERP 작업장 코드 — 공정과 1:1이고 업무(시나리오·KPI·SOP)에서 쓰지 않아 원장에 두지 않음. 라우팅·원가 변환의 조인 키로만 사용(결정 #54 2026-12-14)'}

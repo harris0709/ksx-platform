@@ -295,10 +295,11 @@ def build(cfg: Config, write: bool = False) -> bool:
     s1 = sets["s1"]
     sp_path = path(cfg, e["split"]["file"])
     seed, n_hold = e["split"]["seed"], e["split"]["holdout"]
-    hold_ids = split(s1, seed, n_hold)
+    hold_ids = split(s1, seed, n_hold)          # 분할은 퇴역 문항까지 넣어 계산 — 하나를 빼도 다른 문항이 홀드아웃↔개발로 옮겨 가지 않게
     by_id = {q["id"]: q for q in s1}
-    holdout = [by_id[i] for i in hold_ids]
-    dev = [q for q in s1 if q["id"] not in set(hold_ids)] + sets["dev_new"]
+    retired = [q["id"] for q in s1 + sets["dev_new"] if q.get("retired")]   # 측정에서 뺀 문항(사유는 retired 값) — 2026-12-14 Q-SC01-15
+    holdout = [by_id[i] for i in hold_ids if not by_id[i].get("retired")]
+    dev = [q for q in s1 + sets["dev_new"] if q["id"] not in set(hold_ids) and not q.get("retired")]
     fp = digest(holdout)
     ok = True
     msgs = []
@@ -325,18 +326,22 @@ def build(cfg: Config, write: bool = False) -> bool:
         ok = False
         msgs.append(f"ID 중복: {', '.join(dup[:8])}")
     bad = [(q["id"], m) for _, q in every for m in check_item(q)]
+    bad += [(i, "퇴역 문항에 정답 질의(sql)가 남아 있음") for i in retired if (by_id.get(i) or {}).get("sql")]
     bad += [(q["id"], f"base {q['base']}는 홀드아웃 — 바꿔 묻기 금지") for q in sets["dev_new"] if q.get("base") in set(hold_ids)]
     bad += [(q["id"], f"base {q['base']} 없음") for q in sets["dev_new"] if q.get("base") and q["base"] not in by_id]
     if bad:
         ok = False
         msgs += [f"{i}: {m}" for i, m in bad[:20]]
     size = e.get("sizes", {})
-    counts = {"holdout": len(holdout), "dev": len(dev), "causal": len(sets["causal"]),
+    counts = {"holdout": len(holdout), "dev": len(dev), "retired": len(retired), "causal": len(sets["causal"]),
               "isolation": len(sets["isolation"]), "contract": len(sets["contract"])}
+    sized = {"holdout": len(hold_ids), "dev": len(dev) + sum(1 for i in retired if i not in set(hold_ids))}   # 기준 건수는 분할 크기(퇴역 포함)
     for name, want in (("holdout", size.get("holdout")), ("dev", size.get("dev"))):
-        if want and counts[name] != want:
+        if want and sized[name] != want:
             ok = False
-            msgs.append(f"{name} {counts[name]}건 — 기준 {want}건")
+            msgs.append(f"{name} {sized[name]}건 — 기준 {want}건")
+    if retired:
+        msgs.append(f"퇴역(측정 제외) {len(retired)}건: {', '.join(retired)}")
     if size.get("isolation_min") and counts["isolation"] < size["isolation_min"]:
         ok = False
         msgs.append(f"격리 {counts['isolation']}건 — 기준 {size['isolation_min']}건 이상")

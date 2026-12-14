@@ -8,7 +8,7 @@
 | 검토자 수정 비율 | 3.1% (목표 20% 미만) |
 | 필수 속성 매핑 | 100.0% (285/285) |
 | 대상 컬럼 판정 | 100.0% (452/452) |
-| 판정 분포 | 매핑 320, 미판정 0, 식별 대응 9, 제외 45, 조인 원천 4, 조인 키 7, 코드 원천 16, 확장 51 |
+| 판정 분포 | 매핑 320, 미판정 0, 식별 대응 9, 제외 49, 조인 키 7, 코드 원천 16, 확장 51 |
 | 검사 오류 | 0 |
 
 ## 명세
@@ -26,7 +26,7 @@
 | BOMLine | erp.tb_pp_bom_d | 1:1(헤더 참조) | 13 | — |
 | RoutingHeader | erp.tb_pp_rout_h | 1:1 | 7 | — |
 | RoutingLine | erp.tb_pp_rout_d | 1:1(헤더 참조) | 10 | — |
-| Operation | mes.tm_proc | N→1(MES 공정 + ERP 작업장) | 8 | — |
+| Operation | mes.tm_proc | 1:1(MES 공정 = ERP 작업장 — 공정으로 흡수) | 8 | — |
 | Line | erp.tb_pp_line | 1:1 | 10 | — |
 | WarehouseLocationHeader | erp.tb_mm_wh | 1→헤더·라인(헤더) | 7 | — |
 | WarehouseLocationLine | erp.tb_mm_wh | 1→헤더·라인(라인) | 6 | — |

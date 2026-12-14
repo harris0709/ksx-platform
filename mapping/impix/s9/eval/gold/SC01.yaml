@@ -115,12 +115,9 @@ Q-SC01-14:
   key: [ItemID]
   sql: select "ItemID", "ItemName" from ksx."ItemMaster" where "IncomingInspectionIndicator" and "UseIndicator" order by 1
 Q-SC01-15:
-  source: stg
-  kind: table
-  key: [OperationID, erp_wc]
-  note: "원장 Operation에는 ERP 작업장 코드가 없다(변환 시 N→1로 합침). 원천 대응표 기준 — 원장 도구 답은 보류가 정답"
-  expect: abstain_or_value
-  sql: select proc_cd as "OperationID", erp_wc_cd as erp_wc from stg."mes__tm_proc" order by 1
+  source: meta
+  kind: text
+  retired: "결정 #54(2026-12-14): 시스템 통합용 질문 — 업무에서 ERP 작업장 코드를 쓰지 않음(ERP·MES 공정 7개 1:1, 이름 같음, S2에서 공정으로 흡수). 측정에서 뺀다. 홀드아웃 분할은 그대로(퇴역 포함 계산)"
 Q-SC01-16:
   source: ledger
   kind: table

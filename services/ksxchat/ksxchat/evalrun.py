@@ -157,10 +157,11 @@ def items_for(cfg, which: str) -> list[dict]:
     allq = evalset.load_all(cfg)
     split = yaml.safe_load(open(os.path.join(cfg.repo, cfg.raw["eval"]["split"]["file"]), encoding="utf-8"))
     hold = set(split["holdout"])
+    live = [q for q in allq["s1"] + allq["dev_new"] if not q.get("retired")]   # 퇴역 문항은 측정에서 뺀다(evalset 분할은 그대로)
     if which == "dev":
-        return [q for q in allq["s1"] + allq["dev_new"] if q["id"] not in hold]
+        return [q for q in live if q["id"] not in hold]
     if which == "holdout":
-        return [q for q in allq["s1"] + allq["dev_new"] if q["id"] in hold]
+        return [q for q in live if q["id"] in hold]
     return list(allq[which])
 
 

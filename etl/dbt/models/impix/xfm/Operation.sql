@@ -1,5 +1,5 @@
 -- ksxload gen 생성물 — 직접 수정 금지. 원본: mapping/impix/mes/Operation.yaml
--- Operation ← mes.tm_proc (N→1(MES 공정 + ERP 작업장))
+-- Operation ← mes.tm_proc (1:1(MES 공정 = ERP 작업장 — 공정으로 흡수))
 select
     cast('IMPIX' as text) as "EnterpriseID",
     cast('HQ' as text) as "SiteID",
