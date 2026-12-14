@@ -99,14 +99,16 @@
   base: Q-SC03-20
   source: ledger
   kind: table
-  key: [window]
+  key: [onset]
   tol: 0.05
   question: "CNC-03 진동이 관리상한을 처음 넘기 전 24시간 동안은 평균·최대가 어땠어?"
+  note: "결정 #63(B5): 사건 시점(관리상한 첫 초과)을 채점 키로 — Q-SC03-20과 같은 기준. 질문이 평균·최대를 묻으므로 둘 다 채점(B6)"
   sql: |
     with f as (select min(t."EventDateTime") as t0 from ksx."TraceParameter" t join ext."EquipmentParameterExt" x using ("ParameterID")
                where t."ParameterID" = 'CNC-03_VIB' and t."ParameterValue" > x."UCL")
-    select 'before_24h' as window, round(avg("ParameterValue"), 2) as avg_v, round(max("ParameterValue"), 2) as max_v
+    select f.t0 as onset, round(avg("ParameterValue"), 2) as avg_v, round(max("ParameterValue"), 2) as max_v
     from ksx."TraceParameter", f where "ParameterID" = 'CNC-03_VIB' and "EventDateTime" >= f.t0 - interval '24 hours' and "EventDateTime" < f.t0
+    group by 1
 - id: D-SC03-{n}
   scenario: SC03
   type: 집계

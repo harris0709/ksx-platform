@@ -843,12 +843,14 @@ def test_s9_6_q_sc03_20_event_anchored_window():
     """⑥ 2026-12-14 Q-SC03-20: '이상 전 24시간'은 사건 시점 기준 — 정답 키는 이상 시점, 기준 시각 직전 구간은 평균이 비슷해도 오답."""
     from ksxchat import evalrun as ER
     from ksxchat import pipeline as PL
-    gold = {"Q-T": [{"onset": "2026-10-02T06:00:00", "avg_v": 210.0, "max_v": 225.5}]}
+    gold = {"Q-T": [{"onset": "2026-10-02T06:00:00", "avg_v": 210.0}]}
     q = {"id": "Q-T", "kind": "table", "key": ["onset"], "tol": 0.5}
     ok = "이상이 처음 발생한 2026-10-02 06:00 이전 24시간 — 평균 210.04°C[R2], 최고 225.49°C[R2]. 점진 상승 징후 없음."
     bad = "2026-10-19 17:00 ~ 2026-10-20 17:00 평균 209.8°C[R1], 최대 225.3°C[R1] — 징후 없음."
     assert ER.score(q, {"answer": ok, "verified": True}, [], gold)["answer_ok"]
     assert not ER.score(q, {"answer": bad, "verified": True}, [], gold)["answer_ok"]
+    b2 = "첫 상한 초과 2026-10-02 06:10 기준 직전 24시간 평균 210.1°C[R1], 최대 237.1°C(06:00 급등)[R1]."   # 06:10 기준도 같은 사건(결정 #63)
+    assert ER.score(q, {"answer": b2, "verified": True}, [], gold)["answer_ok"]
     assert "그 사건 시점이 기준" in open(PL.__file__, encoding="utf-8").read()
 
 def test_decision61_base_month_by_question_type():
