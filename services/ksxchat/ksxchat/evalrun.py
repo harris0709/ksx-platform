@@ -66,7 +66,9 @@ LABEL_COLS = {"window", "metric", "grp", "kind", "level", "step", "part", "housi
 
 
 def _has(x: float, nums: list[float], tol: float) -> bool:
-    return any(abs(n - x) <= max(tol, abs(x) * 0.005, 0.5 if abs(x) >= 100 else 0.05) for n in nums)
+    """정답 수가 답에 있나(허용 오차). 음수 정답(차이·편차)은 방향을 말로 쓴 답도 같다 — "−7초" = "7초 빠름"(원칙 C2, ⑥ 2026-12-14 Q-SC03-17)."""
+    lim = max(tol, abs(x) * 0.005, 0.5 if abs(x) >= 100 else 0.05)
+    return any(abs(n - x) <= lim or (x < 0 and abs(n + x) <= lim) for n in nums)
 
 
 def key_forms(k: str) -> list[str]:

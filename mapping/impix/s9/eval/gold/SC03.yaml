@@ -199,14 +199,24 @@ Q-SC03-16:
 Q-SC03-17:
   source: ledger
   kind: table
-  key: [EquipmentID]
-  tol: 0.1
-  note: "표준 = 주조(P100) 라우팅 RunTime: HSG-A100 45초, HSG-B200 55초. 설비별 평균 사이클타임"
+  key: [ItemID]
+  score: [actual_s, diff_s]
+  tol: 0.5
+  note: "결정 #67: 질문이 묻는 것은 실측 평균과 표준(라우팅)의 차이 — 이전 정답은 설비별 실측 평균만 있고 표준·차이가 없었음. 품목마다 주조(P100) 중 사이클타임 평균 vs 그 품목 라우팅 P100 RunTime(HSG-A100 45초, HSG-B200 55초). 표준값은 비교 기준이라 채점하지 않음(B6). 기간 없는 집계 = 기준월(B4, 주조 완공 기준)"
+  rubric: ["품목별 실측 평균과 라우팅 표준의 차이(초)를 밝힘 — A100은 표준보다 느리고 B200은 빠름", "연결 근거를 밝힘 — 사이클타임 측정값에는 LOT·품목이 없어 같은 설비에서 그 시간에 주조 중이던 LOT의 품목으로 이은 추론한 사실임(B7)"]
   sql: |
-    select t."EquipmentID", round(avg(t."ParameterValue"), 1) as avg_cycle_s
-    from ksx."TraceParameter" t where t."ParameterID" like 'DCM-%_CYCLE_T'
-      and t."EventDateTime" >= '2026-10-01' and t."EventDateTime" <= :as_of   -- 기간 없는 집계 = 기준월(결정 #52)
-    group by 1 order by 1
+    with runs as (
+      select s."EquipmentID", l."ItemID", s."OperationStartTime" as st, e."OperationEndTime" as et
+      from ksx."OperationStart" s join ksx."OperationEnd" e on e."LotID" = s."LotID" and e."OperationID" = s."OperationID"
+      join ksx."Lot" l on l."LotID" = s."LotID"
+      where s."OperationID" = 'P100' and e."OperationEndTime" >= '2026-10-01' and e."OperationEndTime" <= :as_of),
+    ct as (
+      select r."ItemID", avg(t."ParameterValue") as v from runs r
+      join ksx."TraceParameter" t on t."EquipmentID" = r."EquipmentID" and t."ParameterID" like 'DCM-%_CYCLE_T' and t."EventDateTime" between r.st and r.et
+      group by 1)
+    select ct."ItemID", round(ct.v, 1) as actual_s, extract(epoch from rl."RunTime")::int as std_s, round(ct.v - extract(epoch from rl."RunTime"), 1) as diff_s
+    from ct join ksx."RoutingHeader" h on h."ItemID" = ct."ItemID" join ksx."RoutingLine" rl on rl."RoutingID" = h."RoutingID" and rl."OperationID" = 'P100'
+    order by 1
 Q-SC03-18:
   source: ledger
   kind: table

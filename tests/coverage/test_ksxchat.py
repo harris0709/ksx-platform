@@ -906,6 +906,18 @@ def test_decision65_recorded_vs_inferred_facts():
     for i in ("Q-SC03-02", "Q-SC04-07", "D-SC04-16", "Q-SC05-04", "Q-SC07-16"):
         assert any("B7" in r for r in q[i].get("rubric") or []), i
 
+def test_decision67_q_sc03_17_standard_difference():
+    """결정 #67: Q-SC03-17은 품목별 실측 평균과 라우팅 표준의 차이를 채점 — 차이의 방향을 말로 쓴 답(7초 빠름 = −7)도 같다(C2)."""
+    from ksxchat import evalrun as ER
+    gold = {"Q-T": [{"ItemID": "HSG-A100", "actual_s": 48.0, "std_s": 45, "diff_s": 3.0},
+                    {"ItemID": "HSG-B200", "actual_s": 48.0, "std_s": 55, "diff_s": -7.0}]}
+    q = {"id": "Q-T", "kind": "table", "key": ["ItemID"], "score": ["actual_s", "diff_s"], "tol": 0.5}
+    ok = "실측 평균 48.05초[R5]로 HSG-A100 표준 45초보다 약 3초 느리고, HSG-B200 표준 55초보다 약 7초 빠릅니다[R7]."
+    one = "실측 평균 48.0초[R1]로 표준 45초(HSG-A100)보다 3초 깁니다[R2]."            # 품목 하나만 — 비교가 빠짐
+    assert ER.score(q, {"answer": ok, "verified": True}, [], gold)["answer_ok"]
+    assert not ER.score(q, {"answer": one, "verified": True}, [], gold)["answer_ok"]
+    assert ER._has(-7.0, [7.0], 0.5) and not ER._has(7.0, [-7.0], 0.5) and not ER._has(-7.0, [8.0], 0.5)
+
 if __name__ == "__main__":     # 맨 끝에 둔다 — 중간에 두면 그 아래 시험은 스크립트 실행(CI)에서 빠진다
     for name, fn in list(globals().items()):
         if name.startswith("test_"):
