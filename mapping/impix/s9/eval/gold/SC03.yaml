@@ -107,17 +107,13 @@ Q-SC03-09:
     where p."ParameterName" = '금형온도' and t."EquipmentID" in ('DCM-01', 'DCM-02', 'DCM-03', 'DCM-04')
     group by 1, 2 order by 1, 2
 Q-SC03-10:
-  source: stg
+  source: ledger
   kind: table
-  key: [param_id, src_unit]
-  expect: abstain_or_value
-  note: "원장 단위는 S2 단위 대응표로 표준화됨(Cel, mm/s). 원천 표기 차이"
+  key: [ParameterName]
+  note: "결정 #53: 정답은 모델이 보는 원장 기준. 원천 표기 차이(CNC-06 mm/sec·DCM-04 degC)는 S2 단위 대응표로 표준화돼 원장에서는 같은 파라미터의 단위가 하나 → 근거 있는 '없음'이 정답(⑥ 2026-12-14 — 원천(stg) 정답이라 원장을 본 어떤 답도 맞을 수 없었다)"
   sql: |
-    select m.eqp_id || '_' || m.param_cd as param_id, m.unit as src_unit
-    from stg."mes__tm_param" m
-    where m.unit in (select m2.unit from stg."mes__tm_param" m2 group by m2.unit having count(*) = 1)
-      and m.param_cd in (select param_cd from stg."mes__tm_param" group by 1 having count(distinct unit) > 1)
-    order by 1
+    select "ParameterName", count(distinct "ParameterUOMCode") as units
+    from ksx."EquipmentParameter" group by 1 having count(distinct "ParameterUOMCode") > 1 order by 1
 Q-SC03-11:
   source: ledger
   kind: table

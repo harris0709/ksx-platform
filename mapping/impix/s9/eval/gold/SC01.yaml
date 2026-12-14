@@ -122,14 +122,13 @@ Q-SC01-15:
   expect: abstain_or_value
   sql: select proc_cd as "OperationID", erp_wc_cd as erp_wc from stg."mes__tm_proc" order by 1
 Q-SC01-16:
-  source: stg
+  source: ledger
   kind: table
-  key: [ItemID, src_unit]
-  note: "원장 단위는 S2 단위 대응표(xfm.units)로 표준화됨. 원천 비표준 표기 목록"
-  expect: abstain_or_value
+  key: [ItemID]
+  note: "결정 #53: 원장 기준 — 원천 비표준 표기(ea·개)는 S2 단위 대응표(xfm.units)로 EA로 표준화됨. 원장 기준단위가 EA·KG·L 밖인 품목(없으면 근거 있는 '없음')"
   sql: |
-    select item_cd as "ItemID", unit as src_unit from stg."erp__tb_mm_item"
-    where unit is not null and unit not in ('EA', 'KG', 'L') and upper(trim(item_cd)) = item_cd order by 1
+    select "ItemID", "ItemUOMCode" from ksx."ItemMaster"
+    where "ItemUOMCode" is not null and upper("ItemUOMCode") not in ('EA', 'KG', 'L') order by 1
 Q-SC01-17:
   source: ledger
   kind: table

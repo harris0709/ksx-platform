@@ -189,15 +189,15 @@
   type: 진단
   variant: alias
   base: Q-SC03-10
-  source: stg
+  source: ledger
   kind: table
-  key: [param_id]
-  expect: abstain_or_value
+  key: [ParameterName]
+  note: "결정 #53: 원장 기준 — 원천 표기 차이는 S2 단위 대응표로 표준화돼 원장에서는 '없음'"
   question: "온도나 진동 단위를 다른 설비와 다르게 적어 둔 파라미터 있어?"
   sql: |
-    select m.eqp_id || '_' || m.param_cd as param_id from stg."mes__tm_param" m
-    where m.param_cd in (select param_cd from stg."mes__tm_param" group by 1 having count(distinct unit) > 1)
-      and m.unit in (select unit from stg."mes__tm_param" group by 1 having count(*) = 1) order by 1
+    select "ParameterName", count(distinct "ParameterUOMCode") as units
+    from ksx."EquipmentParameter" where "ParameterName" like '%온도%' or "ParameterName" = '진동'
+    group by 1 having count(distinct "ParameterUOMCode") > 1 order by 1
 - id: D-SC03-18
   scenario: SC03
   type: 집계
