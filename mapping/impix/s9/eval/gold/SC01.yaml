@@ -147,12 +147,6 @@ Q-SC01-19:
     select "ChildItemID" from ksx."BOMLine" where "BOMID" = 'EWP-A100' and "BOMRevisionNumber" = 2
     except select "ChildItemID" from ksx."BOMLine" where "BOMID" = 'EWP-A100' and "BOMRevisionNumber" = 1
 Q-SC01-20:
-  source: stg
-  kind: table
-  key: [PlantID, mes_code]
-  note: "원장에는 표준 공장 ID만 있다. 대응표(xfm.xref plant) — 명사 카드(Plant)가 같은 대응표를 보인다(1회차 2026-12-06: 허용 도구에 추가, 'ERP:1100' 표기를 요구하지 않게 공장별 한 행 — ERP 코드는 수, MES 코드는 키로 채점)"
-  expect: abstain_or_value
-  tools: [ksx-ontology.get_noun_card, ksx-ledger.get_cleansing_history, ksx-ledger.sql_query]
-  sql: |
-    select ksx as "PlantID", max(src) filter (where src_system = 'ERP') as erp_code, max(src) filter (where src_system = 'MES') as mes_code
-    from xfm.xref where xref = 'plant' group by 1 order by 1
+  source: meta
+  kind: text
+  retired: "결정 #55(2026-12-14): 시스템 통합 질문 — 업무는 공장을 이름·P1·P2로 부르고 원천 코드(ERP 1100·1200, MES IMP1·IMP2)를 쓰지 않음(대응은 S2 매핑의 일). 측정에서 뺀다. 2단계 5종·gpt-oss v1.6·v1.7 모두 정답이던 문항 — 틀려서가 아니라 업무 질문이 아니라서. 명사 카드의 원천 코드 대응 표시는 계보 정보로 유지"
