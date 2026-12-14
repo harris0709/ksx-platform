@@ -67,9 +67,13 @@ Q-SC03-06:
            count(*) filter (where over and not coalesce(prev, false)) as n
     from s group by 1 having bool_or(over)
 Q-SC03-07:
-  source: meta
-  kind: text
-  retired: "결정 #56(2026-12-14): 시스템 통합 관점 질의(이관 데이터 오류·정제(격리) 확인) — 평가는 업무 관점의 조회·집계·진단·추적으로. 측정에서 뺀다(홀드아웃 분할은 그대로)"
+  source: dq
+  kind: table
+  key: [EventDateTime]
+  rubric: ["원인: 단위 오류(×1000) — 규격 상한의 10배 초과, S3 규칙 R05로 시계열에서 격리"]
+  sql: |
+    select (row_data->>'EventDateTime')::timestamp as "EventDateTime", (row_data->>'ParameterValue')::numeric as value
+    from audit.quarantine where rule_id = 'R05' and run_id = :last_publish order by 1
 Q-SC03-08:
   source: ledger
   kind: table

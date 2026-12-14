@@ -148,10 +148,13 @@
   type: 진단
   variant: paraphrase
   base: Q-SC02-13
+  source: dq
+  kind: table
+  key: [LotID]
   question: "원천에서 존재하지 않는 생산지시 번호를 달고 들어온 LOT은?"
-  source: meta
-  kind: text
-  retired: "결정 #56(2026-12-14): 시스템 통합 관점 질의(이관 데이터 오류·정제(격리) 확인) — 평가는 업무 관점의 조회·집계·진단·추적으로. 측정에서 뺀다(홀드아웃 분할은 그대로)"
+  note: "S3 R04로 원장에서는 오더 참조가 비워짐 — 정제 기록으로 답한다"
+  sql: |
+    select row_data->>'LotID' as "LotID" from audit.quarantine where rule_id = 'R04' and run_id = :last_publish order by 1
 - id: D-SC02-14
   scenario: SC02
   type: 진단
