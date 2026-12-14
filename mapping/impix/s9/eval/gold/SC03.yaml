@@ -55,13 +55,14 @@ Q-SC03-06:
   kind: table
   key: [first_over]
   tol: 0
-  note: "횟수 = 정상(관리상한 이하)에서 관리상한 초과로 넘어간 횟수(연속 초과는 1회, 측정 누락은 건너뜀) — 결정 #47. 키는 첫 이탈 시각(질문의 '시점')"
+  note: "횟수 = 정상(관리상한 이하)에서 관리상한 초과로 넘어간 횟수(연속 초과는 1회, 측정 누락은 건너뜀) — 결정 #47. 키는 첫 이탈 시각(질문의 '시점'). 기간 = 10월 1일~기준 시각(결정 #52 — 기준 시각 뒤 측정값은 세지 않는다)"
   sql: |
     with s as (
       select t."ParameterID", t."EventDateTime", t."ParameterValue" > x."UCL" as over,
              lag(t."ParameterValue" > x."UCL") over (partition by t."ParameterID" order by t."EventDateTime") as prev
       from ksx."TraceParameter" t join ext."EquipmentParameterExt" x using ("ParameterID")
-      where t."ParameterID" = 'CNC-03_VIB' and t."ParameterValue" is not null)
+      where t."ParameterID" = 'CNC-03_VIB' and t."ParameterValue" is not null
+        and t."EventDateTime" >= '2026-10-01' and t."EventDateTime" <= :as_of)   -- 기간 없는 집계(횟수) = 기준월 1일~기준 시각(결정 #52)
     select "ParameterID", min("EventDateTime") filter (where over) as first_over,
            count(*) filter (where over and not coalesce(prev, false)) as n
     from s group by 1 having bool_or(over)

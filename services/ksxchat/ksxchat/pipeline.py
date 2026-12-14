@@ -405,6 +405,23 @@ class Pipeline:
             tail = sn.flush()
             if tail:
                 yield {"type": "delta", "text": tail}
+            if not text.strip() and not m.get("retry_emptied"):
+                # 재생성이 빈 답이면 본 단계와 같이 한 번 더 묻는다 — ⑥ 2026-12-14 gpt-oss 4건이 재생성에서 빈 답 → '빈 답변'으로
+                # 확정 못함(v1.8). 본 단계의 빈 답 되돌림(EMPTY)과 같은 처리
+                m["retry_emptied"] = 1
+                msgs.append({"role": "user", "content": EMPTY})
+                try:
+                    evs = await asyncio.to_thread(lambda: list(self.llm.stream_turn(msgs, None)))
+                except LLMError as e:
+                    m["llm_error"] = 1
+                    turn.trace.append({"llm_error": str(e)[:200]})
+                    evs = []
+                for ev in evs:
+                    if ev[0] == "message":
+                        text = chk.normalize(ev[1].get("content") or "")
+                        m["llm_ms"] += ev[2].get("ms", 0)
+                if text:
+                    yield {"type": "delta", "text": text}
             result = chk.check(text, turn.sources, question)
         turn.check, turn.verified = result, result["ok"]
         if not result["ok"]:

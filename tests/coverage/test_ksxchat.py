@@ -907,3 +907,17 @@ def test_decision51_unique_day_identifies():
     assert evalrun.score(q, {"answer": t, "verified": True}, [], ans)["answer_ok"]
     ans2 = {"Q": [{"start": "2026-10-04T04:30:00", "down_min": 90.0}, {"start": "2026-10-04T15:00:00", "down_min": 70.0}]}
     assert not evalrun.score(q, {"answer": t.replace("10-05", "10-04"), "verified": True}, [], ans2)["answer_ok"]
+
+
+def test_s9_6_v18_retry_empty_is_asked_again_and_bare_small_numbers():
+    """⑥ 2026-12-14 gpt-oss v1.7: 재생성이 빈 답이면 '빈 답변'으로 확정 못함(4건) → 본 단계처럼 한 번 더 묻는다(v1.8).
+    그리고 '생산 191, 불량 17, 양품 174'의 단위 없는 17도 검산 재료(Q-SC02-02)."""
+    kpi = ("ksx_kpi__get_kpi", {"kpi": "QM05"})
+    fin, llm, _ = _run([kpi, "P100 PPM은 4,321입니다[R1].", "", "P100 PPM은 3,125입니다[R1]."])
+    assert fin["verified"] and "3,125" in fin["answer"]
+    assert "[안내] 답변이 비었습니다" in llm.seen[-1][0][-1]["content"]
+    rows = [{"LotID": "E261005A1", "ProducedQuantity": 191.0, "DefectQuantity": 17.0},
+            {"LotID": "H261005A1", "ProducedQuantity": 200.0, "DefectQuantity": 9.0}]
+    src = [{"tool": "sql_query", "rows": rows}]
+    assert check.check("- E261005A1: 생산수량 191, 불량수량 17, 양품수량 174 [R1]", src)["ok"]
+    assert not check.check("- E261005A1: 생산수량 191, 불량수량 17, 양품수량 170 [R1]", src)["ok"]   # 계산이 틀리면 막힌다

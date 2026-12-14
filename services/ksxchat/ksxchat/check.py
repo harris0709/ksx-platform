@@ -333,6 +333,9 @@ STAMP = re.compile(r"(\d{4}-\d{2}-\d{2})[ T](\d{2}):(\d{2})")
 STAMP_RANGE = re.compile(r"(\d{4}-\d{2}-\d{2})[ T]\d{2}:\d{2}(?::\d{2})?\s*(?:~|–|-|부터)\s*(\d{2}):(\d{2})(?![\d-])")
 
 
+BARE = re.compile(r"(?<![0-9A-Za-z_.,\-/:])(\d{1,2})(?![0-9A-Za-z_\-/:]|[.,]\d)")
+
+
 def verified_arithmetic(text: str, pool: set[float], sources: list[dict]) -> set[float]:
     """답 글에서 한 계산 중 검사기가 다시 계산해 맞는 값(2026-12-08 컨설턴트 결정 #49 — 결정 B를 바꿈).
 
@@ -344,7 +347,10 @@ def verified_arithmetic(text: str, pool: set[float], sources: list[dict]) -> set
     """
     nums = answer_numbers(text)
     cells = table_cell_numbers(text)
-    base = sorted({n for n in nums + cells if _supported(n, pool)})[:40]
+    # 단위 없는 1~2자리 수("불량수량 17")도 근거에 있으면 재료 — answer_numbers는 이를 수치로 세지 않아(오탐 방지)
+    # "생산 191, 불량 17, 양품 174"의 174를 검산하지 못했다(⑥ 2026-12-14 gpt-oss Q-SC02-02, v1.8)
+    bare = [float(x) for x in BARE.findall(text)]
+    base = sorted({n for n in nums + cells + bare if _supported(n, pool)})[:40]
     out: set[float] = set()
     for i, a in enumerate(base):
         for b in base[i + 1:]:
