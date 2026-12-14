@@ -119,7 +119,7 @@ questions:
   - { id: Q-SC02-20, sc: SC02, type: 조회, q: "확정 상태로 착수 대기 중인 제조오더와 수량은?", criteria: "생산지시 상태 확정", nouns: [ProductionOrder], answer: "10-21~10-25 오더 8건(A100 400·B200 200씩)" }
   - { id: Q-SC02-21, sc: SC02, type: 집계, q: "10월(1~20일) 공정별 완공 양품 수량은?", criteria: "공정별 Σ 완공 양품(완공일 기준)", nouns: [OperationEnd, ProductionPerformance], answer: "P100 9,570 · P200 9,524 · P300 9,414 · A100 9,995 · A200 9,865 · A300 8,740 · A400 8,740EA", kpi: [PR01] }
   - { id: Q-SC02-22, sc: SC02, type: 조회, q: "기준 시점(10-20 17:00) 재공 LOT과 수량·금액은?", criteria: "LOT 상태 W·R·H, 수량 × 표준원가", nouns: [Lot], answer: "6 LOT 1,086EA 61,542,000원 — 보류 4 LOT(E261003A1·05A1·06A1·07A1) 698EA, 대기 2 LOT(E261020A2·B1) 388EA", kpi: [PR02] }
-  - { id: Q-SC02-23, sc: SC02, type: 진단, q: "MES에서는 보류(H)인데 ERP에서 입고·출하된 LOT은?", criteria: "MES LotState=H ∩ ERP 생산입고·출하 LOT", nouns: [Lot, ProductIncoming, ProductRelease], answer: "E261003A1 179EA — 10-08 ERP 수기 특채 입고(PR261008SP1) 후 같은 날 C001 출하(SO260928001). 시스템 간 상태 불일치", kpi: [PR02, QM03] }
+  - { id: Q-SC02-23, sc: SC02, type: 진단, q: "MES에서는 보류인데 ERP에서 입고·출하된 LOT은?", criteria: "MES LotState=H ∩ ERP 생산입고·출하 LOT", nouns: [Lot, ProductIncoming, ProductRelease], answer: "E261003A1 179EA — 10-08 ERP 수기 특채 입고(PR261008SP1) 후 같은 날 C001 출하(SO260928001). 시스템 간 상태 불일치", kpi: [PR02, QM03] }
   - { id: Q-SC02-24, sc: SC02, type: 집계, q: "월별 제품 생산계획준수율은? 10월이 낮은 이유는?", criteria: "Σ min(일 입고, 일 계획) / Σ 일 계획", nouns: [ProductionPlanning, ProductIncoming], answer: "8월 93.10%, 9월 94.51%, 10월 89.11%(A100 85.08% — 보류 LOT으로 10-03~07 포장 양품 절반)", kpi: [SC03] }
   - { id: Q-SC02-25, sc: SC02, type: 집계, q: "10월 완제품 제조 리드타임(조립~포장, 주조~포장)은?", criteria: "FG LOT 조립 착공 → 포장 완공, 연결 하우징 주조 착공 → 포장 완공", nouns: [Lot, OperationStart, OperationEnd], answer: "A100 6.91h / 37.80h, B200 8.42h / 37.25h", kpi: [SC05] }
   # ---------------- SC03 설비 파라미터 수집 ----------------
@@ -151,7 +151,7 @@ questions:
   - { id: Q-SC04-05, sc: SC04, type: 집계, q: "오류코드별 고장 건수는?", criteria: "EquipmentErrorCode 표준 대응 후 집계", nouns: [EquipmentState, CommonCodeMaster] }
   - { id: Q-SC04-06, sc: SC04, type: 조회, q: "계획보전 실시 주기와 1회 시간은?", criteria: "상태 보전 구간", nouns: [EquipmentState], answer: "매주 토요일 19:00~21:00(2시간)" }
   - { id: Q-SC04-07, sc: SC04, type: 진단, q: "고장 직전 30분 안에 발생한 알람 유형은?", criteria: "고장 시작 - 30분 ~ 고장 시작", nouns: [EquipmentState, Alarm] }
-  - { id: Q-SC04-08, sc: SC04, type: 집계, q: "금형온도 상한 초과 알람(A101)의 발생 횟수와 시간대 분포는?", criteria: "알람 코드·시간대별 집계", nouns: [Alarm] }
+  - { id: Q-SC04-08, sc: SC04, type: 집계, q: "금형온도 상한 초과 알람의 발생 횟수와 시간대 분포는?", criteria: "알람 코드·시간대별 집계", nouns: [Alarm] }
   - { id: Q-SC04-09, sc: SC04, type: 집계, q: "설비별 MTBF·MTTR은?", criteria: "가동시간/고장횟수, 고장시간/고장횟수", nouns: [EquipmentState] }
   - { id: Q-SC04-10, sc: SC04, type: 진단, q: "대기시간이 긴 설비와 대기가 생기는 시간대는?", criteria: "상태 대기 구간", nouns: [EquipmentState] }
   - { id: Q-SC04-11, sc: SC04, type: 진단, q: "상태 구간이 겹치는 기록은?", criteria: "같은 설비의 구간 교차", nouns: [EquipmentState], answer: "5건: WSH-01 토요일 가동·보전 겹침 4건, CNC-03 10-16 고장·가동 겹침 1건" }
@@ -160,7 +160,7 @@ questions:
   - { id: Q-SC04-14, sc: SC04, type: 집계, q: "제어모드(원격·로컬)별 운전 비율은?", criteria: "EquipmentControlMode 대응", nouns: [EquipmentState] }
   - { id: Q-SC04-15, sc: SC04, type: 집계, q: "비가동 계획을 뺀 실가동률은?", criteria: "가동 / (전체 - 비가동 계획 - 보전)", nouns: [EquipmentState] }
   - { id: Q-SC04-16, sc: SC04, type: 추적, q: "CNC-03 진동 상승 이후 공구마모 고장까지 얼마나 걸렸나?", criteria: "진동 UCL 초과 시작 → 고장 E07", nouns: [TraceParameter, EquipmentState], answer: "약 58시간(10-14 00:10 → 10-16 10:15)" }
-  - { id: Q-SC04-17, sc: SC04, type: 집계, q: "중대(H) 알람의 평균 해제 시간은?", criteria: "해제-발생 평균", nouns: [Alarm] }
+  - { id: Q-SC04-17, sc: SC04, type: 집계, q: "중대 알람의 평균 해제 시간은?", criteria: "해제-발생 평균", nouns: [Alarm] }
   - { id: Q-SC04-18, sc: SC04, type: 진단, q: "셋업 상태 기록이 있는가? 없다면 무엇으로 대신하나?", criteria: "상태 셋업 존재 여부", nouns: [EquipmentState], answer: "셋업(5) 기록 없음 → 원천 공백, 대기로 기록됨" }
   - { id: Q-SC04-19, sc: SC04, type: 집계, q: "설비 그룹별(DCM·CNC·…) 고장 빈도는?", criteria: "설비 소분류별 고장 건수", nouns: [EquipmentState, Equipment] }
   - { id: Q-SC04-20, sc: SC04, type: 진단, q: "고장이 잦은 설비가 처리한 LOT의 불량률이 더 높은가?", criteria: "설비별 고장 건수 vs 처리 LOT 불량률", nouns: [EquipmentState, OperationEnd, ProductionPerformanceQuality] }

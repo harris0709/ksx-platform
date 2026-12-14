@@ -619,6 +619,17 @@ def test_decision54_retired_question_keeps_split():
     assert len(measure) == 27 and set(measure) <= {q["id"] for q in dev}                      # 고정 측정 목록: 개발·현역만
 
 
+def test_decision66_questions_use_business_terms():
+    """결정 #66(원칙 A2): 측정 문항의 질문·rubric에 원천 코드(보류(H)·중대(H)·알람 A101·불량 D-PORO·알람 A900)를 쓰지 않는다 — 업무 용어로."""
+    import re
+    from ksxkg import evalset as EV
+    from ksxkg.base import load_config
+    allq = EV.load_all(load_config("mapping/impix/s9_plan.yaml", ROOT))
+    src = re.compile(r"\([HML]\)|\bA[0-9]0[1-9]\b|\bA9[0-9]{2}\b|\bD-[A-Z]{3,6}\b|\bE0[0-9]\b")   # A100·A200 등 공정·품목은 업무 용어
+    bad = [(q["id"], m.group(0)) for q in allq["s1"] + allq["dev_new"] if not q.get("retired")
+           for t in [q["question"]] + list(q.get("rubric") or []) for m in src.finditer(t)]
+    assert not bad, bad
+
 if __name__ == "__main__":
     for name, fn in list(globals().items()):
         if name.startswith("test_"):
