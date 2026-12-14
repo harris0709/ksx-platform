@@ -13,6 +13,7 @@ from __future__ import annotations
 import difflib
 import json
 import re
+from datetime import date, timedelta
 
 from ksxkg.base import DbError
 
@@ -550,7 +551,7 @@ def _day(v, name):
         return None
     if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", str(v)):
         raise ToolError("invalid_args", f"{name}는 YYYY-MM-DD")
-    return f"date '{v}'"
+    return f"(date '{v}' + 1)" if name == "to" else f"date '{v}'"   # 끝일은 그날 포함(⑥ 2026-12-14, v1.7)
 
 
 def production_output(ctx: Context, itemID: str | None = None, **kw) -> dict:
@@ -797,6 +798,8 @@ order by 3 limit 500"""
         by_lot.setdefault(o["LotID"], {})[o["OperationID"]] = o
     start = {r["LotID"]: r for r in starts}
     lo = str(kw.get("from") or ""); hi = str(kw.get("to") or "")
+    if len(hi) == 10:                                   # 날짜만 쓴 끝일은 그날 포함(⑥ 2026-12-14, v1.7)
+        hi = (date.fromisoformat(hi) + timedelta(days=1)).isoformat()
     rows, stage, ratios = [], {}, []
     for k in links:
         st = start.get(k["hsg"]) or {}

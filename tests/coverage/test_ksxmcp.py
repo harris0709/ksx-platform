@@ -397,3 +397,14 @@ if __name__ == "__main__":     # 맨 끝에 둔다 — 중간에 두면 그 아�
         if name.startswith("test_"):
             fn()
             print("PASS", name)
+
+
+def test_s9_6_v17_date_only_end_is_inclusive():
+    """⑥ 2026-12-14 gpt-oss Q-SC03-06: 기준월(10-01~10-20)을 to=2026-10-20으로 넘기면 20일이 빠져 63회 → 59회.
+    날짜만 쓴 끝은 그날 포함, 시각을 쓴 끝은 그 시각 전까지(v1.7)."""
+    from ksxmcp import timeseries, ledger
+    assert timeseries._ts("2026-10-20", "to") == "(timestamp '2026-10-20' + interval '1 day')"
+    assert timeseries._ts("2026-10-20T17:00", "to") == "timestamp '2026-10-20 17:00'"
+    assert timeseries._ts("2026-10-01", "from") == "timestamp '2026-10-01'"
+    assert ledger._day("2026-10-20", "to") == "(date '2026-10-20' + 1)"
+    assert ledger._day("2026-10-01", "from") == "date '2026-10-01'"

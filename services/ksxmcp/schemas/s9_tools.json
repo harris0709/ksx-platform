@@ -44,7 +44,7 @@
      "properties": {
       "itemID": {"type": "string", "description": "품목 ID(없으면 범위 안 전체)"},
       "from": {"type": "string", "description": "시작일 YYYY-MM-DD(포함)"},
-      "to": {"type": "string", "description": "끝일 YYYY-MM-DD(제외)"}
+      "to": {"type": "string", "description": "끝일 YYYY-MM-DD(그날 포함)"}
      },
      "additionalProperties": false
     }
@@ -71,7 +71,7 @@
       "itemID": {"type": "string", "description": "품목 ID"},
       "lotID": {"type": "string", "description": "LOT ID"},
       "from": {"type": "string", "description": "시작일 YYYY-MM-DD(포함, 완공 시각 기준)"},
-      "to": {"type": "string", "description": "끝일 YYYY-MM-DD(제외)"}
+      "to": {"type": "string", "description": "끝일 YYYY-MM-DD(그날 포함)"}
      },
      "additionalProperties": false
     }
@@ -85,7 +85,7 @@
       "lotID": {"type": "string", "description": "투입 LOT(하우징) 또는 완제품 LOT ID"},
       "itemID": {"type": "string", "description": "투입 품목(예: HSG-A100) 또는 완제품 품목(예: EWP-A100)"},
       "from": {"type": "string", "description": "최종 공정 완공 시작일 YYYY-MM-DD(포함)"},
-      "to": {"type": "string", "description": "최종 공정 완공 끝일 YYYY-MM-DD(제외)"}
+      "to": {"type": "string", "description": "최종 공정 완공 끝일 YYYY-MM-DD(그날 포함)"}
      },
      "additionalProperties": false
     }
@@ -128,7 +128,7 @@
      "properties": {
       "parameterID": {"type": "string", "description": "파라미터 — 설비 ID + 항목 이름(예: \"DCM-02 금형온도\") 또는 원장 ID(DCM-02_MOLD_TEMP). 도구가 원장 ID로 해석한다"},
       "from": {"type": "string", "description": "시작(포함) YYYY-MM-DD[THH:MM]"},
-      "to": {"type": "string", "description": "끝(제외) YYYY-MM-DD[THH:MM]"}
+      "to": {"type": "string", "description": "끝 — 날짜만 쓰면 그날 포함(YYYY-MM-DD), 시각을 쓰면 그 시각 전까지(YYYY-MM-DDTHH:MM)"}
      },
      "required": ["parameterID"],
      "additionalProperties": false

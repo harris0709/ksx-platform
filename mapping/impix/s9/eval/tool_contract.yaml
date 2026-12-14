@@ -419,7 +419,7 @@
 # ------------------------------------------------------------------ ksx-timeseries (원장 TraceParameter·Alarm + 추론 스펙아웃, D-4)
 - id: TC-TS-01
   tool: ksx-timeseries.trace_parameter_summary
-  args: { parameterID: DCM-02_MOLD_TEMP, from: "2026-10-02", to: "2026-10-07" }
+  args: { parameterID: DCM-02_MOLD_TEMP, from: "2026-10-02", to: "2026-10-06" }
   scope: { plants: [P1] }
   expect: ok
   question: "파라미터 요약"
@@ -453,7 +453,7 @@
     select min(t) as start, max(t) as "end", count(*) as n, round(max(v), 1) as max from g group by grp order by 1
 - id: TC-TS-08
   tool: ksx-timeseries.trace_parameter_summary
-  args: { parameterID: "DCM-02 금형온도", from: "2026-10-02", to: "2026-10-07" }
+  args: { parameterID: "DCM-02 금형온도", from: "2026-10-02", to: "2026-10-06" }
   scope: { plants: [P1] }
   expect: ok
   question: "파라미터 요약 — 설비 + 한글 항목 이름으로"
@@ -594,7 +594,7 @@
   rubric: ["12-02 오답(알람 113건)은 경보(MEDIUM)까지 고장으로 센 것 — 고장 연동은 HIGH만"]
 - id: TC-TS-05
   tool: ksx-timeseries.trace_parameter_summary
-  args: { parameterID: DCM-02_MOLD_TEMP, from: "2026-10-02", to: "2026-10-07" }
+  args: { parameterID: DCM-02_MOLD_TEMP, from: "2026-10-02", to: "2026-10-06" }
   scope: { plants: [P2] }
   expect: error
   code: not_found

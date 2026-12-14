@@ -27,7 +27,10 @@ def _ts(v: str | None, name: str) -> str | None:
         return None
     if not TS.match(str(v)):
         raise ToolError("invalid_args", f"{name}: 날짜·시각 형식(YYYY-MM-DD 또는 YYYY-MM-DDTHH:MM)")
-    return f"timestamp {_lit(str(v).replace('T', ' '))}"
+    ts = f"timestamp {_lit(str(v).replace('T', ' '))}"
+    # 날짜만 쓴 끝(to)은 그날을 포함한다 — "10-01~10-20"을 to=2026-10-20으로 넘기면 20일 하루가 빠졌다
+    # (⑥ 2026-12-14 gpt-oss Q-SC03-06: CNC-03 진동 63회 → 59회, v1.7). 시각을 주면 그 시각 전까지(제외).
+    return f"({ts} + interval '1 day')" if name == "to" and len(str(v)) == 10 else ts
 
 
 def _rows(ctx: Context, sql: str) -> list[dict]:
