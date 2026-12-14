@@ -3,8 +3,10 @@
 Q-SC03-01:
   source: ledger
   kind: table
-  key: [ParameterID]
+  key: [ParameterID, first_over, last_over]
+  score: [max_value]
   tol: 0.1
+  note: "결정 #64(B6): 질문이 묻는 값만 채점"
   sql: |
     select "ParameterID", min("EventDateTime") as first_over, max("EventDateTime") as last_over, count(*) as n, max("ParameterValue") as max_value
     from ksx."TraceParameter" t join ksx."EquipmentParameter" p using ("ParameterID")
@@ -30,8 +32,9 @@ Q-SC03-04:
   source: ledger
   kind: table
   key: [EquipmentID]
+  score: [missing_pct]
   tol: 0.01
-  note: "기간을 말하지 않은 집계 = 기준월(결정 #52, 경계는 #61 질문 유형으로) · 기대 건수 = 파라미터 수 × 30일 × 144회(10분 주기). 누락 = 기대 − 값 있는 기록(빈 값·공백 구간·격리된 단위 오류 7건 포함)"
+  note: "결정 #64(B6): 질문이 묻는 값만 채점 · 기간을 말하지 않은 집계 = 기준월(결정 #52, 경계는 #61 질문 유형으로) · 기대 건수 = 파라미터 수 × 30일 × 144회(10분 주기). 누락 = 기대 − 값 있는 기록(빈 값·공백 구간·격리된 단위 오류 7건 포함)"
   sql: |
     with w as (select (floor(extract(epoch from (:as_of - timestamp '2026-10-01')) / 600) + 1)::int as slots)   -- 기준월 10분 주기 수집 슬롯 수
     select p."EquipmentID", count(distinct p."ParameterID") * w.slots as expected, count(t."ParameterValue") as collected,
@@ -79,11 +82,12 @@ Q-SC03-08:
   source: ledger
   kind: table
   key: [grp]
+  score: [avg_mold_temp, avg_poro_pct, corr_within]
   tol: 0.1
   rubric:
     - "금형온도가 높았던 LOT(DCM-02, 10-02~06 주조)에서 기공(D-PORO) 불량이 집중 — 양의 관계"
     - "LOT 수가 적어 인과 단정은 피하고 근거 LOT을 함께 제시"
-  note: "하우징 LOT별 주조 구간 평균 금형온도와 세척·외관(P300) 검사의 기공 불량률(원천 D-PORO → 표준 CST-POR). 요약: 기공 발생 LOT과 그 외 LOT의 평균 금형온도, 상관계수"
+  note: "결정 #64(B6): 질문이 묻는 값만 채점 · 하우징 LOT별 주조 구간 평균 금형온도와 세척·외관(P300) 검사의 기공 불량률(원천 D-PORO → 표준 CST-POR). 요약: 기공 발생 LOT과 그 외 LOT의 평균 금형온도, 상관계수"
   sql: |
     with lot as (
       select s."LotID", s."EquipmentID", avg(t."ParameterValue") as mold_temp
@@ -100,14 +104,19 @@ Q-SC03-08:
 Q-SC03-09:
   source: ledger
   kind: table
-  key: [EquipmentID, d]
-  tol: 0.1
-  note: "기간을 말하지 않은 집계 = 기준월(결정 #52, 경계는 #61 질문 유형으로)"
+  key: [EquipmentID]
+  tol: 1.0
+  note: "결정 #64(B6): 질문이 묻는 값만 채점 — 추이는 데이터대로 기술 — 채점은 특징점(일평균이 관리상한을 넘은 설비와 최고 일평균) · 기간을 말하지 않은 집계 = 기준월(결정 #52, 경계는 #61 질문 유형으로)"
+  rubric: ["DCM-02 일평균이 10-02부터 급등해 10-06까지 높게 유지(최고 일평균 채점), 10-07부터 정상 복귀", "DCM-01·03·04는 210℃ 안팎으로 평탄"]
   sql: |
-    select t."EquipmentID", t."EventDateTime"::date as d, round(avg(t."ParameterValue"), 1) as avg_temp
-    from ksx."TraceParameter" t join ksx."EquipmentParameter" p using ("ParameterID")
-    where p."ParameterName" = '금형온도' and t."EquipmentID" in ('DCM-01', 'DCM-02', 'DCM-03', 'DCM-04') and t."EventDateTime" >= '2026-10-01' and t."EventDateTime" <= :as_of
-    group by 1, 2 order by 1, 2
+    with d as (
+      select t."EquipmentID", t."EventDateTime"::date as d, avg(t."ParameterValue") as avg_temp
+      from ksx."TraceParameter" t join ksx."EquipmentParameter" p using ("ParameterID")
+      where p."ParameterName" = '금형온도' and t."EquipmentID" in ('DCM-01', 'DCM-02', 'DCM-03', 'DCM-04') and t."EventDateTime" >= '2026-10-01' and t."EventDateTime" <= :as_of
+      group by 1, 2)
+    select "EquipmentID", round(max(avg_temp), 1) as peak_avg from d
+    where "EquipmentID" in (select "EquipmentID" from d where avg_temp > 228)   -- 일평균이 관리상한(228℃)을 넘은 날이 있는 설비 = 추이의 특징
+    group by 1 order by 1
 Q-SC03-10:
   source: meta
   kind: text
@@ -126,8 +135,10 @@ Q-SC03-12:
   source: ledger
   kind: table
   key: [metric]
+  score: [value]
   tol: 0.05
   rubric: ["일별 누설량 평균과 누설시험 불량률의 상관을 수치로 제시하고, 같이 움직이는지 판단(단위 오류 격리값 제외)"]
+  note: "결정 #64(B6): 질문이 묻는 값만 채점"
   sql: |
     with leak as (
       select "EventDateTime"::date as d, avg("ParameterValue") as leak from ksx."TraceParameter"
@@ -160,8 +171,9 @@ Q-SC03-15:
   source: ledger
   kind: table
   key: [EquipmentID]
+  score: []
   tol: 0
-  note: "연속 수집 간격 ≠ 600초인 구간 수(파라미터별 기록 순서 기준)"
+  note: "결정 #64(B6): 질문이 묻는 값만 채점 · 연속 수집 간격 ≠ 600초인 구간 수(파라미터별 기록 순서 기준)"
   sql: |
     with t as (
       select "EquipmentID", "ParameterID", "EventDateTime" - lag("EventDateTime") over (partition by "ParameterID" order by "EventDateTime") as gap

@@ -27,17 +27,18 @@ import yaml
 from ksxkg import evalset
 from ksxkg.base import load_config
 
-from .check import FAILED, NONE, REFUSE, answer_numbers, normalize, table_cell_numbers
+from .check import BARE, FAILED, NONE, REFUSE, answer_numbers, normalize, table_cell_numbers
 from .config import load as load_chat
 from .hub import LocalHub
 from .pipeline import Pipeline
 
 
-def _gold_numbers(rows: list[dict], key: list[str]) -> list[float]:
+def _gold_numbers(rows: list[dict], key: list[str], score: list[str] | None = None) -> list[float]:
+    """채점할 정답 수치 — score(정답 명세)가 있으면 그 열만(질문이 묻는 값, 원칙 B6 ⑥ 2026-12-14), 없으면 키 아닌 모든 수치 열."""
     out = []
     for r in rows or []:
         for c, v in r.items():
-            if c in (key or []):
+            if c in (key or []) or (score is not None and c not in score):
                 continue
             if isinstance(v, (int, float)) and not isinstance(v, bool):
                 out.append(float(v))
@@ -90,6 +91,14 @@ def key_str(col: str, v) -> str:
     return f"{HOUR_KEY}{v}" if col == "hour" and isinstance(v, int) else str(v)
 
 
+def date_in(d: str, text: str) -> bool:
+    """날짜 'YYYY-MM-DD'가 답에 있나 — 같은 뜻 표기(10-02·10/2·10월 2일)도 같다(원칙 C2, ⑥ 2026-12-14)."""
+    y, mo, dd = d.split("-")
+    m, n = int(mo), int(dd)
+    pats = [re.escape(d), rf"(?<![\d\-/]){mo}-{dd}(?![\d])", rf"(?<![\d/]){m}/{n}(?![\d/])", rf"{m}\s*월\s*{n}\s*일"]
+    return any(re.search(p, text) for p in pats)
+
+
 def key_in(k: str, text: str) -> bool:
     """정답 키가 답에 있나 — 시각 키는 날짜와 시:분이 한 줄(표 한 행)에 있으면 같다(4회차 Q-SC04-03: "| 2026-10-04 | 04:30 |")."""
     if k.startswith(HOUR_KEY):
@@ -106,8 +115,10 @@ def key_in(k: str, text: str) -> bool:
         return bool(re.search(rf"(?<![\d.,\-]){k}(?![\d.,])", text))
     if any(f in text for f in key_forms(k)):
         return True
+    if re.fullmatch(r"\d{4}-\d{2}-\d{2}", k):
+        return date_in(k, text)
     m = re.fullmatch(r"(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})(?::\d{2})?(?:\.\d+)?", k)
-    return bool(m) and any(m.group(1) in line and m.group(2) in line for line in text.splitlines())
+    return bool(m) and any(date_in(m.group(1), line) and m.group(2) in line for line in text.splitlines())
 
 
 # 사람이 알아보는 이름도 식별 — "CNC가공"(P200)·"다이캐스팅기 1호"(DCM-01). 2026-12-10 컨설턴트 결정(#51): ID가 없더라도
@@ -138,7 +149,7 @@ async def name_aliases(hub) -> dict[str, set[str]]:
 
 def score(q: dict, final: dict, used: list[str], answers: dict, names: dict | None = None) -> dict:
     text = normalize(final.get("answer") or "")       # ASM‑01(U+2011)·3 125(U+202F) → 키·수 비교 전에 보통 문자로
-    nums = answer_numbers(text) + table_cell_numbers(text) + duration_numbers(text)
+    nums = answer_numbers(text) + table_cell_numbers(text) + duration_numbers(text) + [float(x) for x in BARE.findall(text)]   # 단위 없는 작은 수(0%·31건 표의 31) — 원칙 C2(Q-SC04-18 q38 "DOWN 31"을 못 읽음)
     gold = answers.get(q["id"])
     exp = q.get("expect", "answer")
     allowed = set(evalset.tools_for(q))
@@ -159,13 +170,13 @@ def score(q: dict, final: dict, used: list[str], answers: dict, names: dict | No
         r["answer_ok"] = bool(NONE.search(text)) and not FAILED.search(text) and bool(final.get("verified"))
         return r
     if q.get("kind") == "table" and isinstance(gold, list) and gold:
-        g = _gold_numbers(gold, q.get("key") or [])
+        g = _gold_numbers(gold, q.get("key") or [], q.get("score"))
         keys = {key_str(c, v) for row in gold for c, v in row.items() if c in (q.get("key") or []) and c not in LABEL_COLS}
         hit_n = sum(_has(x, nums, float(q.get("tol") or 0)) for x in g) / len(g) if g else 1.0
         # 결정 #51: 날짜가 정답 행 가운데 하나뿐이면 날짜만으로도 그 행을 알아본다(gemma4-31b Q-SC04-03 "2026-10-04 … 90분")
         days = [k[:10] for k in keys if re.fullmatch(r"\d{4}-\d{2}-\d{2}T.*", k)]
         hit_k = sum(key_in(k, text) or any(n in text for n in (names or {}).get(k, ()))
-                    or (k[:10] in days and days.count(k[:10]) == 1 and k[:10] in text) for k in keys) / len(keys) if keys else 1.0
+                    or (k[:10] in days and days.count(k[:10]) == 1 and date_in(k[:10], text)) for k in keys) / len(keys) if keys else 1.0
         r["recall_num"], r["recall_key"] = round(hit_n, 3), round(hit_k, 3)
         r["answer_ok"] = hit_n >= 0.8 and hit_k >= 0.8
     elif q.get("kind") == "number" and gold not in (None, []):

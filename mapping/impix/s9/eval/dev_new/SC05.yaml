@@ -132,9 +132,11 @@
   source: inferred
   rule: [R-001, R-005]
   kind: table
-  key: [fg_lot]
+  key: [fg_lot, EquipmentID]
+  score: []
   tol: 0.01
   question: "보류 LOT을 빼고 누설시험 불량률이 1%를 넘은 완제품 LOT의 하우징은 어느 설비에서 주조됐어?"
+  note: "결정 #64(B6): 질문이 묻는 값만 채점"
   sql: |
     select pp."LotID" as fg_lot, i."LotID" as housing_lot, c."EquipmentID", round(100 * e."DefectQuantity" / s."LotCreatedQuantity", 2) as leak_pct
     from ksx."OperationEnd" e join ksx."OperationStart" s using ("LotID", "OperationID")

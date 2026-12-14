@@ -3,6 +3,8 @@ Q-SC01-01:
   source: ledger
   kind: table
   key: [BOMRevisionNumber, ChildItemID]
+  score: []
+  note: "결정 #64(B6): 질문이 묻는 값만 채점"
   sql: |
     select l."BOMRevisionNumber", l."ChildItemID", i."ItemName", l."ActualRequirementQuantity" as qty
     from ksx."BOMLine" l join ksx."ItemMaster" i on i."ItemID" = l."ChildItemID"

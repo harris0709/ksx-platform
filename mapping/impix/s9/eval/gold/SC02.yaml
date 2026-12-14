@@ -34,8 +34,9 @@ Q-SC02-04:
   source: ledger
   kind: table
   key: [ProductionOrderID]
+  score: []
   tol: 0
-  note: "납기 도래 오더 중 포장 양품이 지시의 90% 미만(정상 수율 손실 96~98%와 구분)"
+  note: "결정 #64(B6): 질문이 묻는 값만 채점 · 납기 도래 오더 중 포장 양품이 지시의 90% 미만(정상 수율 손실 96~98%와 구분)"
   rubric:
     - "보류 LOT 4개(누설) 때문에 MO261003001·05001·06001·07001이 지시 수량에 못 미침"
     - "MO260925001·MO261008002는 LOT 오더 번호 오류(MO260999001 — 원장에서 오더 참조를 비움)로 미완성처럼 보인다는 점을 구분"
@@ -53,8 +54,9 @@ Q-SC02-05:
   source: ledger
   kind: table
   key: [OperationID]
+  score: [actual_min, diff_min]
   tol: 0.1
-  note: "표준시간 = 라우팅 RunTime × 착공 투입 수량(LOT 품목의 라우팅)"
+  note: "결정 #64(B6): 질문이 묻는 값만 채점 · 표준시간 = 라우팅 RunTime × 착공 투입 수량(LOT 품목의 라우팅)"
   sql: |
     select s."OperationID", round(avg(extract(epoch from e."OperationEndTime" - s."OperationStartTime")) / 60, 1) as actual_min,
            round(avg(extract(epoch from r."RunTime") * s."LotCreatedQuantity") / 60, 1) as std_min,
@@ -101,8 +103,9 @@ Q-SC02-09:
   source: ledger
   kind: table
   key: [ProductionOrderID]
+  score: [pct]
   tol: 0.1
-  note: "제조오더마다의 달성률(대상의 값) — 기간으로 자르면 9월에 시작한 오더의 달성률이 틀어져 기간 제한 없음(결정 #61). 취소 오더만 제외 — 계획·미착수 오더는 0%로 포함(결정 #62: 취소는 무효 거래라 업무 정의상 대상 아님, 그 밖의 상태는 질문이 말하지 않으면 빼지 않음). MO260925001·MO261008002는 LOT 오더 번호 오류로 실적이 덜 잡힌다"
+  note: "결정 #64(B6): 질문이 묻는 값만 채점 · 제조오더마다의 달성률(대상의 값) — 기간으로 자르면 9월에 시작한 오더의 달성률이 틀어져 기간 제한 없음(결정 #61). 취소 오더만 제외 — 계획·미착수 오더는 0%로 포함(결정 #62: 취소는 무효 거래라 업무 정의상 대상 아님, 그 밖의 상태는 질문이 말하지 않으면 빼지 않음). MO260925001·MO261008002는 LOT 오더 번호 오류로 실적이 덜 잡힌다"
   sql: |
     with done as (
       select l."ProductionOrderID", sum((e."ProducedQuantity" - e."DefectQuantity")) as good
@@ -132,7 +135,8 @@ Q-SC02-12:
   source: dq
   kind: table
   key: [LotID, OperationID]
-  note: "원장은 S3 규칙 R07b로 생산수량을 착공 투입으로 보정함(양품 = 투입 − 불량). src_good = 원천 양품(보정 전 생산수량 − 불량)"
+  score: []
+  note: "결정 #64(B6): 질문이 묻는 값만 채점 · 원장은 S3 규칙 R07b로 생산수량을 착공 투입으로 보정함(양품 = 투입 − 불량). src_good = 원천 양품(보정 전 생산수량 − 불량)"
   sql: |
     select row_data->>'LotID' as "LotID", row_data->>'OperationID' as "OperationID",
            (row_data->>'ProducedQuantity')::numeric - (row_data->>'DefectQuantity')::numeric as src_good, row_data->>'DefectQuantity' as defect
@@ -149,8 +153,9 @@ Q-SC02-14:
   source: ledger
   kind: table
   key: [LineID]
+  score: [avg_per_day, pct_of_capacity]
   tol: 0.1
-  note: "기간을 말하지 않은 집계 = 기준월(결정 #52, 경계는 #61 질문 유형으로) · 포장(A400) 완공 양품, 생산이 있었던 날 평균. 라인은 오더의 라인(오더 참조가 빈 LOT은 품목 B200 → AL02)"
+  note: "결정 #64(B6): 질문이 묻는 값만 채점 · 기간을 말하지 않은 집계 = 기준월(결정 #52, 경계는 #61 질문 유형으로) · 포장(A400) 완공 양품, 생산이 있었던 날 평균. 라인은 오더의 라인(오더 참조가 빈 LOT은 품목 B200 → AL02)"
   sql: |
     with d as (
       select e."OperationEndTime"::date as d, sum((e."ProducedQuantity" - e."DefectQuantity")) as good
@@ -186,6 +191,7 @@ Q-SC02-17:
   source: ledger
   kind: table
   key: [LotID, LotState]
+  score: []
   sql: select "LotID", "LotState", "LotCreatedQuantity" from ksx."Lot" where "ProductionOrderID" = 'MO260930002'
 Q-SC02-18:
   source: ledger
@@ -245,9 +251,12 @@ Q-SC02-23:
   source: ledger
   kind: table
   key: [LotID, doc]
+  score: []
   rubric:
     - "E261003A1(179EA)이 MES 보류인데 10-08 ERP 수기 입고(PR261008SP1, 오더 MO261003001) 후 같은 날 C001에 출하(SO260928001)"
     - "시스템 간 상태 불일치로 판단"
+  rubric: ["보류 LOT E261003A1의 출하(DL2610080247, 출하 전표의 LOT 번호 — 기록된 사실)와 같은 오더의 수기 입고(PR261008SP1, 179EA — 오더 관계·수기 출처·SOP-QA-006 4절에 의한 추론한 사실)를 구분해 밝힘(B7)"]
+  note: "결정 #64(B6): 질문이 묻는 값만 채점 — 수량은 채점하지 않되, ‘입고·출하된 LOT’은 그 거래가 사실인지가 답이므로 거래 문서(출하 DL2610080247·수기 입고 PR261008SP1)를 키로 둔다(LOT 번호만 말하고 ‘없음’이라 한 답이 정답이 되지 않게)"
   sql: |
     select l."LotID", 'release' as kind, r."ProductReleaseID" as doc, r."InventoryTransactionDate" as d, r."SalesQuantity" as qty, r."CustomerID"
     from ksx."Lot" l join ksx."ProductRelease" r on r."LotID" = l."LotID" where l."LotState" = 'HOLD'

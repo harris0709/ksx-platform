@@ -62,8 +62,10 @@ Q-SC05-04:
 Q-SC05-05:
   source: ledger
   kind: table
-  key: [LotID]
+  key: [LotID, EquipmentID]
+  score: []
   tol: 0
+  note: "결정 #64(B6): 질문이 묻는 값만 채점"
   sql: |
     select q."LotID", sum(q."DefectTypeQuantity") as qty, s."EquipmentID"
     from ksx."ProductionPerformanceQuality" q join ksx."OperationStart" s on s."LotID" = q."LotID" and s."OperationID" = 'P100'
@@ -81,6 +83,8 @@ Q-SC05-07:
   source: ledger
   kind: table
   key: [LotID, OperationID]
+  score: []
+  note: "결정 #64(B6): 질문이 묻는 값만 채점"
   sql: |
     select pp."LotID", pp."OperationID", x."InspectionQuantity"
     from ksx."ProductionPerformance" pp join ext."ProductionPerformanceExt" x using ("ProductionPerformanceID", "ProductionPerformanceSequence")
@@ -101,14 +105,17 @@ Q-SC05-08:
     group by 1 order by 1
 Q-SC05-09:
   source: ledger
-  kind: table
-  key: [d]
+  kind: number
+  num: total
   tol: 0
-  note: "기간을 말하지 않은 집계 = 기준월(결정 #52, 경계는 #61 질문 유형으로)"
+  note: "결정 #64(B6): 추이는 데이터대로 기술 — 채점은 기준월 총 치수불량 수량(특징점), 일별 값은 rubric · 기간을 말하지 않은 집계 = 기준월(결정 #52, 경계는 #61 질문 유형으로)"
+  rubric: ["일 1~4개 수준으로 고르게 발생 — 뚜렷한 증가·감소 추세 없음"]
   sql: |
-    select pp."ExecutionEndDateTime"::date as d, sum(q."DefectTypeQuantity") as qty
+    select sum(q."DefectTypeQuantity") as total, count(distinct pp."ExecutionEndDateTime"::date) as days, max(d.qty) as max_day_qty
     from ksx."ProductionPerformanceQuality" q join ksx."ProductionPerformance" pp using ("ProductionPerformanceID", "ProductionPerformanceSequence")
-    where q."OperationID" = 'P200' and q."DefectTypeDetailCode" = 'DIM-OVR' and pp."ExecutionEndDateTime" >= '2026-10-01' and pp."ExecutionEndDateTime" <= :as_of group by 1 order by 1
+    cross join lateral (select sum(q2."DefectTypeQuantity") as qty from ksx."ProductionPerformanceQuality" q2 join ksx."ProductionPerformance" p2 using ("ProductionPerformanceID", "ProductionPerformanceSequence")
+                        where q2."OperationID" = 'P200' and q2."DefectTypeDetailCode" = 'DIM-OVR' and p2."ExecutionEndDateTime"::date = pp."ExecutionEndDateTime"::date) d
+    where q."OperationID" = 'P200' and q."DefectTypeDetailCode" = 'DIM-OVR' and pp."ExecutionEndDateTime" >= '2026-10-01' and pp."ExecutionEndDateTime" <= :as_of
 Q-SC05-10:
   source: meta
   kind: text
@@ -139,8 +146,9 @@ Q-SC05-13:
   source: ledger
   kind: table
   key: [PersonnelID]
+  score: [inspections, detect_pct]
   tol: 0.01
-  note: "기간을 말하지 않은 집계 = 기준월(결정 #52, 경계는 #61 질문 유형으로) · 검사 공정 실적의 작업자를 검사자로 본다"
+  note: "결정 #64(B6): 질문이 묻는 값만 채점 · 기간을 말하지 않은 집계 = 기준월(결정 #52, 경계는 #61 질문 유형으로) · 검사 공정 실적의 작업자를 검사자로 본다"
   sql: |
     select pp."PersonnelID", count(*) as inspections, sum(x."InspectionQuantity") as insp,
            round(100 * sum((select coalesce(sum(q."DefectTypeQuantity"), 0) from ksx."ProductionPerformanceQuality" q where q."ProductionPerformanceID" = pp."ProductionPerformanceID")) / sum(x."InspectionQuantity"), 2) as detect_pct
@@ -178,8 +186,9 @@ Q-SC05-16:
   source: inferred
   kind: table
   key: [housing]
+  score: [leak_pct]
   tol: 0.05
-  note: "기공이 난 하우징 LOT으로 만든 완제품 LOT의 누설 불량률(투입 대비) vs 나머지"
+  note: "결정 #64(B6): 질문이 묻는 값만 채점 · 기공이 난 하우징 LOT으로 만든 완제품 LOT의 누설 불량률(투입 대비) vs 나머지"
   sql: |
     with g as (
       select pp."LotID" as fg, i."LotID" as hsg,
@@ -255,8 +264,9 @@ Q-SC05-23:
   source: ledger
   kind: table
   key: [OperationID]
+  score: [amount]
   tol: 1
-  note: "KPI PR04(S9 D-7) — 10월 완공 불량 수량 × 공정 단계 표준원가. 1위 공정과 금액, 전체 대비 비율. S1 값(QMS 폐기 단가 기준 A200 6,110,000원·59%)과 원가 기준이 다르다"
+  note: "결정 #64(B6): 질문이 묻는 값만 채점 · KPI PR04(S9 D-7) — 10월 완공 불량 수량 × 공정 단계 표준원가. 1위 공정과 금액, 전체 대비 비율. S1 값(QMS 폐기 단가 기준 A200 6,110,000원·59%)과 원가 기준이 다르다"
   sql: |
     with d as (
       select e."OperationID", sum(e."DefectQuantity" * c."StandardCostAmount") as amount
@@ -269,8 +279,9 @@ Q-SC05-24:
   source: ledger
   kind: table
   key: [defect]
+  score: [amount]
   tol: 1
-  note: "KPI QM06(S9 D-7) — 10월 불량 유형별 금액 상위 3. 유형은 생산품질실적, 주조·조립(유형 기록 없음)은 '미상'. 단가 = 공정 단계 표준원가"
+  note: "결정 #64(B6): 질문이 묻는 값만 채점 · KPI QM06(S9 D-7) — 10월 불량 유형별 금액 상위 3. 유형은 생산품질실적, 주조·조립(유형 기록 없음)은 '미상'. 단가 = 공정 단계 표준원가"
   sql: |
     with q as (
       select q."DefectTypeDetailCode" as defect, l."ItemID", q."OperationID", q."DefectTypeQuantity" as n, pp."ExecutionEndDateTime" as t

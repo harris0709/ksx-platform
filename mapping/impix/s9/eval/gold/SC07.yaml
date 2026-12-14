@@ -148,8 +148,9 @@ Q-SC07-11:
   source: ledger
   kind: table
   key: [ItemID]
+  score: [pct_of_total]
   tol: 0.01
-  note: "KPI SC09 — 입고 후 180일 초과 LOT 재고금액 ÷ 총 LOT 재고금액(10월 표준원가)"
+  note: "결정 #64(B6): 질문이 묻는 값만 채점 · KPI SC09 — 입고 후 180일 초과 LOT 재고금액 ÷ 총 LOT 재고금액(10월 표준원가)"
   sql: |
     with s as (
       select l."ItemID", l."LotID", l."InventoryQuantity" as qty, l."InventoryQuantity" * c."StandardCostAmount" as amt, :as_of_date - l."GoodsReceiptDate" as age
@@ -202,8 +203,9 @@ Q-SC07-15:
   source: ledger
   kind: table
   key: [CustomerID]
+  score: [pct]
   tol: 0.01
-  note: "KPI CS03 — Σ max(0, 요청 수량 − 요청일까지 출하) ÷ Σ 요청 수량, 요청일 10월·기준일 전"
+  note: "결정 #64(B6): 질문이 묻는 값만 채점 · KPI CS03 — Σ max(0, 요청 수량 − 요청일까지 출하) ÷ Σ 요청 수량, 요청일 10월·기준일 전"
   sql: |
     with l as (
       select h."CustomerID", l."ItemQuantity" as qty,

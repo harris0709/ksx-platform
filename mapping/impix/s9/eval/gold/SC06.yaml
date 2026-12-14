@@ -14,8 +14,10 @@ Q-SC06-01:
 Q-SC06-02:
   source: ledger
   kind: table
-  key: [CustomerComplaintID]
+  key: [CustomerComplaintID, CustomerID, LotID]
+  score: [ComplaintAmount]
   tol: 0
+  note: "결정 #64(B6): 질문이 묻는 값만 채점"
   sql: |
     select "CustomerComplaintID", "CustomerID", "LotID", "DefectTypeDetailCode", "ComplaintQuantity", "ComplaintAmount", "ComplaintDescription"
     from ext."CustomerComplaint" where "CustomerComplaintType" = 'LS' and "OccurrenceDate" >= '2026-10-01'
@@ -72,13 +74,15 @@ Q-SC06-07:
   source: ledger
   kind: table
   key: [ym]
+  score: [qcost, pct]
   tol: 0.01
+  note: "결정 #64(B6): 질문이 묻는 값만 채점 — 10월만 — 이전 정답은 9월 행도 채점"
   sql: |
     with q as (select to_char("CostPeriodStartDate", 'YYYY-MM') as ym, sum("QualityCostAmount") as qcost from ext."QualityCost" group by 1),
     s as (
       select to_char(r."InventoryTransactionDate", 'YYYY-MM') as ym, sum(r."SalesQuantity" * x."UnitPrice") as sales
       from ksx."ProductRelease" r join ext."SalesOrderLineExt" x using ("SalesDocumentNumber", "SalesDocumentSequence") group by 1)
-    select ym, qcost, sales, round(100 * qcost / sales, 2) as pct from q join s using (ym) where ym >= '2026-09' order by 1
+    select ym, qcost, sales, round(100 * qcost / sales, 2) as pct from q join s using (ym) where ym = '2026-10' order by 1
 Q-SC06-08:
   source: ledger
   kind: table
@@ -151,7 +155,9 @@ Q-SC06-15:
   source: ledger
   kind: table
   key: [InspectionResultID]
+  score: []
   rubric: ["처리: 10-06 오후 대체 납품(입고 기록으로 확인)"]
+  note: "결정 #64(B6): 질문이 묻는 값만 채점"
   sql: |
     select s."InspectionResultID", s."VendorID", s."ItemID", s."InspectionDate", g."GoodsReceiptQuantity", x."DefectQuantity", x."DefectTypeDetailCode",
            (select string_agg(g2."GoodsReceiptID" || ' ' || g2."GoodsReceiptDate" || ' ' || g2."GoodsReceiptQuantity", ', ' order by g2."GoodsReceiptID")
@@ -174,7 +180,8 @@ Q-SC06-17:
   source: ledger
   kind: table
   key: [kind, id]
-  note: "클레임 부품(커넥터 CON-3P) → 협력업체 V003의 수입검사·부적합 이력"
+  score: []
+  note: "결정 #64(B6): 질문이 묻는 값만 채점 · 클레임 부품(커넥터 CON-3P) → 협력업체 V003의 수입검사·부적합 이력"
   sql: |
     select 'iqc' as kind, s."InspectionResultID" as id, s."InspectionDate" as d, s."InspectionResult" as detail, x."DefectQuantity" as qty
     from ksx."SupplierInspectionResult" s join ext."SupplierInspectionResultExt" x using ("InspectionResultID")

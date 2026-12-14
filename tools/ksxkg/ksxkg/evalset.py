@@ -83,7 +83,7 @@ def expand(items: list[dict]) -> list[dict]:
                     return {k: fill(y) for k, y in x.items()}
                 return x
             n = {k: fill(x) for k, x in it.items() if k != "each"}
-            n.update({k: x for k, x in v.items() if k in ("tol", "expect", "note", "kind", "key", "scope")})
+            n.update({k: x for k, x in v.items() if k in ("tol", "expect", "note", "kind", "key", "scope", "score")})
             out.append(n)
     return out
 
@@ -136,7 +136,7 @@ def digest(items: list[dict]) -> str:
     """세트 지문 — 질문 원문·정답 질의·채점 명세가 바뀌면 바뀐다(봉인 확인)."""
     h = hashlib.sha256()
     for q in sorted(items, key=lambda x: x["id"]):
-        h.update(json.dumps({k: q.get(k) for k in ("id", "question", "sql", "kind", "key", "tol", "rubric", "expect", "source")},
+        h.update(json.dumps({k: q.get(k) for k in ("id", "question", "sql", "kind", "key", "tol", "rubric", "expect", "source", "score", "num")},
                             ensure_ascii=False, sort_keys=True).encode())
     return h.hexdigest()
 

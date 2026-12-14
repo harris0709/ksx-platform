@@ -869,6 +869,27 @@ def test_decision61_base_month_by_question_type():
     for i in ("Q-SC05-17", "Q-SC02-19", "Q-SC01-05", "Q-SC02-09"):          # 진단·대상 찾기·기준정보·대상의 값
         assert "'2026-10-01'" not in live[i]["sql"], i
 
+def test_decision64_score_only_what_is_asked():
+    """결정 #64(원칙 B6·C2): score 열만 채점(계산 재료·부가 수치는 채점 안 함), 날짜는 표기가 달라도 같다(10-02·10/2·10월 2일)."""
+    from ksxchat import evalrun as ER
+    gold = {"Q-T": [{"ProductionOrderID": "MO1", "qty": 400.0, "good": 387.0, "pct": 96.8},
+                    {"ProductionOrderID": "MO2", "qty": 400.0, "good": 0.0, "pct": 0.0}]}
+    q = {"id": "Q-T", "kind": "table", "key": ["ProductionOrderID"], "tol": 0.1}
+    ans = "MO1 달성률 96.8%[R1], MO2 0%[R1]."
+    assert not ER.score(q, {"answer": ans, "verified": True}, [], gold)["answer_ok"]          # 지시·완성 수량까지 요구하던 채점
+    assert ER.score({**q, "score": ["pct"]}, {"answer": ans, "verified": True}, [], gold)["answer_ok"]
+    assert ER.score({**q, "score": []}, {"answer": "MO1, MO2", "verified": True}, [], gold)["answer_ok"]   # 대상만 묻는 질문
+    for t in ("2026-10-02", "10-02 06:10", "10/2", "10월 2일"):
+        assert ER.date_in("2026-10-02", t), t
+    assert not ER.date_in("2026-10-02", "2026-10-21") and not ER.date_in("2026-10-02", "110-02")
+    g2 = {"Q-U": [{"ParameterID": "DCM-02_MOLD_TEMP", "first_over": "2026-10-02T06:10:00", "last_over": "2026-10-06T18:00:00", "n": 574.0, "max_value": 267.2}]}
+    q2 = {"id": "Q-U", "kind": "table", "key": ["ParameterID", "first_over", "last_over"], "score": ["max_value"], "tol": 0.1}
+    a2 = "DCM-02_MOLD_TEMP: 10월 2일 06:10부터 10월 6일 18:00까지 상한 초과, 최대 267.2℃[R1]."
+    assert ER.score(q2, {"answer": a2, "verified": True}, [], g2)["answer_ok"]
+    g3 = {"Q-V": [{"EquipmentState": s, "n": n} for s, n in (("DOWN", 31.0), ("IDLE", 244.0), ("NONSCHED", 376.0), ("PM", 68.0), ("RUN", 526.0))]}
+    a3 = "SETUP 기록 없음. 상태별: RUN 526, NONSCHED 376, IDLE 244, PM 68, DOWN 31[R1]."      # 2단계 q38 Q-SC04-18
+    assert ER.score({"id": "Q-V", "kind": "table", "key": ["EquipmentState"], "tol": 0}, {"answer": a3, "verified": True}, [], g3)["answer_ok"]
+
 if __name__ == "__main__":     # 맨 끝에 둔다 — 중간에 두면 그 아래 시험은 스크립트 실행(CI)에서 빠진다
     for name, fn in list(globals().items()):
         if name.startswith("test_"):
