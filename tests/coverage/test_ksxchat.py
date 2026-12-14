@@ -834,6 +834,9 @@ def test_s9_6_q_sc04_08_hour_keys_and_all_grades():
     assert not ER.key_in(ER.HOUR_KEY + "3", "06~18시 5건") and not ER.key_in(ER.HOUR_KEY + "3", "2026-10-02~05 발생")
     sch = json.load(open(os.path.join(ROOT, "services/ksxmcp/schemas/s9_tools.json"), encoding="utf-8"))
     assert "등급 조건이 없으면 넣지 않는다" in json.dumps(sch, ensure_ascii=False)
+    from ksxchat import pipeline as PL
+    src = open(PL.__file__, encoding="utf-8").read()
+    assert "고장 연동만이면 severity=HIGH" not in src and "등급 조건 없이 모두 센다" in src   # AI 지시가 HIGH 필터를 유도하지 않게(gpt-oss 3회 모두 HIGH)
 
 
 if __name__ == "__main__":     # 맨 끝에 둔다 — 중간에 두면 그 아래 시험은 스크립트 실행(CI)에서 빠진다
