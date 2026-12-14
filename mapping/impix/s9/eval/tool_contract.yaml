@@ -225,6 +225,36 @@
   kind: text
   contains: [R-030, "SOP-QA-006", "보류 LOT이 걸린 생산지시"]
   rubric: ["2026-12-04: 규칙의 근거 SOP 조항(SOP-QA-006 3절)을 본문과 함께 — AI가 조치를 답할 때 인용"]
+- id: TC-ONT-13
+  tool: ksx-ontology.find_inferred_events
+  args: { rule: R-031 }
+  scope: { plants: [P1, P2] }
+  expect: ok
+  question: "보류 LOT이 입고·출하된 사건은? — 대상을 모를 때 추론 사건으로 찾기(결정 #69)"
+  source: inferred
+  kind: text
+  contains: [E261003A1, DL2610080247, PR261008SP1, "수기 입고", "SOP-QA-006"]
+  rubric: ["S7 R-031: 보류 LOT의 출하(출하 전표의 LOT)와 같은 생산지시의 수기 입고 — 근거 SOP 조항과 함께"]
+- id: TC-ONT-14
+  tool: ksx-ontology.find_inferred_events
+  args: { kind: "누설 불량 보류 대상" }
+  scope: { plants: [P2] }
+  expect: ok
+  question: "누설 불량률 기준을 넘은 조립 LOT — 한국어 사건 종류로"
+  source: inferred
+  kind: text
+  contains: [R-022, E261003A1, E261005A1, E261006A1, E261007A1]
+  rubric: ["S7 R-022 기대 4건(모두 보류됨) — s7_plan E18"]
+- id: TC-ONT-15
+  tool: ksx-ontology.find_inferred_events
+  args: { rule: R-020 }
+  scope: { plants: [P2] }
+  expect: ok
+  question: "2공장 사용자에게 1공장 스펙아웃 LOT 사건은 보이지 않는다(추론 그래프 범위)"
+  source: inferred
+  kind: text
+  must_not: [H261003A1, H261005A1, H261006A1, H261007A1]
+  rubric: ["추론 그래프도 허용 범위만 — P1 하우징 LOT 사건은 P2 사용자에게 없음"]
 - id: TC-LED-02
   tool: ksx-ledger.sql_query
   args: { sql: 'update ksx."Lot" set "Note" = $$x$$ where false' }

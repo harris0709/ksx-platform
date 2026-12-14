@@ -226,6 +226,8 @@ def tools_for(q: dict) -> list[str]:
         t += ["ksx-kpi.get_kpi", "ksx-kpi.kpi_breakdown"]         # 같은 KPI의 차원별 분해도 같은 도구 계열
     if src == "inferred":
         t += ["ksx-ontology.get_lot_genealogy", "ksx-ontology.find_affected_orders", "ksx-ontology.graph_path", "ksx-ontology.sparql_query"]
+    if src == "inferred" or q.get("type") in ("진단", "판단"):
+        t += ["ksx-ontology.find_inferred_events"]     # S7 추론 사건(결정 #69) — 진단·판단은 대상을 찾는 질문
     nouns = set(q.get("nouns") or [])
     if nouns & {"TraceParameter", "Alarm", "EquipmentParameter"}:
         t += ["ksx-timeseries.trace_parameter_summary", "ksx-timeseries.alarm_history", "ksx-timeseries.spec_out_windows"]

@@ -627,10 +627,10 @@ ADVICE = re.compile(r"권장|권고|좋겠|바랍니다|필요합니다|해야\s
 NO_CLAIM = re.compile(r"확인(?:된|되지)[^.。]*(?:원인|조치|대안)[^.。]*없|(?:원인|조치|대안)[^.。]*확인되지\s*않|(?:원인|조치|대안)[^.。]*알\s*수\s*없|근거가\s*없|다음과\s*같|아래와\s*같|아래\s*표|:\s*$|\?\s*$")   # 단정하지 않거나 뒤의 근거 있는 항목을 이끄는 문장 · 되묻는 문장("…조회해 보시겠어요?" — ⑥ 2026-12-10 qwen3.8 Q-SC03-06, v1.6)
 # 원인 코드를 옮겨 적은 말("등록 기준 원인(EQ-006 자재부족)")은 원인 추정이 아니라 기록된 값 — ⑥ 2026-12-10 qwen3.6 Q-SC04-03(v1.6)
 CAUSE_CODE = re.compile(r"원인\s*(?:코드\s*)?[(（]?\s*[A-Z]{2,4}-\d{2,3}(?:-\d{1,3})?")
-REASON_TOOLS = {"search_docs", "get_clause", "explain_inference", "equipment_faults", "alarm_history", "get_lot_genealogy",
+REASON_TOOLS = {"search_docs", "get_clause", "explain_inference", "find_inferred_events", "equipment_faults", "alarm_history", "get_lot_genealogy",
                 "find_affected_orders", "production_output", "lot_quantity", "defect_breakdown", "get_cleansing_history",
                 "spec_out_windows"}
-ADVICE_TOOLS = {"search_docs", "get_clause", "explain_inference"}          # 조치·대안: 작업표준·조치 문서, 추론 근거
+ADVICE_TOOLS = {"search_docs", "get_clause", "explain_inference", "find_inferred_events"}          # 조치·대안: 작업표준·조치 문서, 추론 근거
 REASON_COL = re.compile(r"(?i)cause|reason|error|defect|claim|원인|사유|비고|note|안내|유형|코드")
 
 

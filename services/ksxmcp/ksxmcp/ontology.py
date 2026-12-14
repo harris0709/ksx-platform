@@ -6,6 +6,7 @@
   find_affected_orders  LOT·생산실적이 영향을 주는 수주(추론 R-010)
   explain_inference     추론 사실의 근거 — 규칙 ID·규칙 질의·실행 기록·원래 경로
   graph_path            속성 그래프(AGE) 경로 탐색 — 경로의 모든 노드가 허용 범위 안(S8 인계, D-4 추가)
+  find_inferred_events  S7 추론 사건 목록 — 규칙·사건 종류로, 대상과 근거 SOP 조항(결정 #69, 원칙 D3)
 
 권한: 지식 그래프는 OPA 허용 그래프(Scope.allow_graph)를 질의의 데이터셋으로 강제하고, 질의가 직접 지정한 그래프가
 허용 밖이면 거부한다. 속성 그래프는 노드의 범위 속성(graph)이 허용 범위 키일 때만 지나간다.
@@ -450,6 +451,94 @@ def explain_inference(ctx: Context, subject: str, predicate: str | None = None) 
                          "rules": sorted(rules), "basis": cite or None}, ctx.scope.describe(), False)
 
 
+EVENT_KINDS = {   # S7 추론 사건(규칙이 SOP 기준으로 판단한 것) — 사건 종류 → (한국어 이름, 규칙)
+    "SpecOutLotEvent": ("스펙아웃 LOT", "R-020"),
+    "SpecOutBurstEvent": ("스펙아웃 반복", "R-021"),
+    "LeakHoldEvent": ("누설 불량 보류 대상", "R-022"),
+    "HeldLotTransactionEvent": ("보류 LOT의 출하·수기 입고", "R-031"),
+    "OTDRiskEvent": ("납기 리스크", "R-100"),
+}
+EVENT_FIELDS = {"onLot": "lot", "onEquipment": "equipment", "onParameter": "parameter", "onOperation": "operation",
+                "onProductionOrder": "production_order", "onSalesOrderLine": "sales_order_line", "transaction": "transaction",
+                "lot": "lot", "operation": "operation", "performance": "production_performance"}
+RULE_ID = re.compile(r"^R-\d{3}$")
+
+
+def _short(ctx: Context, v: str) -> str:
+    """데이터 IRI → 식별자(마지막 경로, 디코딩). 리터럴은 그대로."""
+    if isinstance(v, str) and v.startswith(ctx.cfg.data_ns):
+        return urllib.parse.unquote(v.rstrip("/").rsplit("/", 1)[-1])
+    return v
+
+
+def find_inferred_events(ctx: Context, rule: str | None = None, kind: str | None = None, subject: str | None = None,
+                         limit: int = 100) -> dict:
+    """S7 추론 사건 목록 — 규칙(R-020 …)·사건 종류로, 대상(LOT·설비·파라미터·거래·생산지시·수주)과 근거 SOP 조항을 함께(결정 #69, 원칙 D3).
+    explain_inference는 대상을 미리 알아야 쓰는데, 진단 질문은 대상을 찾는 것이 질문이라 추론이 쓰이지 않았다(2단계 Q-SC02-23 5종 모두 SQL)."""
+    if rule and not RULE_ID.match(rule):
+        raise ToolError("invalid_args", "rule은 R-020 같은 규칙 ID", allowed=sorted({r for _, r in EVENT_KINDS.values()}))
+    kinds = dict(EVENT_KINDS)
+    if kind:
+        hit = [k for k, (ko, _) in EVENT_KINDS.items() if kind in (k, ko) or kind in ko]
+        if not hit:
+            raise ToolError("invalid_args", "사건 종류가 없음", allowed=[f"{k}({ko}, {r})" for k, (ko, r) in EVENT_KINDS.items()])
+        kinds = {k: EVENT_KINDS[k] for k in hit}
+    if rule:
+        kinds = {k: v for k, v in kinds.items() if v[1] == rule}
+        if not kinds:
+            raise ToolError("not_found", f"{rule}은 사건을 만드는 규칙이 아님", allowed=[f"{r}({ko})" for ko, r in EVENT_KINDS.values()])
+    limit = max(1, min(int(limit or 100), MAX_LIMIT))
+    types = " ".join(f"<{INF}{k}>" for k in kinds)
+    q = (f"SELECT ?e ?t ?p ?o WHERE {{ GRAPH ?g {{ ?e a ?t ; ?p ?o }} VALUES ?t {{ {types} }} "
+         f'FILTER(STRSTARTS(STR(?g), "{ctx.cfg.data_ns}graph/inferred/")) }} LIMIT 20000')
+    facts = run_scoped(ctx, q, timeout=60)
+    ev: dict[str, dict] = {}
+    causes: dict[str, list[str]] = {}
+    for f in facts:
+        e = ev.setdefault(f["e"], {"kind": f["t"].rsplit("/", 1)[-1]})
+        p = f["p"].rsplit("/", 1)[-1].rsplit("#", 1)[-1]
+        if p in ("type", "ruleId"):
+            continue
+        if p == "cause":
+            causes.setdefault(f["e"], []).append(f["o"])
+            continue
+        e.setdefault(EVENT_FIELDS.get(p, p), set()).add(_short(ctx, f["o"]))
+    if causes:                                           # 납기 리스크의 원인(생산실적·LOT·공정·불량률)
+        ids = sorted({c for cs in causes.values() for c in cs})[:500]
+        vals = " ".join(f"<{c}>" for c in ids if c.startswith("http"))
+        if vals:
+            cq = (f"SELECT ?c ?p ?o WHERE {{ GRAPH ?g {{ ?c ?p ?o }} VALUES ?c {{ {vals} }} "
+                  f'FILTER(STRSTARTS(STR(?g), "{ctx.cfg.data_ns}graph/inferred/")) }}')
+            cf: dict[str, dict] = {}
+            for f in run_scoped(ctx, cq, timeout=60):
+                p = f["p"].rsplit("/", 1)[-1].rsplit("#", 1)[-1]
+                if p != "type":
+                    cf.setdefault(f["c"], {})[EVENT_FIELDS.get(p, p)] = _short(ctx, f["o"])
+            for e, cs in causes.items():
+                ev[e]["causes"] = [cf[c] for c in cs if c in cf]
+    rows = []
+    for e, d in ev.items():
+        ko, rid = EVENT_KINDS[d.pop("kind")]
+        row = {"rule_id": rid, "event": ko}
+        for k, v in sorted(d.items()):
+            row[k] = v if k == "causes" else (sorted(v)[0] if len(v) == 1 else sorted(v))
+        if subject and not any(subject == x or (isinstance(x, str) and x.startswith(subject + "_"))
+                               for val in row.values() for x in (val if isinstance(val, list) else [val]) if isinstance(x, str)):
+            continue
+        rows.append(row)
+    rows.sort(key=lambda r: (r["rule_id"], json.dumps(r, ensure_ascii=False, sort_keys=True, default=str)))
+    truncated = len(rows) > limit
+    used = sorted({r["rule_id"] for r in rows}) or sorted({r for _, r in kinds.values()})
+    basis = {rid: [f"{b['doc_id']} v{b['version']} {b['clause']}절 {b['clause_title']}" for b in rule_basis(ctx, rid) if b.get("doc_id")]
+             for rid in used}
+    return result(rows[:limit], {"store": "지식 그래프 — 추론 그래프 graph/inferred/{범위}/{규칙 ID}(S7)",
+                                 "rules": {rid: EVENT_KINDS[[k for k, v in EVENT_KINDS.items() if v[1] == rid][0]][0] for rid in used},
+                                 "counts": {rid: sum(r["rule_id"] == rid for r in rows) for rid in used},
+                                 "basis": basis,
+                                 "note": "추론 사건은 기록된 사실을 규칙(SOP 기준)으로 이은 추론한 사실이다 — 답에 규칙과 근거 조항을 함께 밝힌다"},
+                  ctx.scope.describe(), truncated)
+
+
 def rule_basis(ctx: Context, rid: str) -> list[dict]:
     """규칙 → 근거 조항(2026-12-04): ontologies/rules/basis.yaml의 산업 표준 매뉴얼 번호·절을 기업 현행 매뉴얼의 조항으로 찾아
     본문을 붙인다. 표준 대응과 절 대응(형식이 다른 보유 문서)은 연결표 sop_links.yaml에 있다(2026-12-05 — 매뉴얼은 업무 말로만)."""
@@ -571,4 +660,5 @@ def graph_path(ctx: Context, start: dict, rel: list[str], direction: str = "out"
 
 
 TOOLS = {"get_noun_card": get_noun_card, "sparql_query": sparql_query, "get_lot_genealogy": get_lot_genealogy,
-         "find_affected_orders": find_affected_orders, "explain_inference": explain_inference, "graph_path": graph_path}
+         "find_affected_orders": find_affected_orders, "explain_inference": explain_inference, "graph_path": graph_path,
+         "find_inferred_events": find_inferred_events}

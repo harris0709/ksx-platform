@@ -17,7 +17,8 @@
      "required": ["start", "rel"],
      "additionalProperties": false
     }
-   }
+   },
+   {"name": "find_inferred_events", "description": "추론 사건 목록 — S7 규칙이 SOP 기준으로 판단한 사건을 규칙 ID나 사건 종류로 찾는다: 스펙아웃 LOT(R-020)·스펙아웃 반복(R-021)·누설 불량 보류 대상(R-022)·보류 LOT의 출하·수기 입고(R-031)·납기 리스크(R-100). 행마다 대상(LOT·설비·파라미터·공정·거래·생산지시·수주)과 판단 값, provenance에 규칙별 근거 SOP 조항. 대상을 모를 때(진단·SOP 위반·이상 대상 찾기) 먼저 쓴다 — 대상을 알면 subject로 좁힌다. 출력은 {rows, provenance(rules·counts·basis), scope, truncated}. 회사·사업장·공장은 입력으로 받지 않고 토큰 클레임에서 주입한다(구현안내서 12.2).", "inputSchema": {"type": "object", "properties": {"rule": {"type": "string", "pattern": "^R-\\d{3}$", "description": "규칙 ID(예: R-022)"}, "kind": {"type": "string", "description": "사건 종류 — 영문(LeakHoldEvent) 또는 한국어(누설 불량 보류 대상)"}, "subject": {"type": "string", "description": "대상 식별자로 좁히기 — LOT·설비·생산지시·거래 ID"}, "limit": {"type": "integer", "minimum": 1, "maximum": 1000, "default": 100}}, "additionalProperties": false}}
   ],
   "ksx-ledger": [
    {
