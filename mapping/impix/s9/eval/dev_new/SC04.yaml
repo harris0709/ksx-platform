@@ -107,9 +107,10 @@
   key: [d]
   tol: 0
   question: "금형온도 상한 초과 알람이 날짜별로 몇 번씩 울렸어?"
+  note: "결정 #57(B3): 질문에 등급 조건이 없으므로 메시지 조건 없이 A101(EQ-003-01) 발생 전체 — 원래 질문 Q-SC04-08과 같은 기준. 기간 없는 집계 = 기준월(B4)"
   sql: |
     select "EventDateTime"::date as d, count(*) as n from ksx."Alarm"
-    where "AlarmID" like '%-ON' and "ErrorCode" = 'EQ-003-01' and "ErrorMessage" like '%(USL 240)%' group by 1 order by 1
+    where "AlarmID" like '%-ON' and "ErrorCode" = 'EQ-003-01' and "EventDateTime" >= '2026-10-01' and "EventDateTime" <= :as_of group by 1 order by 1
 - id: D-SC04-10
   scenario: SC04
   type: 집계
