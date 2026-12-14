@@ -107,11 +107,8 @@ Q-SC05-09:
     where q."OperationID" = 'P200' and q."DefectTypeDetailCode" = 'DIM-OVR' group by 1 order by 1
 Q-SC05-10:
   source: meta
-  kind: table
-  key: [src_code, ksx_code]
-  note: "S2 코드 대응표(xfm.codes)에서 표준에 없어 확장 코드로 둔 불량 코드"
-  sql: |
-    select src_code, ksx_code from xfm.codes where ksx_group = 'DefectTypeDetailCode' and rule = 'ext' order by 1
+  kind: text
+  retired: "결정 #56(2026-12-14): 시스템 통합 관점 질의(표준 명사 매핑·확장(온톨로지 메타)) — 평가는 업무 관점의 조회·집계·진단·추적으로. 측정에서 뺀다(홀드아웃 분할은 그대로)"
 Q-SC05-11:
   source: ledger
   kind: table

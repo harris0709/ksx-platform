@@ -121,30 +121,17 @@ Q-SC02-10:
     select s."LotID", s."OperationID" from ksx."OperationStart" s
     left join ksx."OperationEnd" e using ("LotID", "OperationID") where e."LotID" is null
 Q-SC02-11:
-  source: dq
-  kind: table
-  key: [LotID, OperationID]
-  note: "원장은 S3 규칙 R08b로 완공 시각을 공정검사 시각으로 보정함. 원장만 보면 '없음', 보정 기록(audit)으로 답해야 원천 오류가 드러남"
-  sql: |
-    select row_data->>'LotID' as "LotID", row_data->>'OperationID' as "OperationID", row_data->>'OperationEndTime' as src_end_time
-    from audit.quarantine where rule_id = 'R08b' and run_id = :last_publish
+  source: meta
+  kind: text
+  retired: "결정 #56(2026-12-14): 시스템 통합 관점 질의(이관 데이터 오류·정제(격리) 확인) — 평가는 업무 관점의 조회·집계·진단·추적으로. 측정에서 뺀다(홀드아웃 분할은 그대로)"
 Q-SC02-12:
-  source: dq
-  kind: table
-  key: [LotID, OperationID]
-  note: "원장은 S3 규칙 R07b로 생산수량을 착공 투입으로 보정함(양품 = 투입 − 불량). src_good = 원천 양품(보정 전 생산수량 − 불량)"
-  sql: |
-    select row_data->>'LotID' as "LotID", row_data->>'OperationID' as "OperationID",
-           (row_data->>'ProducedQuantity')::numeric - (row_data->>'DefectQuantity')::numeric as src_good, row_data->>'DefectQuantity' as defect
-    from audit.quarantine where rule_id = 'R07b' and run_id = :last_publish order by 2
+  source: meta
+  kind: text
+  retired: "결정 #56(2026-12-14): 시스템 통합 관점 질의(이관 데이터 오류·정제(격리) 확인) — 평가는 업무 관점의 조회·집계·진단·추적으로. 측정에서 뺀다(홀드아웃 분할은 그대로)"
 Q-SC02-13:
-  source: dq
-  kind: table
-  key: [LotID]
-  note: "원장은 S3 규칙 R04로 오더 참조를 비움(원천 MO260999001)"
-  sql: |
-    select row_data->>'LotID' as "LotID", row_data->>'ProductionOrderID' as src_order
-    from audit.quarantine where rule_id = 'R04' and run_id = :last_publish order by 1
+  source: meta
+  kind: text
+  retired: "결정 #56(2026-12-14): 시스템 통합 관점 질의(이관 데이터 오류·정제(격리) 확인) — 평가는 업무 관점의 조회·집계·진단·추적으로. 측정에서 뺀다(홀드아웃 분할은 그대로)"
 Q-SC02-14:
   source: ledger
   kind: table

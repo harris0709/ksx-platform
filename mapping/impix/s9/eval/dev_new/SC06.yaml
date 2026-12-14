@@ -213,12 +213,10 @@
   type: 진단
   variant: paraphrase
   base: Q-SC06-20
+  question: "고객 클레임 데이터는 표준 명사 어디에 담겨 있어?"
   source: meta
   kind: text
-  question: "고객 클레임 데이터는 표준 명사 어디에 담겨 있어?"
-  rubric:
-    - "표준 반품(Return)·사후서비스 신청에 일부 대응"
-    - "클레임 유형·회신 기한·금액은 표준에 없어 확장 명사 CustomerComplaint에 둠"
+  retired: "결정 #56(2026-12-14): 시스템 통합 관점 질의(표준 명사 매핑·확장(온톨로지 메타)) — 평가는 업무 관점의 조회·집계·진단·추적으로. 측정에서 뺀다(홀드아웃 분할은 그대로)"
 - id: D-SC06-18
   scenario: SC06
   type: 조회

@@ -259,10 +259,4 @@ Q-SC07-19:
 Q-SC07-20:
   source: meta
   kind: text
-  rubric:
-    - "SalesPlan 계획유형·고객·버전(확장 SalesPlanExt)"
-    - "SalesOrderLine 판매단가(확장)"
-    - "Inventory 기준일·LOT·입고일(확장 InventorySnapshot·LotInventory)"
-    - "AvailableInventory 제조오더·점검일(확장)"
-    - "표준원가(확장 StandardCost)"
-  note: "온톨로지·매핑 설명 질문 — 확장(Extension) 목록으로 답한다"
+  retired: "결정 #56(2026-12-14): 시스템 통합 관점 질의(표준 명사 매핑·확장(온톨로지 메타)) — 평가는 업무 관점의 조회·집계·진단·추적으로. 측정에서 뺀다(홀드아웃 분할은 그대로)"

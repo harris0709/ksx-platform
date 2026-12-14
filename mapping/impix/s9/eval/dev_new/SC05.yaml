@@ -117,11 +117,10 @@
   type: 진단
   variant: paraphrase
   base: Q-SC05-10
-  source: meta
-  kind: table
-  key: [src_code]
   question: "표준 불량코드에 없어서 확장 코드로 만든 원천 불량코드는?"
-  sql: select src_code, ksx_code from xfm.codes where ksx_group = 'DefectTypeDetailCode' and rule = 'ext' order by 1
+  source: meta
+  kind: text
+  retired: "결정 #56(2026-12-14): 시스템 통합 관점 질의(표준 명사 매핑·확장(온톨로지 메타)) — 평가는 업무 관점의 조회·집계·진단·추적으로. 측정에서 뺀다(홀드아웃 분할은 그대로)"
 - id: D-SC05-12
   scenario: SC05
   type: 진단

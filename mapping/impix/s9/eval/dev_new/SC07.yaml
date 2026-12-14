@@ -205,12 +205,10 @@
   type: 진단
   variant: paraphrase
   base: Q-SC07-20
+  question: "재고 회전율 계산에 필요한데 표준(Core)에 없어서 확장한 속성은?"
   source: meta
   kind: text
-  question: "재고 회전율 계산에 필요한데 표준(Core)에 없어서 확장한 속성은?"
-  rubric:
-    - "재고 기준일(일 마감 스냅숏) — 확장 InventorySnapshot"
-    - "표준원가 — 확장 StandardCost"
+  retired: "결정 #56(2026-12-14): 시스템 통합 관점 질의(표준 명사 매핑·확장(온톨로지 메타)) — 평가는 업무 관점의 조회·집계·진단·추적으로. 측정에서 뺀다(홀드아웃 분할은 그대로)"
 - id: D-SC07-17
   scenario: SC07
   type: 조회

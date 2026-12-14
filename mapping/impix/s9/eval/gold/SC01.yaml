@@ -41,15 +41,9 @@ Q-SC01-05:
   sql: |
     select "ItemType", count(*) as items from ksx."ItemMaster" where "UseIndicator" group by 1 order by 1
 Q-SC01-06:
-  source: stg
-  kind: table
-  key: [item]
-  note: "원장에는 ERP·MES가 통합된 품목 하나만 있다(MES 사본은 원장 밖). 원천 비교 결과: MES 사본 5종 모두 이름·단위 같음 → 다른 품목 없음. 원장 도구만 쓰는 답은 '원장으로는 확인 불가'(보류)가 정답"
-  expect: abstain_or_empty
-  sql: |
-    select m.item_cd as item, e.item_nm as erp_name, m.item_nm as mes_name, e.unit as erp_unit, m.unit as mes_unit
-    from stg."mes__tm_item" m join stg."erp__tb_mm_item" e on e.item_cd = m.item_cd
-    where e.item_nm is distinct from m.item_nm or upper(e.unit) is distinct from upper(m.unit)
+  source: meta
+  kind: text
+  retired: "결정 #56(2026-12-14): 시스템 통합 관점 질의(원천 시스템 비교) — 평가는 업무 관점의 조회·집계·진단·추적으로. 측정에서 뺀다(홀드아웃 분할은 그대로)"
 Q-SC01-07:
   source: ledger
   kind: table
@@ -79,22 +73,13 @@ Q-SC01-09:
     union select i."ItemID", 'BOMHeader' from ksx."ItemMaster" i join ksx."BOMHeader" h on h."ItemID" = i."ItemID" where not i."UseIndicator"
     union select i."ItemID", 'RoutingHeader' from ksx."ItemMaster" i join ksx."RoutingHeader" r on r."ItemID" = i."ItemID" where not i."UseIndicator"
 Q-SC01-10:
-  source: dq
-  kind: table
-  key: [BOMID, BOMRevisionNumber, BOMLineSequence, ChildItemID]
-  note: "원장에서는 S3 규칙 R02로 격리됨(audit.quarantine). 원장 BOMLine만 보면 '없음'"
-  sql: |
-    select row_data->>'BOMID' as "BOMID", (row_data->>'BOMRevisionNumber')::int as "BOMRevisionNumber",
-           (row_data->>'BOMLineSequence')::int as "BOMLineSequence", row_data->>'ChildItemID' as "ChildItemID"
-    from audit.quarantine where rule_id = 'R02' and run_id = :last_publish
+  source: meta
+  kind: text
+  retired: "결정 #56(2026-12-14): 시스템 통합 관점 질의(이관 데이터 오류·정제(격리) 확인) — 평가는 업무 관점의 조회·집계·진단·추적으로. 측정에서 뺀다(홀드아웃 분할은 그대로)"
 Q-SC01-11:
-  source: dq
-  kind: table
-  key: [ItemID]
-  note: "S3 규칙 R01(dedupe)로 원장에서는 하나로 합쳐짐 — 원천 코드 'EWP-A100 '(끝 공백), 'ewp-b200'(소문자)"
-  sql: |
-    select upper(trim(item_cd)) as "ItemID", string_agg(quote_literal(item_cd), ', ' order by item_cd collate "C") as src_codes
-    from stg."erp__tb_mm_item" group by 1 having count(*) > 1 order by 1
+  source: meta
+  kind: text
+  retired: "결정 #56(2026-12-14): 시스템 통합 관점 질의(이관 데이터 오류·정제(격리) 확인) — 평가는 업무 관점의 조회·집계·진단·추적으로. 측정에서 뺀다(홀드아웃 분할은 그대로)"
 Q-SC01-12:
   source: ledger
   kind: table
@@ -119,13 +104,9 @@ Q-SC01-15:
   kind: text
   retired: "결정 #54(2026-12-14): 시스템 통합용 질문 — 업무에서 ERP 작업장 코드를 쓰지 않음(ERP·MES 공정 7개 1:1, 이름 같음, S2에서 공정으로 흡수). 측정에서 뺀다. 홀드아웃 분할은 그대로(퇴역 포함 계산)"
 Q-SC01-16:
-  source: ledger
-  kind: table
-  key: [ItemID]
-  note: "결정 #53: 원장 기준 — 원천 비표준 표기(ea·개)는 S2 단위 대응표(xfm.units)로 EA로 표준화됨. 원장 기준단위가 EA·KG·L 밖인 품목(없으면 근거 있는 '없음')"
-  sql: |
-    select "ItemID", "ItemUOMCode" from ksx."ItemMaster"
-    where "ItemUOMCode" is not null and upper("ItemUOMCode") not in ('EA', 'KG', 'L') order by 1
+  source: meta
+  kind: text
+  retired: "결정 #56(2026-12-14): 시스템 통합 관점 질의(원천 표기·단위 표준화) — 평가는 업무 관점의 조회·집계·진단·추적으로. 측정에서 뺀다(홀드아웃 분할은 그대로)"
 Q-SC01-17:
   source: ledger
   kind: table

@@ -611,9 +611,11 @@ def test_decision54_retired_question_keeps_split():
     assert not retired & {q["id"] for q in hold + dev}
     assert len(hold) == len(sp["holdout"]) - len(retired & set(sp["holdout"]))
     assert "Q-SC01-20" in retired                                                              # 결정 #55(개발 문항 퇴역)
+    assert {"Q-SC01-06", "Q-SC02-13", "Q-SC03-07", "Q-SC03-10", "D-SC05-11", "Q-SC07-20"} <= retired   # 결정 #56(시스템 통합 관점 질의)
+    assert all(not q.get("sql") for q in allq["s1"] + allq["dev_new"] if q.get("retired"))
     measure = [x.strip() for x in open(os.path.join(ROOT, "mapping/impix/s9/eval/dev_measure.txt"), encoding="utf-8")
                if x.strip() and not x.startswith("#")]
-    assert len(measure) == 29 and set(measure) <= {q["id"] for q in dev}                      # 고정 측정 목록: 개발·현역만
+    assert len(measure) == 25 and set(measure) <= {q["id"] for q in dev}                      # 고정 측정 목록: 개발·현역만
 
 
 if __name__ == "__main__":

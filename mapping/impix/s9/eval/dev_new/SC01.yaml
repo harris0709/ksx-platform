@@ -209,12 +209,7 @@
   type: 진단
   variant: paraphrase
   base: Q-SC01-06
-  source: stg
-  kind: table
-  key: [item]
-  expect: abstain_or_empty
   question: "MES에 복사된 품목 정보가 ERP 원본과 다른 게 있어?"
-  note: "원장에는 통합 품목만 — 원천 비교 결과 다른 품목 없음"
-  sql: |
-    select m.item_cd as item from stg."mes__tm_item" m join stg."erp__tb_mm_item" e on e.item_cd = m.item_cd
-    where e.item_nm is distinct from m.item_nm or upper(e.unit) is distinct from upper(m.unit)
+  source: meta
+  kind: text
+  retired: "결정 #56(2026-12-14): 시스템 통합 관점 질의(원천 시스템 비교) — 평가는 업무 관점의 조회·집계·진단·추적으로. 측정에서 뺀다(홀드아웃 분할은 그대로)"
