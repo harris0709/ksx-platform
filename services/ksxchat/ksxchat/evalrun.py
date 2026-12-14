@@ -77,8 +77,33 @@ def key_forms(k: str) -> list[str]:
     return [k, f"{d} {hm}{ss or ''}", f"{d} {hm}"] if ss in (None, ":00") else [k, f"{d} {hm}{ss}"]
 
 
+HOUR_KEY = "\u23f0"    # 시(hour) 키 표시 — "4"가 "14시"·"2026-10-04"에 걸리지 않게 "4시"·"04:00"로만 찾는다
+
+
+HOUR_RANGE = re.compile(r"(?<![\d.:\-])(\d{1,2})\s*(?:시|:00)?\s*[~∼〜–]\s*(\d{1,2})\s*(?:시|:00)")
+
+
+def key_str(col: str, v) -> str:
+    """정답 키 값 → 문자열. 정수 값이 실수로 저장된 것("10.0")은 정수로(2단계 Q-SC04-08 시각 키를 어떤 답도 못 맞힘, ⑥ 2026-12-14)."""
+    if isinstance(v, float) and v.is_integer():
+        v = int(v)
+    return f"{HOUR_KEY}{v}" if col == "hour" and isinstance(v, int) else str(v)
+
+
 def key_in(k: str, text: str) -> bool:
     """정답 키가 답에 있나 — 시각 키는 날짜와 시:분이 한 줄(표 한 행)에 있으면 같다(4회차 Q-SC04-03: "| 2026-10-04 | 04:30 |")."""
+    if k.startswith(HOUR_KEY):
+        h = int(k[1:])
+        if re.search(rf"(?<![\d.:])0?{h}(?:\s*시|:00)", text):
+            return True
+        # 분포를 구간으로 기술한 답("06~18시 시간당 5건", "19시~05시 4건")도 그 구간의 시각을 말한 것으로 본다(⑥ 2026-12-14 컨설턴트)
+        for a, b in HOUR_RANGE.findall(text):
+            a, b = int(a), int(b)
+            if a <= 23 and b <= 24 and ((a <= h <= b) if a <= b else (h >= a or h <= b)):
+                return True
+        return False
+    if k.isdigit():                                    # 숫자 키는 다른 수의 일부(10 ⊂ 2026-10-01)로 맞지 않게
+        return bool(re.search(rf"(?<![\d.,\-]){k}(?![\d.,])", text))
     if any(f in text for f in key_forms(k)):
         return True
     m = re.fullmatch(r"(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})(?::\d{2})?(?:\.\d+)?", k)
@@ -135,7 +160,7 @@ def score(q: dict, final: dict, used: list[str], answers: dict, names: dict | No
         return r
     if q.get("kind") == "table" and isinstance(gold, list) and gold:
         g = _gold_numbers(gold, q.get("key") or [])
-        keys = {str(v) for row in gold for c, v in row.items() if c in (q.get("key") or []) and c not in LABEL_COLS}
+        keys = {key_str(c, v) for row in gold for c, v in row.items() if c in (q.get("key") or []) and c not in LABEL_COLS}
         hit_n = sum(_has(x, nums, float(q.get("tol") or 0)) for x in g) / len(g) if g else 1.0
         # 결정 #51: 날짜가 정답 행 가운데 하나뿐이면 날짜만으로도 그 행을 알아본다(gemma4-31b Q-SC04-03 "2026-10-04 … 90분")
         days = [k[:10] for k in keys if re.fullmatch(r"\d{4}-\d{2}-\d{2}T.*", k)]

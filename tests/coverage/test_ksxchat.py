@@ -816,6 +816,26 @@ def test_s9_6_ranked_search_and_observed_ids():
 
 
 
+def test_s9_6_q_sc04_08_hour_keys_and_all_grades():
+    """⑥ 2026-12-14 Q-SC04-08: 시각 키가 "10.0"이라 어떤 답도 못 맞히던 채점 결함, 등급 조건 없는 질문은 모든 등급(컨설턴트: 있는 그대로)."""
+    from ksxchat import evalrun as ER
+    assert ER.key_str("hour", 10.0) == ER.HOUR_KEY + "10" and ER.key_str("ItemID", "A1") == "A1" and ER.key_str("level", 2.0) == "2"
+    assert ER.key_in(ER.HOUR_KEY + "4", "04시 5건") and ER.key_in(ER.HOUR_KEY + "4", "| 4시 | 5 |") and ER.key_in(ER.HOUR_KEY + "4", "04:00~05:00")
+    assert not ER.key_in(ER.HOUR_KEY + "4", "14시 5건, 2026-10-04 발생")           # 14시·날짜의 04에 걸리지 않음
+    assert ER.key_in("10", "레벨 10") and not ER.key_in("10", "2026-10-01 발생")
+    gold = [{"hour": float(h), "n": 5.0, "total": 111.0} for h in range(24)]
+    q = {"id": "Q-T", "kind": "table", "key": ["hour"], "tol": 0}
+    rows = "\n".join(f"| {h:02d}시 | 5 |" for h in range(24))
+    r = ER.score(q, {"answer": f"A101 총 111건[R1].\n{rows}", "verified": True}, [], {"Q-T": gold})
+    assert r["answer_ok"] and r["recall_key"] == 1.0
+    band = "A101 총 111건[R1] — 10-02 06시~10-06 18시 매시간 연속. 06~18시 시간당 5건, 19~05시 4건(시간대 편향 없음)."
+    r = ER.score(q, {"answer": band, "verified": True}, [], {"Q-T": [{"hour": float(h), "n": 5.0 if 6 <= h <= 18 else 4.0, "total": 111.0} for h in range(24)]})
+    assert r["answer_ok"] and r["recall_key"] == 1.0                                   # 구간으로 기술한 분포도 인정(자정 넘는 구간 포함)
+    assert not ER.key_in(ER.HOUR_KEY + "3", "06~18시 5건") and not ER.key_in(ER.HOUR_KEY + "3", "2026-10-02~05 발생")
+    sch = json.load(open(os.path.join(ROOT, "services/ksxmcp/schemas/s9_tools.json"), encoding="utf-8"))
+    assert "등급 조건이 없으면 넣지 않는다" in json.dumps(sch, ensure_ascii=False)
+
+
 if __name__ == "__main__":     # 맨 끝에 둔다 — 중간에 두면 그 아래 시험은 스크립트 실행(CI)에서 빠진다
     for name, fn in list(globals().items()):
         if name.startswith("test_"):
