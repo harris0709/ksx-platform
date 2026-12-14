@@ -918,6 +918,18 @@ def test_decision67_q_sc03_17_standard_difference():
     assert not ER.score(q, {"answer": one, "verified": True}, [], gold)["answer_ok"]
     assert ER._has(-7.0, [7.0], 0.5) and not ER._has(7.0, [-7.0], 0.5) and not ER._has(-7.0, [8.0], 0.5)
 
+def test_decision68_model_facing_text_has_no_question_hints():
+    """결정 #68(원칙 D1): 모델에게 가는 AI 지시·도구 설명에 평가 문항의 정답 대상·값(LOT·오더·클레임 번호, 금액, 이상 설비 예시)과 문항용 힌트를 두지 않는다."""
+    import glob
+    import re
+    from ksxchat import pipeline as PL
+    texts = [PL.SYSTEM, PL.NUDGE, PL.FIX, PL.RETRY, PL.FALLBACK]
+    for f in ["services/ksxmcp/schemas/s9_tools.json"] + glob.glob(os.path.join(ROOT, "ontologies/catalog/tools/*.json")):
+        texts.append(open(os.path.join(ROOT, f), encoding="utf-8").read())
+    spec = re.compile(r"\b[EH]26\d{4}[A-Z]\d\b|\bMO26\d{7}\b|\bSO26\d{7}\b|\bCL26\d\d-\d{3}\b|\b(DCM|CNC|LKT|ASM|WSH)-0\d\b|\d{1,3}(,\d{3})+원|결정 #\d+|사이클타임·제어모드")
+    bad = [m.group(0) for t in texts for m in spec.finditer(t) if m.group(0) != "1,234,567원"]   # 형식 예시(가짜 값)는 허용
+    assert not bad, bad
+
 if __name__ == "__main__":     # 맨 끝에 둔다 — 중간에 두면 그 아래 시험은 스크립트 실행(CI)에서 빠진다
     for name, fn in list(globals().items()):
         if name.startswith("test_"):
