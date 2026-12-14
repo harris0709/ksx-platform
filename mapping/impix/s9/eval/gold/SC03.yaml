@@ -212,15 +212,15 @@ Q-SC03-19:
 Q-SC03-20:
   source: ledger
   kind: table
-  key: [window]
+  key: [onset]
   tol: 0.5
-  note: "첫 규격 이탈(06:10) 바로 전 측정(06:00)이 급등 시작점 — 그 전 24시간과 비교"
-  rubric: ["직전 24시간은 정상 범위(점진 상승 징후 없음), 첫 이탈 시점에 급등"]
+  note: "이상 시점(onset) = 첫 규격 이탈(10-02 06:10) 바로 전 측정 — 계단식 급등(237℃)·첫 상한 초과 알람(06:00) 시각. 그 전 24시간의 평균·최대로 '점진 상승 징후 없음'을 판단. 원천 생성 규칙(10-02 06:00부터 +26℃ 계단)과 일치(⑥ 2026-12-14 원천 대조). 급등값은 묻지 않아 채점하지 않음(rubric) — 2단계 5종 모두 오답: 4종은 기준 시각 직전 24시간을 봄, g31은 맞는 구간·값이었으나 검사기가 근거 번호 형식으로 막음"
+  rubric: ["이상 시점(10-02 06:00 전후)을 먼저 찾고 그 전 24시간을 봄", "직전 24시간은 정상 범위(점진 상승 징후 없음)", "(선택) 이상 시점에 계단식 급등(약 237℃)"]
   sql: |
     with f as (
       select min(t."EventDateTime") as t0 from ksx."TraceParameter" t join ksx."EquipmentParameter" p using ("ParameterID")
       where t."ParameterID" = 'DCM-02_MOLD_TEMP' and t."ParameterValue" > p."USL")
-    select 'before_24h' as window, round(avg("ParameterValue"), 1) as avg_v, round(max("ParameterValue"), 1) as max_v
-    from ksx."TraceParameter", f where "ParameterID" = 'DCM-02_MOLD_TEMP' and "EventDateTime" >= f.t0 - interval '24 hours 10 minutes' and "EventDateTime" < f.t0 - interval '10 minutes'
-    union all
-    select 'jump', "ParameterValue", "ParameterValue" from ksx."TraceParameter", f where "ParameterID" = 'DCM-02_MOLD_TEMP' and "EventDateTime" = f.t0 - interval '10 minutes'
+    select f.t0 - interval '10 minutes' as onset, round(avg("ParameterValue"), 1) as avg_v, round(max("ParameterValue"), 1) as max_v
+    from ksx."TraceParameter", f where "ParameterID" = 'DCM-02_MOLD_TEMP'
+      and "EventDateTime" >= f.t0 - interval '24 hours 10 minutes' and "EventDateTime" < f.t0 - interval '10 minutes'
+    group by 1

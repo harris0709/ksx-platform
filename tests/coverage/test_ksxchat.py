@@ -839,6 +839,18 @@ def test_s9_6_q_sc04_08_hour_keys_and_all_grades():
     assert "고장 연동만이면 severity=HIGH" not in src and "등급 조건 없이 모두 센다" in src   # AI 지시가 HIGH 필터를 유도하지 않게(gpt-oss 3회 모두 HIGH)
 
 
+def test_s9_6_q_sc03_20_event_anchored_window():
+    """⑥ 2026-12-14 Q-SC03-20: '이상 전 24시간'은 사건 시점 기준 — 정답 키는 이상 시점, 기준 시각 직전 구간은 평균이 비슷해도 오답."""
+    from ksxchat import evalrun as ER
+    from ksxchat import pipeline as PL
+    gold = {"Q-T": [{"onset": "2026-10-02T06:00:00", "avg_v": 210.0, "max_v": 225.5}]}
+    q = {"id": "Q-T", "kind": "table", "key": ["onset"], "tol": 0.5}
+    ok = "이상이 처음 발생한 2026-10-02 06:00 이전 24시간 — 평균 210.04°C[R2], 최고 225.49°C[R2]. 점진 상승 징후 없음."
+    bad = "2026-10-19 17:00 ~ 2026-10-20 17:00 평균 209.8°C[R1], 최대 225.3°C[R1] — 징후 없음."
+    assert ER.score(q, {"answer": ok, "verified": True}, [], gold)["answer_ok"]
+    assert not ER.score(q, {"answer": bad, "verified": True}, [], gold)["answer_ok"]
+    assert "그 사건 시점이 기준" in open(PL.__file__, encoding="utf-8").read()
+
 if __name__ == "__main__":     # 맨 끝에 둔다 — 중간에 두면 그 아래 시험은 스크립트 실행(CI)에서 빠진다
     for name, fn in list(globals().items()):
         if name.startswith("test_"):
