@@ -264,7 +264,7 @@ Q-SC02-23:
     select l."LotID", 'incoming', pi."ProductIncomingID", pi."InventoryTransactionDate", pi."ItemUnitQuantity", null
     from ksx."Lot" l join ext."ProductIncomingExt" x on x."ProductionOrderID" = l."ProductionOrderID"
     join ksx."ProductIncoming" pi using ("ProductIncomingID", "ProductIncomingSequence")
-    where l."LotState" = 'HOLD' and pi."ItemUnitQuantity" = (l."ProducedQuantity" - l."DefectQuantity")
+    where l."LotState" = 'HOLD' and x."ProductIncomingOriginType" = 'MANUAL'   -- S7 R-031과 같은 근거: 보류 LOT의 생산지시에 출처가 수기인 생산입고(결정 #65, 이전: 수량 일치)
     order by 1, 2
 Q-SC02-24:
   source: ledger

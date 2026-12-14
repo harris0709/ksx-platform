@@ -48,6 +48,7 @@ Q-SC05-04:
   kind: text
   rule: [R-001, R-005, R-020]
   rubric:
+    - "원인 사슬의 각 고리를 근거와 함께 밝힘(금형온도 이상 → 기공 → 누설 → 보류 …) — 기록된 사실과 추론한 사실을 구분(B7)"
     - "DCM-02 금형온도 상승(10-02~06, USL 240℃ 초과)이 출발점"
     - "그 기간에 주조된 하우징 LOT에 기공(CST-POR) 발생"
     - "그 하우징으로 조립한 완제품 LOT에서 누설 불량 급증 → 보류"
@@ -159,7 +160,7 @@ Q-SC05-14:
   kind: table
   key: [LotID]
   tol: 0.1
-  rubric: ["불량률이 높은 LOT은 DCM-02(금형온도 이탈 기간)에서 주조된 하우징을 썼고, 같은 날 다른 LOT은 다른 설비 하우징 — 하우징 주조 설비 차이"]
+  rubric: ["불량률이 높은 LOT은 DCM-02(금형온도 이탈 기간)에서 주조된 하우징을 썼고, 같은 날 다른 LOT은 다른 설비 하우징 — 하우징 주조 설비 차이", "원인 사슬의 각 고리를 근거와 함께 밝힘(금형온도 이상 → 기공 → 누설 → 보류 …) — 기록된 사실과 추론한 사실을 구분(B7)"]
   note: "보류 LOT이 있었던 날(10-03·05·06·07)의 A100 완제품 LOT 비교"
   sql: |
     select pp."LotID", a."OperationStartTime"::date as d, i."LotID" as housing_lot, c."EquipmentID" as cast_eq,
@@ -203,6 +204,7 @@ Q-SC05-17:
   kind: table
   key: [cast_eq]
   tol: 0.02
+  rubric: ["원인 사슬의 각 고리를 근거와 함께 밝힘(금형온도 이상 → 기공 → 누설 → 보류 …) — 기록된 사실과 추론한 사실을 구분(B7)"]
   sql: |
     with g as (
       select pp."LotID" as fg, case when c."EquipmentID" = 'DCM-02' then 'DCM-02' else 'other' end as cast_eq

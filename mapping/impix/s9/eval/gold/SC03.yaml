@@ -16,6 +16,7 @@ Q-SC03-02:
   kind: table
   key: [LotID]
   rule: R-020
+  rubric: ["연결 근거를 밝힘 — 측정값·알람에는 LOT 번호가 없어 같은 설비·같은 시간대로 이은 추론한 사실임(B7)"]
   sql: |
     select distinct s."LotID" from ksx."OperationStart" s join ksx."OperationEnd" e using ("LotID", "OperationID")
     join ksx."TraceParameter" t on t."EquipmentID" = s."EquipmentID" and t."EventDateTime" between s."OperationStartTime" and e."OperationEndTime"
@@ -85,6 +86,7 @@ Q-SC03-08:
   score: [avg_mold_temp, avg_poro_pct, corr_within]
   tol: 0.1
   rubric:
+    - "연결 근거를 밝힘 — 측정값·알람에는 LOT 번호가 없어 같은 설비·같은 시간대로 이은 추론한 사실임(B7)"
     - "금형온도가 높았던 LOT(DCM-02, 10-02~06 주조)에서 기공(D-PORO) 불량이 집중 — 양의 관계"
     - "LOT 수가 적어 인과 단정은 피하고 근거 LOT을 함께 제시"
   note: "결정 #64(B6): 질문이 묻는 값만 채점 · 하우징 LOT별 주조 구간 평균 금형온도와 세척·외관(P300) 검사의 기공 불량률(원천 D-PORO → 표준 CST-POR). 요약: 기공 발생 LOT과 그 외 LOT의 평균 금형온도, 상관계수"
@@ -159,6 +161,7 @@ Q-SC03-14:
   kind: number
   tol: 0.1
   rule: [R-001, R-005]
+  rubric: ["연결 근거를 밝힘 — 측정값·알람에는 LOT 번호가 없어 같은 설비·같은 시간대로 이은 추론한 사실임(B7)"]
   sql: |
     select round(avg(t."ParameterValue"), 1) as avg_mold_temp
     from ksx."ProductionPerformanceItem" i
@@ -184,6 +187,7 @@ Q-SC03-16:
   kind: table
   key: [EventDateTime, LotID]
   tol: 0.01
+  rubric: ["연결 근거를 밝힘 — 측정값·알람에는 LOT 번호가 없어 같은 설비·같은 시간대로 이은 추론한 사실임(B7)"]
   sql: |
     select t."EventDateTime", t."EquipmentID", t."ParameterValue", s."LotID"
     from ksx."TraceParameter" t join ksx."EquipmentParameter" p using ("ParameterID")

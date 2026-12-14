@@ -84,6 +84,7 @@ Q-SC04-07:
   score: []
   tol: 0
   note: "결정 #64(B6): 질문이 묻는 값만 채점"
+  rubric: ["연결 근거를 밝힘 — 측정값·알람에는 LOT 번호가 없어 같은 설비·같은 시간대로 이은 추론한 사실임(B7)"]
   sql: |
     select a."ErrorCode", a."ErrorMessage", count(*) as n
     from ksx."EquipmentState" s join ext."EquipmentStateExt" x using ("EquipmentStateID")

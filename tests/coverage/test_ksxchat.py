@@ -890,6 +890,22 @@ def test_decision64_score_only_what_is_asked():
     a3 = "SETUP 기록 없음. 상태별: RUN 526, NONSCHED 376, IDLE 244, PM 68, DOWN 31[R1]."      # 2단계 q38 Q-SC04-18
     assert ER.score({"id": "Q-V", "kind": "table", "key": ["EquipmentState"], "tol": 0}, {"answer": a3, "verified": True}, [], g3)["answer_ok"]
 
+def test_decision65_recorded_vs_inferred_facts():
+    """결정 #65(원칙 B7): AI 지시는 기록된 사실과 이은 사실(같은 설비·시간대·생산지시, 추론 규칙)을 구분해 근거와 함께 쓰게 하고,
+    Q-SC02-23 정답은 S7 R-031과 같은 근거(보류 LOT의 생산지시에 수기 출처 입고)를 쓴다 — 수량 일치 같은 우연한 근거가 아니라."""
+    sys.path.insert(0, os.path.join(ROOT, "tools", "ksxkg"))
+    from ksxkg import evalset as EV
+    from ksxkg.base import load_config
+    from ksxchat import pipeline as PL
+    assert "무엇으로 이었는지 근거와 함께 밝힌다" in open(PL.__file__, encoding="utf-8").read()
+    allq = EV.load_all(load_config("mapping/impix/s9_plan.yaml", ROOT))
+    q = {x["id"]: x for x in allq["s1"] + allq["dev_new"]}
+    assert "'MANUAL'" in q["Q-SC02-23"]["sql"] and '"ItemUnitQuantity" = (' not in q["Q-SC02-23"]["sql"]
+    rq = open(os.path.join(ROOT, "ontologies/rules/R-031_held_lot_transaction.rq"), encoding="utf-8").read()
+    assert "MANUAL" in rq                                                       # 정답과 추론 규칙이 같은 근거
+    for i in ("Q-SC03-02", "Q-SC04-07", "D-SC04-16", "Q-SC05-04", "Q-SC07-16"):
+        assert any("B7" in r for r in q[i].get("rubric") or []), i
+
 if __name__ == "__main__":     # 맨 끝에 둔다 — 중간에 두면 그 아래 시험은 스크립트 실행(CI)에서 빠진다
     for name, fn in list(globals().items()):
         if name.startswith("test_"):

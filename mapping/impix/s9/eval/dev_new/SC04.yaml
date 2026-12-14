@@ -198,6 +198,7 @@
   key: [EquipmentID, LotID]
   question: "고장 직후 1시간 안에 같은 설비에서 처리를 시작한 LOT이 있어?"
   note: "고장 → 재가동 직후 LOT(품질 확인 대상)"
+  rubric: ["연결 근거를 밝힘 — 측정값·알람에는 LOT 번호가 없어 같은 설비·같은 시간대로 이은 추론한 사실임(B7)"]
   sql: |
     select s."EquipmentID", x."StateEndDateTime" as start, os."LotID"
     from ksx."EquipmentState" s join ext."EquipmentStateExt" x using ("EquipmentStateID")
