@@ -102,7 +102,7 @@ Q-SC02-09:
   kind: table
   key: [ProductionOrderID]
   tol: 0.1
-  note: "제조오더마다의 달성률(대상의 값) — 기간으로 자르면 9월에 시작한 오더의 달성률이 틀어져 기간 제한 없음(결정 #61). 취소·미착수(확정) 오더 제외. MO260925001·MO261008002는 LOT 오더 번호 오류로 실적이 덜 잡힌다"
+  note: "제조오더마다의 달성률(대상의 값) — 기간으로 자르면 9월에 시작한 오더의 달성률이 틀어져 기간 제한 없음(결정 #61). 취소 오더만 제외 — 계획·미착수 오더는 0%로 포함(결정 #62: 취소는 무효 거래라 업무 정의상 대상 아님, 그 밖의 상태는 질문이 말하지 않으면 빼지 않음). MO260925001·MO261008002는 LOT 오더 번호 오류로 실적이 덜 잡힌다"
   sql: |
     with done as (
       select l."ProductionOrderID", sum((e."ProducedQuantity" - e."DefectQuantity")) as good
@@ -111,7 +111,7 @@ Q-SC02-09:
            round(100 * coalesce(d.good, 0) / p."ProductionOrderQuantity", 1) as pct
     from ksx."ProductionOrder" p left join done d using ("ProductionOrderID")
     join ext."ProductionOrderExt" x using ("ProductionOrderID", "ProductionOrderSequence")
-    where x."ProductionOrderStatusCode" in ('COMPLETED', 'IN_PROGRESS') order by 1
+    where x."ProductionOrderStatusCode" <> 'CANCELLED' order by 1   -- 취소(무효)만 제외, 계획·미착수 오더는 달성률 0%로 포함(결정 #62)
 Q-SC02-10:
   source: ledger
   kind: table
