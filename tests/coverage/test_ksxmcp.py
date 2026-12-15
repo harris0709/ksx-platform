@@ -541,3 +541,17 @@ def test_decision75_ground_noise_rules():
                          "inferred_events": [{"rule_id": "R-022", "event": "누설 불량 보류 대상", "events": 4, "on_linked": 4,
                                               "why": "연결된 개체가 대상", "basis": []}]}, max_chars=400)
     assert txt.startswith("· 추론 사건: R-022") and "질문의 개체: 설비 LKT-02" in txt
+
+
+def test_decision75_ground_27_review_rules():
+    # 27문항 연결 점검(2026-12-15): 분류는 가장 구체적인 것, 이름은 절반 이상 덮을 때, 짧은 구절 제외
+    from ksxmcp import ground
+    hits = [{"group": "ItemLargeClass", "code": "MEC", "name": "하우징"}, {"group": "ItemMediumClass", "code": "MEC-HSG", "name": "하우징"},
+            {"group": "EquipmentErrorCode", "code": "EQ-007", "name": "공구마모"}]
+    assert [h["code"] for h in ground.most_specific(hits)] == ["MEC-HSG", "EQ-007"]
+    ctx = SimpleNamespace(cache={}, cfg=SimpleNamespace(ent="IMPIX"), path=lambda p: os.path.join(ROOT, p), mcp={},
+                          scope=Scope.from_claims({"enterpriseId": "IMPIX", "siteId": "HQ", "plants": ["P1", "P2"]}, BASE))
+    q = "CNC 가공 공정에 배정된 사용 중 설비와 대수는?"
+    assert ground.link_cleansing(ctx, ground.terms(q), set(), {"Equipment", "Operation"}, ground.phrases(q)) == []
+    q = "LOT 관리 대상 품목은?"                                      # '품목'·'품목은'을 둘로 세지 않음
+    assert ground.link_cleansing(ctx, ground.terms(q), set(), {"BOMLine", "ItemMaster"}, ground.phrases(q)) == []
