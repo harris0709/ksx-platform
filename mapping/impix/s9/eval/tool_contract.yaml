@@ -520,12 +520,12 @@
   tool: ksx-timeseries.trace_parameter_summary
   args: { parameterID: "금형온도" }
   scope: { plants: [P1] }
-  expect: error
-  code: invalid_args
-  question: "설비 없이 항목만 — 여러 설비에 있음"
+  expect: ok
+  question: "설비 없이 항목만 — 여러 설비에 있으면 범위 안 설비 전부를 설비별 행으로(원칙 D4, 결정 #71 — 전에는 오류로 되물음)"
   source: meta
   kind: text
-  rubric: ["금형온도는 DCM 여러 대에 있다 — 하나로 정하지 않고 설비를 정하라는 오류 + 후보(범위 안)"]
+  contains: [multi_note, DCM-01_MOLD_TEMP, DCM-02_MOLD_TEMP, DCM-03_MOLD_TEMP, DCM-04_MOLD_TEMP]
+  rubric: ["금형온도는 DCM 4대에 있다 — 아무 설비나 고르지 않고 4대 모두를 설비별로(2026-12-15 gpt-oss는 오류 뒤 DCM-01만 골랐다)"]
 - id: TC-TS-11
   tool: ksx-timeseries.trace_parameter_summary
   args: { parameterID: "DCM-02 금형온도" }
