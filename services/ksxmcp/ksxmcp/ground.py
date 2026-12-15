@@ -28,6 +28,8 @@ GENERIC_REL = {"refEnterprise", "refCreator", "refModifier", "refSite", "refPlan
                "refCalendar", "refParentEnterprise", "refPersonnel", "refPersonInCharge", "refDepartmentInCharge",
                "refResponsibleDepartment", "refDivision", "refRequesterDepartment", "refRequesterPersonnel",
                "refApplicationPersonnel", "refCorrectiveActionConfirmor", "refCorrectiveActionRequestIssuer"}
+NOISY_REL = re.compile(r"Closure$|^(component|directComponent|refCommonCodeMaster)$")   # 추론 폐포(A-00x)·BOM 전개(R-002·R-003)
+NAME_SKIP = {"CommonCodeMaster"}               # 코드는 코드 이름 경로(code_hits)로만 — 이름 일치로 코드 노드를 개체로 잡지 않는다
 MASTER_AREA = "기준정보"
 EXTRA_MASTER = {"EquipmentParameter"}          # 생산관리 영역이지만 설비마다 정의된 기준 성격(측정 항목)
 MAX_NEIGHBORS = 20
@@ -92,7 +94,8 @@ def _node(ctx: Context, lab: str, props: dict) -> dict:
     ni = noun_info(ctx).get(lab) or _line_info(noun_info(ctx), lab)
     ident = [str(props.get(p)) for p in ni.get("id_props") or [] if props.get(p) is not None]
     name = props.get(ni.get("name_prop")) if ni.get("name_prop") else None
-    return {"label": lab, "ko": ni.get("ko", ""), "id": "/".join(ident) or props.get("iri", "").rsplit("/", 1)[-1],
+    iri_id = "/".join(props.get("iri", "").rstrip("/").split("/")[-2 if lab.endswith("Line") else -1:])
+    return {"label": lab, "ko": ni.get("ko", ""), "id": "/".join(ident) or iri_id,
             **({"name": name} if name else {})}
 
 
@@ -129,6 +132,10 @@ def link_entities(ctx: Context, question: str, ts: list[str], extra_keys: list[s
     names = [t for t in ts if len(t) >= 2 and not IDTOK.fullmatch(t)]
     codes = code_hits(ctx, ts)
     try:
+        if names:
+            for lab, ni in info.items():
+                if ni["master"] and ni["id_props"] and ni["name_prop"] and lab not in NAME_SKIP:
+                    _name_index(ctx, lab, ni)
         for lab, ni in info.items():
             if not ni["master"] or not ni["id_props"]:
                 continue
@@ -144,14 +151,33 @@ def link_entities(ctx: Context, question: str, ts: list[str], extra_keys: list[s
                               ["id", "g", "p"]):
                     if _in_scope(ctx, r["g"]) and len(found) < MAX_ENTITIES:
                         found[r["id"]] = {**_node(ctx, lab, r["p"] or {}), "via": "ID·코드"}
-            if ni["name_prop"] and names:
-                for r in _name_index(ctx, lab, ni):
+            if ni["name_prop"] and names and lab not in NAME_SKIP:
+                idx = _name_index(ctx, lab, ni)
+                common = _common_words(ctx, names)
+                for r in idx:
                     nm = r["name"] or ""
-                    if any(len(t) >= 2 and t in nm for t in names) and _in_scope(ctx, r["g"]) and len(found) < MAX_ENTITIES:
+                    if any(len(t) >= 2 and t in nm and t not in common for t in names) and _in_scope(ctx, r["g"]) and len(found) < MAX_ENTITIES:
                         found.setdefault(r["id"], {**_node(ctx, lab, r["p"] or {}), "via": "이름"})
     except Exception as e:  # noqa: BLE001 — 그래프가 없거나 실패하면 연결 없이(안내만)
         notes.append(f"속성 그래프 조회 실패 — 개체 연결·관계 확장 없이: {str(e)[:120]}")
     return found, codes
+
+
+def _common_words(ctx: Context, names: list[str]) -> set[str]:
+    """여러 명사의 이름에 두루 나오는 말(공정·관리·팀 …) — 이름 일치에 쓰지 않는다(SOP 제목과 같은 기준, 결정 #75 P1 확인).
+    세 명사 이상의 이름에 나오거나 이름 10개를 넘게 덮는 말. 한 명사 안의 같은 부류 이름(다이캐스팅기 1~4호)은 흔한 말이 아니다."""
+    out = set()
+    for t in names:
+        labs, n = set(), 0
+        for k, v in ctx.cache.items():
+            if k.startswith("ground_names_"):
+                hit = sum(1 for r in v if t in (r.get("name") or ""))
+                if hit:
+                    labs.add(k)
+                    n += hit
+        if len(labs) >= 3 or n > 10:
+            out.add(t)
+    return out
 
 
 def _name_index(ctx: Context, lab: str, ni: dict) -> list[dict]:
@@ -184,7 +210,7 @@ def expand(ctx: Context, ents: dict, notes: list[str]) -> tuple[dict, list[dict]
                 agg = _age(ctx, f"MATCH {pat} WHERE id(a) IN [{ids}] RETURN id(a), label(r), label(b), count(*)",
                            ["a", "r", "l", "n"])
                 for g in agg:
-                    if g["r"] in GENERIC_REL:
+                    if g["r"] in GENERIC_REL or NOISY_REL.search(g["r"]):
                         continue
                     lab = g["l"]
                     bi = info.get(lab) or _line_info(info, lab)
@@ -323,11 +349,14 @@ def ground_question(ctx: Context, question: str, values: list[str] | None = None
     nodes, edges, counts = expand(ctx, ents, notes)
     keys = {_key(n) for n in nodes.values()}
     ids = {n["id"] for n in nodes.values()}
+    direct = {n["id"] for n in ents.values()}           # 정제 결정은 질문이 직접 가리킨 개체로만(확장 개체 A200 → 무관 결정 5건)
     nouns = {n["label"] for n in nodes.values()} | {c.get("label") for c in counts}
     if docs:                                              # 확장된 개체로 문서를 다시 본다
         docs = link_docs(ctx, ts, keys)
     events = link_events(ctx, ts, ids, notes)
-    clean = link_cleansing(ctx, ts, ids, nouns)
+    clean = link_cleansing(ctx, ts, direct, nouns)
+    for i, n in nodes.items():
+        n["direct"] = i in ents
     rows = [{"entities": [n for n in nodes.values() if not n["label"].endswith("Event")],
              "codes": codes, "relations": edges, "records": counts, "documents": docs,
              "inferred_events": events, "cleansing": clean}]
@@ -337,26 +366,33 @@ def ground_question(ctx: Context, question: str, values: list[str] | None = None
 
 
 def render(g: dict, max_chars: int = 3000) -> str:
-    """부분 그래프 → 모델에게 줄 글(해석된 결과 — 개체·관계·출처, 원칙 H3)."""
+    """부분 그래프 → 모델에게 줄 글(해석된 결과 — 개체·관계·출처, 원칙 H3). 근거 출처(추론·정제·SOP)와 질문이 직접 가리킨 개체를
+    먼저 — 글자 상한에 관계 나열이 근거 출처를 밀어내지 않게(P1 PC 확인: 추론 사건 줄이 잘림)."""
     lines = []
-    ents = g.get("entities") or []
-    if ents:
-        lines.append("· 개체: " + "; ".join(f"{e['ko'] or e['label']} {e['id']}" + (f"({e['name']})" if e.get("name") else "")
-                                            for e in ents[:25]))
-    for c in (g.get("codes") or [])[:5]:
-        lines.append(f"· 코드: {c['name']} = 표준 {c['group']} {c['code']}")
-    if g.get("relations"):
-        lines.append("· 관계: " + "; ".join(f"{r['from']} —{r['rel']}→ {r['to']}" for r in g["relations"][:30]))
-    if g.get("records"):
-        lines.append("· 기록(건수): " + "; ".join(f"{r['at']} ← {r['ko'] or r['label']} {r['n']}건" for r in g["records"][:15]))
-    for d in g.get("documents") or []:
-        lines.append(f"· SOP: {d['doc_id']} v{d['version']} 「{d['title']}」 — {' · '.join(d['why'])}")
     for e in g.get("inferred_events") or []:
         lines.append(f"· 추론 사건: {e['rule_id']} {e['event']} {e['events']}건(연결 개체 대상 {e['on_linked']}) — {e['why']}"
                      + (f" · 근거 {', '.join(e['basis'][:2])}" if e.get("basis") else ""))
     for c in g.get("cleansing") or []:
         lines.append(f"· 정제 결정: {c['rule_id']}({c['noun']}, {c['action']}) — {c.get('finding') or c.get('note') or ''}"
                      + (f" → {c['decision']}" if c.get("decision") else "") + f" [{c['why']}]")
+    for d in g.get("documents") or []:
+        lines.append(f"· SOP: {d['doc_id']} v{d['version']} 「{d['title']}」 — {' · '.join(d['why'])}")
+    fmt = lambda e: f"{e['ko'] or e['label']} {e['id']}" + (f"({e['name']})" if e.get("name") else "")   # noqa: E731
+    ents = g.get("entities") or []
+    direct = [e for e in ents if e.get("direct", True)]
+    if direct:
+        lines.append("· 질문의 개체: " + "; ".join(fmt(e) for e in direct[:20]))
+    for c in (g.get("codes") or [])[:5]:
+        lines.append(f"· 코드: {c['name']} = 표준 {c['group']} {c['code']}")
+    more = [e for e in ents if not e.get("direct", True)]
+    if more:
+        lines.append("· 이어진 개체: " + "; ".join(fmt(e) for e in more[:25]))
+    dk = {f"{e['label']}:{e['id']}" for e in direct}
+    rels = sorted(g.get("relations") or [], key=lambda r: (r["from"] not in dk and r["to"] not in dk))
+    if rels:
+        lines.append("· 관계: " + "; ".join(f"{r['from']} —{r['rel']}→ {r['to']}" for r in rels[:25]))
+    if g.get("records"):
+        lines.append("· 기록(건수): " + "; ".join(f"{r['at']} ← {r['ko'] or r['label']} {r['n']}건" for r in g["records"][:12]))
     out = "\n".join(lines)
     return out[:max_chars] + (" …" if len(out) > max_chars else "")
 

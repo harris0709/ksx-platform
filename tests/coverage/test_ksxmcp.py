@@ -518,3 +518,21 @@ def test_decision75_ground_tool_hidden_from_model():
     from ksxmcp import registry
     names = [t["function"]["name"] for t in openai_tools(registry.schemas(ROOT))]
     assert "ksx_ontology__ground_question" not in names and "ksx_ontology__graph_path" in names
+
+
+def test_decision75_ground_noise_rules():
+    # P1 PC 확인(2026-12-15): 흔한 말·폐포 관계·확장 개체의 정제 결정·출력 순서
+    from ksxmcp import ground
+    ctx = SimpleNamespace(cache={"ground_names_Department": [{"name": "공정기술팀"}, {"name": "생산관리팀"}],
+                                 "ground_names_Routing": [{"name": "A100 조립 공정"}],
+                                 "ground_names_Operation": [{"name": "주조 공정"}],
+                                 "ground_names_Equipment": [{"name": f"다이캐스팅기 {i}호"} for i in range(5)]})
+    assert ground._common_words(ctx, ["공정", "다이캐스팅"]) == {"공정"}
+    assert ground.NOISY_REL.search("refParentDepartmentClosure") and ground.NOISY_REL.search("component")
+    assert not ground.NOISY_REL.search("refOperation")
+    txt = ground.render({"entities": [{"label": "Equipment", "ko": "설비", "id": "LKT-02", "direct": True},
+                                      {"label": "Operation", "ko": "공정", "id": "A200", "direct": False}],
+                         "relations": [{"from": f"Department:D{i}", "rel": "refParentDepartment", "to": "Department:D1"} for i in range(200)],
+                         "inferred_events": [{"rule_id": "R-022", "event": "누설 불량 보류 대상", "events": 4, "on_linked": 4,
+                                              "why": "연결된 개체가 대상", "basis": []}]}, max_chars=400)
+    assert txt.startswith("· 추론 사건: R-022") and "질문의 개체: 설비 LKT-02" in txt
