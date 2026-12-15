@@ -1080,27 +1080,27 @@
 "D-SC04-04": [
 {
 "EquipmentID": "ASM-01",
-"pct": 88.03
+"pct": 83.5
 },
 {
 "EquipmentID": "ASM-02",
-"pct": 86.46
+"pct": 79.7
 },
 {
 "EquipmentID": "LKT-01",
-"pct": 55.08
+"pct": 51.49
 },
 {
 "EquipmentID": "LKT-02",
-"pct": 77.56
+"pct": 67.32
 },
 {
 "EquipmentID": "PKG-01",
-"pct": 28.98
+"pct": 26.31
 },
 {
 "EquipmentID": "VIS-01",
-"pct": 62.82
+"pct": 58.12
 }
 ],
 "D-SC04-05": [
@@ -1476,7 +1476,7 @@
 ],
 "D-SC04-21": [
 {
-"pct": 47.68
+"pct": 44.09
 }
 ],
 "D-SC05-01": [
@@ -4014,92 +4014,92 @@
 "Q-SC03-04": [
 {
 "EquipmentID": "ASM-01",
-"collected": 2833.0,
-"expected": 2839.0,
+"collected": 2874.0,
+"expected": 2880.0,
 "missing_pct": 0.21
 },
 {
 "EquipmentID": "ASM-02",
-"collected": 2824.0,
-"expected": 2839.0,
-"missing_pct": 0.53
+"collected": 2865.0,
+"expected": 2880.0,
+"missing_pct": 0.52
 },
 {
 "EquipmentID": "CNC-01",
-"collected": 5665.0,
-"expected": 5678.0,
+"collected": 5747.0,
+"expected": 5760.0,
 "missing_pct": 0.23
 },
 {
 "EquipmentID": "CNC-02",
-"collected": 5667.0,
-"expected": 5678.0,
+"collected": 5749.0,
+"expected": 5760.0,
 "missing_pct": 0.19
 },
 {
 "EquipmentID": "CNC-03",
-"collected": 5655.0,
-"expected": 5678.0,
-"missing_pct": 0.41
+"collected": 5737.0,
+"expected": 5760.0,
+"missing_pct": 0.4
 },
 {
 "EquipmentID": "CNC-04",
-"collected": 5664.0,
-"expected": 5678.0,
-"missing_pct": 0.25
+"collected": 5746.0,
+"expected": 5760.0,
+"missing_pct": 0.24
 },
 {
 "EquipmentID": "CNC-05",
-"collected": 5660.0,
-"expected": 5678.0,
-"missing_pct": 0.32
+"collected": 5742.0,
+"expected": 5760.0,
+"missing_pct": 0.31
 },
 {
 "EquipmentID": "CNC-06",
-"collected": 5660.0,
-"expected": 5678.0,
-"missing_pct": 0.32
+"collected": 5742.0,
+"expected": 5760.0,
+"missing_pct": 0.31
 },
 {
 "EquipmentID": "DCM-01",
-"collected": 8489.0,
-"expected": 8517.0,
-"missing_pct": 0.33
+"collected": 8612.0,
+"expected": 8640.0,
+"missing_pct": 0.32
 },
 {
 "EquipmentID": "DCM-02",
-"collected": 8480.0,
-"expected": 8517.0,
+"collected": 8603.0,
+"expected": 8640.0,
 "missing_pct": 0.43
 },
 {
 "EquipmentID": "DCM-03",
-"collected": 8420.0,
-"expected": 8517.0,
-"missing_pct": 1.14
+"collected": 8543.0,
+"expected": 8640.0,
+"missing_pct": 1.12
 },
 {
 "EquipmentID": "DCM-04",
-"collected": 8492.0,
-"expected": 8517.0,
+"collected": 8615.0,
+"expected": 8640.0,
 "missing_pct": 0.29
 },
 {
 "EquipmentID": "LKT-01",
-"collected": 5658.0,
-"expected": 5678.0,
+"collected": 5740.0,
+"expected": 5760.0,
 "missing_pct": 0.35
 },
 {
 "EquipmentID": "LKT-02",
-"collected": 5658.0,
-"expected": 5678.0,
+"collected": 5740.0,
+"expected": 5760.0,
 "missing_pct": 0.35
 },
 {
 "EquipmentID": "WSH-01",
-"collected": 2827.0,
-"expected": 2839.0,
+"collected": 2868.0,
+"expected": 2880.0,
 "missing_pct": 0.42
 }
 ],
@@ -4114,7 +4114,7 @@
 {
 "ParameterID": "CNC-03_VIB",
 "first_over": "2026-10-14T00:10:00",
-"n": 61.0
+"n": 63.0
 }
 ],
 "Q-SC03-07": [
@@ -4235,71 +4235,71 @@
 "Q-SC04-01": [
 {
 "EquipmentID": "ASM-01",
-"pct": 88.03
+"pct": 83.5
 },
 {
 "EquipmentID": "ASM-02",
-"pct": 86.46
+"pct": 79.7
 },
 {
 "EquipmentID": "CNC-01",
-"pct": 62.71
+"pct": 58.0
 },
 {
 "EquipmentID": "CNC-02",
-"pct": 34.17
+"pct": 32.38
 },
 {
 "EquipmentID": "CNC-03",
-"pct": 34.17
+"pct": 32.38
 },
 {
 "EquipmentID": "CNC-04",
-"pct": 40.65
+"pct": 38.62
 },
 {
 "EquipmentID": "CNC-05",
-"pct": 51.68
+"pct": 47.7
 },
 {
 "EquipmentID": "CNC-06",
-"pct": 51.8
+"pct": 47.79
 },
 {
 "EquipmentID": "DCM-01",
-"pct": 27.19
+"pct": 25.51
 },
 {
 "EquipmentID": "DCM-02",
-"pct": 47.68
+"pct": 44.09
 },
 {
 "EquipmentID": "DCM-03",
-"pct": 42.6
+"pct": 38.91
 },
 {
 "EquipmentID": "DCM-04",
-"pct": 45.66
+"pct": 41.52
 },
 {
 "EquipmentID": "LKT-01",
-"pct": 55.08
+"pct": 51.49
 },
 {
 "EquipmentID": "LKT-02",
-"pct": 77.56
+"pct": 67.32
 },
 {
 "EquipmentID": "PKG-01",
-"pct": 28.98
+"pct": 26.31
 },
 {
 "EquipmentID": "VIS-01",
-"pct": 62.82
+"pct": 58.12
 },
 {
 "EquipmentID": "WSH-01",
-"pct": 70.88
+"pct": 65.65
 }
 ],
 "Q-SC04-02": [
@@ -4729,17 +4729,17 @@
 "Q-SC04-10": [
 {
 "EquipmentID": "CNC-02",
-"idle_h": 79.0,
+"idle_h": 85.9,
 "top_start_hour": 15.0
 },
 {
 "EquipmentID": "CNC-03",
-"idle_h": 74.8,
+"idle_h": 81.6,
 "top_start_hour": 15.0
 },
 {
 "EquipmentID": "CNC-04",
-"idle_h": 70.2,
+"idle_h": 77.0,
 "top_start_hour": 17.0
 }
 ],
@@ -4806,71 +4806,71 @@
 "Q-SC04-15": [
 {
 "EquipmentID": "ASM-01",
-"pct": 92.43
+"pct": 87.45
 },
 {
 "EquipmentID": "ASM-02",
-"pct": 93.41
+"pct": 85.57
 },
 {
 "EquipmentID": "CNC-01",
-"pct": 67.52
+"pct": 62.09
 },
 {
 "EquipmentID": "CNC-02",
-"pct": 35.91
+"pct": 33.94
 },
 {
 "EquipmentID": "CNC-03",
-"pct": 35.91
+"pct": 33.94
 },
 {
 "EquipmentID": "CNC-04",
-"pct": 42.62
+"pct": 40.39
 },
 {
 "EquipmentID": "CNC-05",
-"pct": 55.77
+"pct": 51.16
 },
 {
 "EquipmentID": "CNC-06",
-"pct": 55.91
+"pct": 51.27
 },
 {
 "EquipmentID": "DCM-01",
-"pct": 28.86
+"pct": 26.98
 },
 {
 "EquipmentID": "DCM-02",
-"pct": 51.35
+"pct": 47.21
 },
 {
 "EquipmentID": "DCM-03",
-"pct": 46.48
+"pct": 42.11
 },
 {
 "EquipmentID": "DCM-04",
-"pct": 50.04
+"pct": 45.11
 },
 {
 "EquipmentID": "LKT-01",
-"pct": 58.67
+"pct": 54.61
 },
 {
 "EquipmentID": "LKT-02",
-"pct": 89.51
+"pct": 76.15
 },
 {
 "EquipmentID": "PKG-01",
-"pct": 31.82
+"pct": 28.62
 },
 {
 "EquipmentID": "VIS-01",
-"pct": 67.61
+"pct": 62.2
 },
 {
 "EquipmentID": "WSH-01",
-"pct": 76.21
+"pct": 70.19
 }
 ],
 "Q-SC04-16": [
