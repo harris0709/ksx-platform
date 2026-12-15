@@ -62,7 +62,7 @@ class LLM:
         도구 호출 조각(delta.tool_calls)은 모아서 마지막 message에 넣는다. 추론(reasoning_content)은 버린다."""
         t0 = time.time()
         ttft, usage, finish = None, {}, None
-        content, calls = [], {}
+        content, calls, reasoning = [], {}, 0
         try:
             r = urllib.request.urlopen(self._req(self._body(messages, tools, stream=True, **kw)), timeout=self.timeout)
         except urllib.error.HTTPError as e:
@@ -83,6 +83,7 @@ class LLM:
                 for ch in js.get("choices") or []:
                     d = ch.get("delta") or {}
                     finish = ch.get("finish_reason") or finish
+                    reasoning += len(d.get("reasoning_content") or d.get("reasoning") or "")   # 길이만 센다(G-2b)
                     piece = d.get("content") or ""
                     if piece:
                         if ttft is None:
@@ -104,4 +105,5 @@ class LLM:
             msg["tool_calls"] = [calls[i] for i in sorted(calls)]
             for n, c in enumerate(msg["tool_calls"]):
                 c["id"] = c["id"] or f"call_{n}"
-        yield "message", msg, {"usage": usage, "ttft_ms": ttft, "ms": int((time.time() - t0) * 1000), "finish": finish}
+        yield "message", msg, {"usage": usage, "ttft_ms": ttft, "ms": int((time.time() - t0) * 1000), "finish": finish,
+                         "reasoning_chars": reasoning}

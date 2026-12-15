@@ -1131,3 +1131,43 @@ def test_decision72_business_terms_and_ids():
     assert r["ok"] and "MO260999001" in r["text"] and r["id_fixed"]
     r = check.check("LOT은 E261008B1이며 원천은 erp.tb_pp_mo입니다[R1].", src, "q")
     assert r["ok"] and any("원천 이름" in n for n in r["notes"])                            # 원천 이름은 알림(형식)
+
+
+def test_decision73_empty_after_only_errors_keeps_tools_and_logs_steps():
+    # 원칙 G-2: 6회차 Q-SC03-19 — not_found 뒤 빈 답에 도구를 빼서 회복할 길이 막혔다(빈 답 세 번 → 확정 못함)
+    from ksxchat import pipeline as pl
+
+    class ErrHub(_Hub):
+        async def call(self, srv, tool, args):
+            self.calls.append((srv, tool, args))
+            if args.get("query") == "bad":
+                return {"error": {"code": "not_found", "message": "없음", "suggest": ["good"]}}
+            return await super().call(srv, tool, args)
+
+    import asyncio
+    llm, hub = _LLM([("ksx_docs__search_docs", {"query": "bad"}), "", ("ksx_docs__search_docs", {"query": "good"}),
+                     "문서 SOP-DC-001이 있습니다[R2]."]), ErrHub()
+    p = pl.Pipeline(llm, hub, {"enterprise": "IMPIX", "site": "HQ", "plants": ["P1"]}, "2026-10-20 17:00",
+                    pl.Settings(hints=False, log_dir="/tmp/ksxchat-test"), ROOT)
+
+    async def go():
+        return [ev async for ev in p.run("질문")]
+    fin = asyncio.run(go())[-1]
+    assert fin["verified"] and [c[2]["query"] for c in hub.calls][0] == "bad" and hub.calls[-1][2] == {"query": "good"}
+    assert llm.seen[2][1] is True                                          # 빈 답 뒤에도 도구를 준다
+    assert "아직 성공한 조회가 없습니다" in llm.seen[2][0][-1]["content"] and "not_found" in llm.seen[2][0][-1]["content"]
+    # 성공한 결과가 있으면 지금처럼 도구 없이 답하게 한다
+    fin, llm, _ = _run([("ksx_docs__search_docs", {"query": "a"}), "", "문서 SOP-DC-001이 있습니다[R1]."])
+    assert fin["verified"] and llm.seen[2][1] is False
+    # G-2b: 단계별 종료 사유·추론 길이·호출 수 기록
+    log = fin["metrics"]["step_log"]
+    assert [e["calls"] for e in log[:2]] == [1, 0] and {"finish", "reasoning_chars", "content_chars", "tools"} <= set(log[0])
+
+
+def test_decision73_quantity_is_not_an_identifier_rule_in_prompt():
+    from ksxchat.pipeline import Pipeline
+
+    class H:
+        schemas = {}
+    s = Pipeline(None, H(), {"site": "HQ", "plants": ["P1"]}, "2026-10-20 23:50", ent="IMPIX").system([])
+    assert "숫자+단위" in s and "수량이지 식별자가 아니다" in s

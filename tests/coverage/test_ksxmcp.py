@@ -460,3 +460,24 @@ def test_s9_6_v17_date_only_end_is_inclusive():
     assert timeseries._ts("2026-10-01", "from") == "timestamp '2026-10-01'"
     assert ledger._day("2026-10-20", "to") == "(date '2026-10-20' + 1)"
     assert ledger._day("2026-10-01", "from") == "date '2026-10-01'"
+
+
+def test_decision73_null_optional_args_and_quantity_ids():
+    # 원칙 G-1: 고르지 않은 대안 인자를 null로 적는 모델(gpt-oss 로그 9건) — null은 '주지 않음'
+    from ksxmcp import registry
+    assert registry.drop_nulls({"equipmentID": "LKT-02", "errorCode": None, "open_only": False}) == {"equipmentID": "LKT-02", "open_only": False}
+    sch = {"type": "object", "properties": {"equipmentID": {"type": "string"}, "errorCode": {"type": "string"}},
+           "anyOf": [{"required": ["equipmentID"]}, {"required": ["errorCode"]}], "additionalProperties": False}
+    import jsonschema
+    jsonschema.validate(registry.drop_nulls({"equipmentID": "LKT-02", "errorCode": None}), sch)
+    try:                                                   # 필수(대안 모두) null이면 그대로 오류
+        jsonschema.validate(registry.drop_nulls({"equipmentID": None, "errorCode": None}), sch)
+        raise AssertionError("필수 인자 null이 통과함")
+    except jsonschema.ValidationError:
+        pass
+    # 원칙 G-1b: 숫자+단위는 식별자가 아니다(6회차 Q-SC02-18 lotID="200EA")
+    for v in ("200EA", "200 EA", "50kg", "30분", "1,200개"):
+        assert registry.quantity_as_id({"lotID": v}) == ("lotID", v)
+    for v in ("H261005A1", "EQ-003-01", "MO261005001", "LKT-01 시험압력", "A100", "1100"):
+        assert registry.quantity_as_id({"lotID": v, "parameterID": v}) is None
+    assert registry.quantity_as_id({"limit": "200EA"}) is None              # ID 인자만
