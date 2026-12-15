@@ -622,6 +622,33 @@
   contains: ["\"severity\": \"HIGH\""]
   must_not: ["\"severity\": \"MEDIUM\"", "(USL 240)"]
   rubric: ["12-02 오답(알람 113건)은 경보(MEDIUM)까지 고장으로 센 것 — 고장 연동은 HIGH만"]
+- id: TC-TS-15
+  tool: ksx-timeseries.spec_out_windows
+  args: { parameterID: "금형온도", limit: spec, with_lots: true, from: "2026-10-01", to: "2026-10-20" }
+  scope: { plants: [P1, P2] }
+  expect: ok
+  question: "금형온도 규격 이탈 중에 주조된 하우징 LOT — 설비를 정하지 않으면 범위 안 다이캐스팅기 전부(결정 #71 F-2)"
+  source: meta
+  kind: text
+  contains: [multi_note, DCM-01_MOLD_TEMP, DCM-04_MOLD_TEMP, H261003A1, H261007A1]
+- id: TC-TS-16
+  tool: ksx-timeseries.spec_out_windows
+  args: { parameterID: CNC-03_VIB, limit: control, from: "2026-10-01", to: "2026-10-20" }
+  scope: { plants: [P1] }
+  expect: ok
+  question: "CNC-03 진동 관리상한 초과 횟수 — 기준 시각(10-20 17:00)에서 자른다(결정 #71 F-3)"
+  source: meta
+  kind: text
+  contains: ["\"crossings\": 61", "\"until\": \"2026-10-20 17:00\""]
+- id: TC-TS-17
+  tool: ksx-timeseries.alarm_history
+  args: { errorCode: EQ-003-01, severity: HIGH, as_of: "2026-10-20T17:00:00" }
+  scope: { plants: [P1, P2] }
+  expect: ok
+  question: "금형온도 상한 초과 알람을 HIGH로만 거르면 — 등급 조건 없이 본 건수를 함께(결정 #71 F-6)"
+  source: meta
+  kind: text
+  contains: [all_severities, severity_note, "등급 조건 없이는 111건"]
 - id: TC-TS-05
   tool: ksx-timeseries.trace_parameter_summary
   args: { parameterID: DCM-02_MOLD_TEMP, from: "2026-10-02", to: "2026-10-06" }

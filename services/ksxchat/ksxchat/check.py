@@ -95,6 +95,8 @@ def evidence_numbers(sources: list[dict]) -> set[float]:
             _doc_numbers(s.get("rows"), out)
         _numbers_in(s.get("rows"), out)
         _numbers_in(s.get("provenance"), out)
+        # 도구가 결과에 단 설명 글의 작은 수("±10분 짝짓기")도 도구 출력 — 결정 #71 F-4(⑥ 2026-12-15 gpt-oss Q-SC04-03: 맞는 답이 '10'으로 막힘)
+        _doc_numbers({k: v for k, v in (s.get("provenance") or {}).items() if k != "sql"}, out)
         _numbers_in(s.get("args"), out)
         if not s.get("truncated") or s.get("tool") in RANKED_TOOLS:
             # 잘린 결과의 행 수·열 합계·구성비는 전체 값이 아니다 — ⑥ 2026-12-08 gemma4-12b Q-SC02-13: limit 200에 잘린
@@ -147,9 +149,21 @@ def derived_numbers(rows) -> set[float]:
     return out
 
 
+def _id_strings(sources: list[dict]) -> set[str]:
+    out: set[str] = set()
+    for s in sources:
+        if s.get("error"):
+            continue
+        for r in (s.get("rows") or [])[:500]:
+            if isinstance(r, dict):
+                out |= {v for v in r.values() if isinstance(v, str) and len(v) <= 40}
+    return out
+
+
 def _supported(x: float, pool: set[float]) -> bool:
     for v in pool:
-        for cand in (v, v * 100, v / 100, v / 1000, v / 10000, v / 1e6, v * 1e6 / 1e6):
+        # 시간 단위 환산(초 ↔ 분 ↔ 시간: ÷60·÷3600·×60)도 같은 값 — 결정 #71 F-4(⑥ 2026-12-15 Q-SC04-14: 초 합계를 분으로 쓴 답이 막힘)
+        for cand in (v, v * 100, v / 100, v / 1000, v / 10000, v / 1e6, v / 60, v / 3600, v * 60):
             if cand == 0:
                 continue
             if abs(cand - x) <= max(0.5, abs(cand) * 0.005):       # 반올림·소수 자리 정리 허용(0.5%)
@@ -539,6 +553,11 @@ def _check(text: str, sources: list[dict], question: str = "") -> dict:
     srcs = [sources[c - 1] for c in cited if 1 <= c <= len(sources)]
     pool = pool | verified_arithmetic(text, pool, srcs)        # 결정 #49: 검산되는 계산(차이·비율·곱·합계·시각 간격)
     unsupported = sorted({n for n in nums if not _supported(n, pool)})
+    if unsupported:
+        # 근거에 있는 식별자의 숫자 부분("MO260999001"을 "MO 260999001"로 띄어 씀)은 수량이 아니라 ID — 결정 #71 F-4
+        # (⑥ 2026-12-15 gpt-oss Q-SC02-13: 맞는 LOT 목록이 '260999001'로 막힘). 5자리 이상 정수만
+        ids = " ".join(v for v in _id_strings(sources) if re.search(r"[A-Za-z]", v))
+        unsupported = [n for n in unsupported if not (n == int(n) and n >= 10000 and str(int(n)) in ids)]
     if unsupported:
         problems.append("인용한 근거에 없는 수치: " + ", ".join(f"{n:g}" for n in unsupported[:8]))
     bad = [c for c in cited if c < 1 or c > len(sources)]

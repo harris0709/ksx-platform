@@ -48,10 +48,18 @@ def _gold_numbers(rows: list[dict], key: list[str], score: list[str] | None = No
 DURATION = re.compile(r"(?:(\d+)\s*일\s*)?(\d+)\s*시간\s*(?:(\d+)\s*분)?")
 
 
+HMS = re.compile(r"(?<![\d:-])(?<!\d{4}-\d{2}-\d{2}[ T])(\d{1,3}):(\d{2}):(\d{2}(?:\.\d+)?)(?![\d:])")
+
+
 def duration_numbers(text: str) -> list[float]:
     """"2일 10시간 5분"·"10시간 35분" → 시간·분 합계(58.08시간·3485분). ⑥ 2026-12-10 gemma4-31b Q-SC04-16: 맞는 간격을
     일·시간·분으로 써서 정답 58.1시간을 못 찾음(검사기는 #49로 같은 표기를 이미 검산한다)."""
     out = []
+    for m in HMS.finditer(text):
+        # 기간을 시:분:초로 쓴 값("01:46:14" = 106.2분) — 시각(날짜 뒤)은 빼고. 원칙 C2, 결정 #71 F-5(⑥ 2026-12-15 Q-SC02-05)
+        h, mi, sec = int(m.group(1)), int(m.group(2)), float(m.group(3))
+        mins = h * 60 + mi + sec / 60
+        out += [mins, mins / 60, mins * 60]
     for m in DURATION.finditer(text):
         d, h, mi = (int(x) if x else 0 for x in m.groups())
         if d or mi:

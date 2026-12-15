@@ -127,10 +127,52 @@ def _need_param(ctx: Context, parameterID: str) -> tuple[dict, str | None]:
             return p, note
     sug = [f'{r["ParameterID"]} {r["ParameterName"] or ""}'.strip() for r in cands][:60]
     if hit is None and 1 < len(cands) < len(vis):
-        raise ToolError("invalid_args", f"파라미터 '{parameterID}'이(가) 여럿에 해당 — 설비 ID와 항목 이름을 함께 주세요(예: DCM-02 금형온도). 후보는 suggest",
+        raise ToolError("invalid_args", f"파라미터 '{parameterID}'이(가) 여럿에 해당 — 설비 ID와 항목 이름을 함께(예: LKT-01 시험압력) 또는 항목 이름만(설비 전부). 후보는 suggest",
                         suggest=sug)
-    raise ToolError("not_found", f"파라미터 {parameterID}은(는) 없거나 {_limit(ctx)} — 설비 ID + 항목 이름(예: DCM-02 금형온도)으로",
+    raise ToolError("not_found", f"파라미터 {parameterID}은(는) 없거나 {_limit(ctx)} — 설비 ID + 항목 이름(예: LKT-01 시험압력)으로, 설비를 모르면 항목 이름만(예: 시험압력 — 범위 안 설비 전부)",
                     suggest=sug)
+
+MAX_MULTI = 20
+
+
+def _params_for(ctx: Context, parameterID: str) -> tuple[list[dict], str | None]:
+    """파라미터 하나 또는, 설비 없이 항목만 준 경우(예: "금형온도"·"사이클타임") 범위 안 설비들의 같은 항목 전부(결정 #71, F-2).
+    전에는 '여럿에 해당' 오류만 내서 모델이 아무 설비(DCM-01)나 고르거나 라인 ID(ML01)를 넣었다 — ⑥ 2026-12-15 gpt-oss
+    Q-SC03-02·03-17·03-20. 설비 ID처럼 보이는 글자가 범위 안 설비가 아니면 바꾸지 않는다(not_found 그대로)."""
+    vis = _rows(ctx, 'select "ParameterID", "ParameterName", "EquipmentID" from ksx."EquipmentParameter" order by 1')
+    hit, note, cands = resolve_param(vis, parameterID)
+    if hit:
+        p = _param(ctx, hit["ParameterID"])
+        if p:
+            return [p], note
+    names = {_norm(c.get("ParameterName")) for c in cands}
+    if hit is None and 1 < len(cands) < len(vis) and len(names) == 1 and len(cands) <= MAX_MULTI \
+            and not any(_norm(c["EquipmentID"]) in _norm(parameterID) for c in cands):
+        ps = [p for p in (_param(ctx, c["ParameterID"]) for c in cands) if p]
+        if ps:
+            return ps, (f"{parameterID} → 설비 {len(ps)}대의 같은 항목({cands[0].get('ParameterName') or ''}) 모두: "
+                        + ", ".join(p["ParameterID"] for p in ps))
+    p, note = _need_param(ctx, parameterID)
+    return [p], note
+
+
+def _multi(ctx: Context, ps: list[dict], note: str, one, **kw) -> dict:
+    """같은 항목을 설비마다 조회해 합친다 — 행마다 parameterID·equipment, provenance에 설비별 규격·한계·횟수."""
+    rows, per, cut = [], [], False
+    for p in ps:
+        r = one(ctx, p["ParameterID"], **kw)
+        cut = cut or bool(r.get("truncated"))
+        for x in r.get("rows") or []:
+            rows.append({"parameterID": p["ParameterID"], "equipment": p.get("EquipmentID"), **x})
+        pv = r.get("provenance") or {}
+        per.append({k: pv.get(k) for k in ("parameter", "equipment", "spec", "control", "crossings", "measurements_out",
+                                           "window_count", "other_limit", "cleansing") if pv.get(k) is not None}
+                   | {"rows": len(r.get("rows") or [])})
+    prov = {"store": "원장 TraceParameter·EquipmentParameter(시계열 저장소 대체, S9 D-4)", "parameter_resolved": note,
+            "parameters": per, "until": ctx.as_of or "now",
+            "multi_note": "설비를 정하지 않아 범위 안 설비의 같은 항목을 모두 조회 — 행은 설비(parameterID)별. 어느 설비인지 답에 밝힌다"}
+    return result(rows, prov, ctx.scope.describe(), cut)
+
 
 def _prov(ctx: Context, p: dict, extra: dict) -> dict:
     return {"store": "원장 TraceParameter·EquipmentParameter(시계열 저장소 대체, S9 D-4)", "parameter": p.get("ParameterID"),
@@ -140,9 +182,13 @@ def _prov(ctx: Context, p: dict, extra: dict) -> dict:
 
 def trace_parameter_summary(ctx: Context, parameterID: str, **kw) -> dict:
     f, t = _ts(kw.get("from"), "from"), _ts(kw.get("to"), "to")
-    p, note = _need_param(ctx, parameterID)   # 이름 해석 — 범위 밖·없는 파라미터는 not_found(+ 범위 안 후보)
+    ps, note = _params_for(ctx, parameterID)  # 이름 해석 — 범위 밖·없는 파라미터는 not_found(+ 범위 안 후보), 항목만이면 설비 전부
+    if len(ps) > 1:
+        return _multi(ctx, ps, note, trace_parameter_summary, **kw)
+    p = ps[0]
+    # 기준 시각 뒤의 측정은 '아직 없는' 기록 — 알람·고장 도구와 같이 기준 시각에서 자른다(결정 #71 F-3, ⑥ 2026-12-15 Q-SC03-06 63회 → 정답 61회)
     cond = [f't."ParameterID" = {_lit(p["ParameterID"])}'] + ([f't."EventDateTime" >= {f}'] if f else []) + \
-           ([f't."EventDateTime" < {t}'] if t else [])
+           ([f't."EventDateTime" < {t}'] if t else []) + [f't."EventDateTime" <= {ctx.sql_now()}']
     sql = f"""
 select t."ParameterID" as "parameterID", count(t."ParameterValue") as n, round(avg(t."ParameterValue"), 3) as avg,
        round(min(t."ParameterValue"), 3) as min, round(max(t."ParameterValue"), 3) as max,
@@ -154,7 +200,8 @@ from ksx."TraceParameter" t join ksx."EquipmentParameter" p using ("ParameterID"
 left join ext."EquipmentParameterExt" x using ("ParameterID")
 where {' and '.join(cond)} group by 1"""
     rows = _rows(ctx, sql)
-    return result(rows, _prov(ctx, p, {"from": kw.get("from"), "to": kw.get("to"), **({"parameter_resolved": note} if note else {})}),
+    return result(rows, _prov(ctx, p, {"from": kw.get("from"), "to": kw.get("to"), "until": ctx.as_of or "now",
+                                       **({"parameter_resolved": note} if note else {})}),
                   ctx.scope.describe(), False)
 
 
@@ -165,9 +212,13 @@ def spec_out_windows(ctx: Context, parameterID: str, limit: str = "spec", merge_
     gap = max(1, min(int(merge_gap_minutes), 10080))
     f, t = _ts(kw.get("from"), "from"), _ts(kw.get("to"), "to")
     hi, lo = ('p."USL"', 'p."LSL"') if limit == "spec" else ('x."UCL"', 'x."LCL"')
-    p, note = _need_param(ctx, parameterID)   # 조회 SQL을 만들기 전에 정한다(전에는 받은 글자 그대로 SQL에 넣은 뒤 확인)
+    ps, note = _params_for(ctx, parameterID)  # 조회 SQL을 만들기 전에 정한다(전에는 받은 글자 그대로 SQL에 넣은 뒤 확인)
+    if len(ps) > 1:
+        return _multi(ctx, ps, note, spec_out_windows, limit=limit, merge_gap_minutes=merge_gap_minutes, with_lots=with_lots, **kw)
+    p = ps[0]
     cond = [f't."ParameterID" = {_lit(p["ParameterID"])}', f'(t."ParameterValue" > {hi} or t."ParameterValue" < {lo})'] + \
-           ([f't."EventDateTime" >= {f}'] if f else []) + ([f't."EventDateTime" < {t}'] if t else [])
+           ([f't."EventDateTime" >= {f}'] if f else []) + ([f't."EventDateTime" < {t}'] if t else []) + \
+           [f't."EventDateTime" <= {ctx.sql_now()}']                         # 기준 시각에서 자른다(결정 #71 F-3)
     sql = f"""
 with o as (
   select t."EventDateTime" as t, t."ParameterValue" as v, case when t."ParameterValue" > {hi} then 'high' else 'low' end as side,
@@ -220,7 +271,7 @@ where {' and '.join(cond)} group by 1, 2 order by 1""")
         return result(lots, _prov(ctx, p, {"limit": limit, "windows": rows[:20], "window_count": len(rows),
                                            "lots": "이탈 측정이 그 설비의 LOT 착공~완공 사이에 있던 LOT(S7 R-020과 같은 판단)", **res}),
                       ctx.scope.describe(), False)
-    return result(rows, _prov(ctx, p, {"limit": limit, "merge_gap_minutes": gap,
+    return result(rows, _prov(ctx, p, {"limit": limit, "merge_gap_minutes": gap, "until": ctx.as_of or "now",
                                        "inferred": "S7 R-020(스펙아웃 LOT)은 ksx-ontology에서 — 같은 구간의 LOT", **res}),
                   ctx.scope.describe(), False)
 
@@ -262,6 +313,16 @@ where {' and '.join(cond)} and a."AlarmID" like '%-ON'{f" and y.{chr(34)}AlarmSe
             "as_of": as_of or ctx.as_of or "now", "open_only": bool(open_only)}
     if code_note:
         prov["errorCode_resolved"] = code_note
+    if severity:
+        # 등급으로 거른 경우 등급 조건 없이 본 건수를 함께 — 질문에 없는 등급 조건을 붙인 답을 모델이 스스로 고치게(결정 #71 F-6,
+        # ⑥ 2026-12-15 gpt-oss Q-SC04-08: HIGH만 2건 → 정답 전 등급 111건). 규격·관리한계 도구의 other_limit과 같은 방식
+        allsql = sql.replace(f" and y.{chr(34)}AlarmSeverityCode{chr(34)} = {_lit(str(severity).upper())}", "")
+        by = _rows(ctx, f"select severity, count(*) as n from ({allsql}) z group by 1 order by 1")
+        tot = sum(int(r["n"]) for r in by)
+        if tot > len(rows):
+            prov["all_severities"] = {str(r["severity"]): int(r["n"]) for r in by}
+            prov["severity_note"] = (f"severity={str(severity).upper()}로 {len(rows)}건 — 등급 조건 없이는 {tot}건. "
+                                     "질문에 등급 조건이 없으면 severity 없이 다시 부르거나 전 등급 건수로 답한다")
     if ignored:
         prov["ignored_equipmentID"] = f"{ignored}은(는) 설비 ID가 아님 — 오류 코드로만 조회"
     return result(rows, prov, ctx.scope.describe(), False)

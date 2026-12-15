@@ -931,8 +931,10 @@ def test_decision68_model_facing_text_has_no_question_hints():
     texts = [PL.SYSTEM, PL.NUDGE, PL.FIX, PL.RETRY, PL.FALLBACK]
     for f in ["services/ksxmcp/schemas/s9_tools.json"] + glob.glob(os.path.join(ROOT, "ontologies/catalog/tools/*.json")):
         texts.append(open(os.path.join(ROOT, f), encoding="utf-8").read())
-    spec = re.compile(r"\b[EH]26\d{4}[A-Z]\d\b|\bMO26\d{7}\b|\bSO26\d{7}\b|\bCL26\d\d-\d{3}\b|\b(DCM|CNC|LKT|ASM|WSH)-0\d\b|\d{1,3}(,\d{3})+원|결정 #\d+|사이클타임·제어모드")
-    bad = [m.group(0) for t in texts for m in spec.finditer(t) if m.group(0) != "1,234,567원"]   # 형식 예시(가짜 값)는 허용
+    spec = re.compile(r"\b[EH]26\d{4}[A-Z]\d\b|\bMO26\d{7}\b|\bSO26\d{7}\b|\bCL26\d\d-\d{3}\b|\b(DCM|CNC|LKT|ASM|WSH)-0\d\b|\d{1,3}(,\d{3})+원|결정 #\d+|사이클타임·제어모드|<설비 ID>|<LOT ID>")
+    # 형식 예시(가짜 값)와 결정 #71 F-1의 고정 예시 설비(LKT-01 시험압력 — 이상·정답 대상이 아닌 측정 항목)는 허용. 자리표시(<설비 ID>)는
+    # 모델이 글자 그대로 인자로 보냈다(⑥ 2026-12-15 gpt-oss Q-SC03-19)
+    bad = [m.group(0) for t in texts for m in spec.finditer(t) if m.group(0) not in ("1,234,567원", "LKT-01")]
     assert not bad, bad
 
 if __name__ == "__main__":     # 맨 끝에 둔다 — 중간에 두면 그 아래 시험은 스크립트 실행(CI)에서 빠진다
@@ -1079,3 +1081,18 @@ def test_decision70_recheck_latest_and_question_key(tmp_path):
     got = recheck.latest([str(log)])
     assert len(got) == 1 and got[0]["answer"] == "new"
     assert recheck._key("MES에서는 보류(H)인데 ERP에서 입고·출하된 LOT은?") == recheck._key("MES에서는 보류인데 ERP에서 입고·출하된 LOT은?")
+
+
+def test_decision71_checker_and_scorer_read_values():
+    """결정 #71 F-4·F-5: ID 속 숫자는 수량이 아님, 도구 설명 글의 수(±10분), 초↔분 환산은 근거. 채점은 시:분:초 기간을 분으로 읽는다."""
+    lots = [{"tool": "get_cleansing_history", "rows": [{"lotID": "E261008B1", "src_value": "MO260999001"}]}, {"tool": "x", "rows": [{"a": 1}]}]
+    assert check.check("ERP MO 260999001에 묶인 LOT은 E261008B1입니다[R1].", lots, "q")["ok"]
+    assert not check.check("오더 수량은 260999002개입니다[R1].", lots, "q")["ok"]           # ID와 다른 수는 그대로 막음
+    ef = [{"tool": "equipment_faults", "rows": [{"등록_정지분": 90}], "provenance": {"store": "같은 장비·정지 시작 ±10분 짝짓기"}},
+          {"tool": "x", "rows": [{"a": 1}]}]
+    assert check.check("정지 시작 ±10분 안의 알람과 짝지어 90분 정지를 확인했습니다[R1].", ef, "q")["ok"]
+    sec = [{"tool": "sql_query", "rows": [{"mode": "LOCAL", "seconds": 445740}]}, {"tool": "x", "rows": [{"a": 1}]}]
+    assert check.check("LOCAL 운전은 7,429분입니다[R1].", sec, "q")["ok"]
+    from ksxchat.evalrun import duration_numbers
+    got = duration_numbers("| A200 | 01:46:14 | 2026-10-04 04:30:00 |")
+    assert any(abs(x - 106.23) < 0.05 for x in got) and not any(abs(x - 270) < 0.5 for x in got)   # 시각(04:30)은 기간이 아님

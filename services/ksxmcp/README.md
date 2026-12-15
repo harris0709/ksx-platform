@@ -26,7 +26,7 @@
 docker compose --profile tools build mcp
 docker compose --profile tools run --rm mcp tools                 # 서버·도구 목록
 docker compose --profile tools run --rm mcp kpi-check             # 원장 KPI vs S1 값 → mapping/impix/S9_KPI원장대조.md
-docker compose --profile tools run --rm mcp contract              # 도구 계약 38건 → mapping/impix/S9_도구계약결과.md (Fuseki·AGE·Qdrant·임베딩 필요)
+docker compose --profile tools run --rm mcp contract              # 도구 계약 41건 → mapping/impix/S9_도구계약결과.md (Fuseki·AGE·Qdrant·임베딩 필요)
 docker compose --profile tools run --rm mcp call ksx-kpi.get_kpi '{"kpi":"QM05","period":"2026-10"}' --plants P1
 ```
 
@@ -43,5 +43,5 @@ MCP 클라이언트(stdio) 설정 예 — 클레임은 클라이언트가 검증
 |---|---|---|
 | `tests/coverage/test_ksxmcp.py` | CI verify | 범위 규칙(OPA와 같음)·SQL/SPARQL 사전 거부·KPI 규칙·스키마 = 구현 = 계약 |
 | `python -m ksxmcp kpi-check` | CI s3-load | 원장 KPI 35종 vs S1 값 — 다르면 사유(결정 카드·S3 정제) 필수 |
-| `python -m ksxmcp contract` | CI s3-load | 도구 계약 38건(정답 = 조회 계정 + 세션 범위로 산출한 answers.json) |
+| `python -m ksxmcp contract` | CI s3-load | 도구 계약 41건(정답 = 조회 계정 + 세션 범위로 산출한 answers.json) |
 | `tests/mcp/smoke_stdio.py` | CI s3-load | 서버 5개 stdio 기동·도구 목록·호출, 세션 함수 우회 거부, 클레임 없으면 기동 거부 |
