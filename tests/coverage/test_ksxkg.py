@@ -635,3 +635,13 @@ if __name__ == "__main__":
         if name.startswith("test_"):
             fn()
             print("PASS", name)
+
+
+def test_all_eval_items_pass_structure_check():
+    """평가 세트·도구 계약 모든 항목이 evalset 구조 검사를 통과 — PC에서야 드러나던 누락(TC-TS-15~17 rubric 없음, 2026-12-15)을 여기서 잡는다."""
+    from ksxkg import evalset as EV
+    from ksxkg.base import load_config
+    sets = EV.load_all(load_config("mapping/impix/s9_plan.yaml", ROOT))
+    bad = [(q["id"], m) for name in ("s1", "dev_new", "causal", "isolation", "contract") for q in sets[name]
+           if not q.get("retired") for m in EV.check_item(q)]
+    assert not bad, bad
