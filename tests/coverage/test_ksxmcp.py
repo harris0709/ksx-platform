@@ -530,7 +530,8 @@ def test_decision75_ground_noise_rules():
     ctx = SimpleNamespace(cache={"ground_names_Department": [{"name": "공정기술팀"}, {"name": "생산관리팀"}],
                                  "ground_names_Routing": [{"name": "A100 조립 공정"}],
                                  "ground_names_Operation": [{"name": "주조 공정"}],
-                                 "ground_names_Equipment": [{"name": f"다이캐스팅기 {i}호"} for i in range(5)]})
+                                 "ground_names_Equipment": [{"name": f"다이캐스팅기 {i}호"} for i in range(5)],
+                                 ("kpi_results", "2026-10-20 23:50"): {}})            # 튜플 키(KPI 캐시)가 있어도 깨지지 않음
     assert ground._common_words(ctx, ["공정", "다이캐스팅"]) == {"공정"}
     assert ground.NOISY_REL.search("refParentDepartmentClosure") and ground.NOISY_REL.search("component")
     assert not ground.NOISY_REL.search("refOperation")
