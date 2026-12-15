@@ -411,7 +411,8 @@ def render(g: dict, max_chars: int = 3000) -> str:
     if more:
         lines.append("· 이어진 개체: " + "; ".join(fmt(e) for e in more[:25]))
     dk = {f"{e['label']}:{e['id']}" for e in direct}
-    rels = sorted(g.get("relations") or [], key=lambda r: (r["from"] not in dk and r["to"] not in dk))
+    rels = sorted((r for r in g.get("relations") or [] if "Event:" not in r["from"] and "Event:" not in r["to"]),
+                  key=lambda r: (r["from"] not in dk and r["to"] not in dk))   # 추론 사건은 위 '추론 사건' 줄로(해시 ID 간선은 빼고)
     if rels:
         lines.append("· 관계: " + "; ".join(f"{r['from']} —{r['rel']}→ {r['to']}" for r in rels[:25]))
     if g.get("records"):
