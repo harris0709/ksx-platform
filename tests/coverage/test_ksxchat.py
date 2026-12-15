@@ -28,7 +28,9 @@ def test_check_numbers_and_citations():
     assert not check.check("불량은 1,234건입니다[R1].", [{"rows": []}])["ok"]          # 결과 없이 단정
     # 날짜·시각·ID는 수치로 보지 않는다
     assert check.answer_numbers("2026-10-20 17:00 기준 E261005A1·SO260928001·DCM-02 설비, 2026년 10월") == []
-    assert check.check("기준 2026-10-20, LOT E261005A1은 H261005A1을 투입했습니다[R1].", SRC)["ok"]
+    lots = SRC + [{"rows": [{"LotID": "E261005A1", "ConsumedLotID": "H261005A1"}]}]
+    assert check.check("기준 2026-10-20, LOT E261005A1은 H261005A1을 투입했습니다[R3].", lots)["ok"]       # 날짜·ID는 수치가 아님
+    assert "근거에 없는 식별자: H261005A2" in check.check("LOT E261005A1은 H261005A2를 투입했습니다[R3].", lots)["problems"]   # 결정 #72
 
 
 def test_check_group_separators():
@@ -275,7 +277,7 @@ def test_dictionary_link_and_render():
     assert 'ksx."Lot": LotID(로트식별자)' in txt and "LotState(로트상태){HOLD 보류 [원천 MES LOT_STAT H] | RELEASE 해제 [원천 MES LOT_STAT W]}" in txt
     assert "LotSequenceNo" not in txt and "ProductionOrderID, ProductionOrderSequence → ProductionOrder" in txt
     lot = d.render("Lot", {"sql_tables": {'ksx."Lot"': ["ProducedQuantity", "DefectQuantity"]}})
-    assert "ProducedQuantity(생산수량)[MES cur_qty,ng_qty: 생산수량 = 양품(cur_qty) + 불량(ng_qty)" in lot   # S2 명세의 열 뜻(결정 #48: 표준 정의)
+    assert "ProducedQuantity(생산수량)[MES: 생산수량 = 양품 + 불량" in lot and "cur_qty" not in lot and "tb_" not in lot   # S2 명세의 열 뜻(결정 #48: 표준 정의) — 원천 열·테이블 이름은 빼고(원칙 D5, 결정 #72)
 
 
 def test_pipeline_puts_dictionary_in_system():
@@ -838,10 +840,11 @@ def test_s9_6_q_sc04_08_hour_keys_and_all_grades():
     assert r["answer_ok"] and r["recall_key"] == 1.0                                   # 구간으로 기술한 분포도 인정(자정 넘는 구간 포함)
     assert not ER.key_in(ER.HOUR_KEY + "3", "06~18시 5건") and not ER.key_in(ER.HOUR_KEY + "3", "2026-10-02~05 발생")
     sch = json.load(open(os.path.join(ROOT, "services/ksxmcp/schemas/s9_tools.json"), encoding="utf-8"))
-    assert "등급 조건이 없으면 넣지 않는다" in json.dumps(sch, ensure_ascii=False)
+    al = [t for t in sch["servers"]["ksx-timeseries"] if t["name"] == "alarm_history"][0]
+    assert "severity" not in al["inputSchema"]["properties"] and "by_severity" in al["description"]   # 원칙 D6(결정 #72): 등급 인자 없음
     from ksxchat import pipeline as PL
     src = open(PL.__file__, encoding="utf-8").read()
-    assert "고장 연동만이면 severity=HIGH" not in src and "등급 조건 없이 모두 센다" in src   # AI 지시가 HIGH 필터를 유도하지 않게(gpt-oss 3회 모두 HIGH)
+    assert "고장 연동만이면 severity=HIGH" not in src and "항상 전 등급을 돌려준다" in src   # AI 지시가 HIGH 필터를 유도하지 않게(gpt-oss 3회 모두 HIGH)
 
 
 def test_s9_6_q_sc03_20_event_anchored_window():
@@ -1096,3 +1099,35 @@ def test_decision71_checker_and_scorer_read_values():
     from ksxchat.evalrun import duration_numbers
     got = duration_numbers("| A200 | 01:46:14 | 2026-10-04 04:30:00 |")
     assert any(abs(x - 106.23) < 0.05 for x in got) and not any(abs(x - 270) < 0.5 for x in got)   # 시각(04:30)은 기간이 아님
+
+
+def test_decision72_query_time_is_after_all_records():
+    """결정 #72(원칙 B4 개정): 질의 시점은 원장 마지막 기록 이후 — 기록은 모두 과거. 기간 없는 집계만 가장 최근 월, 사건·이상·진단은
+    원장 전부(기간 인자를 넣지 않음). S1 KPI 기준값 비교만 S1 기준 일시."""
+    import yaml
+    sys.path.insert(0, os.path.join(ROOT, "tools", "ksxkg"))
+    from ksxkg import evalset as EV
+    from ksxkg.base import load_config
+    from ksxchat import pipeline as PL
+    src = open(PL.__file__, encoding="utf-8").read()
+    assert "원장의 마지막 기록 시각" in src and "기간 인자(from·to)를 넣지 말고" in src and "가장 최근 월" in src
+    live = {q["id"]: q for q in EV.load_all(load_config("mapping/impix/s9_plan.yaml", ROOT))["s1"]}
+    assert "'2026-10-01'" not in live["Q-SC03-06"]["sql"]                           # 이상 찾기 — 원장 전부
+    plan = yaml.safe_load(open(os.path.join(ROOT, "mapping", "impix", "s9_plan.yaml"), encoding="utf-8"))
+    assert plan["eval"]["as_of"] == plan["mcp"]["as_of"] and plan["eval"]["as_of"] != "2026-10-20 17:00"   # 질의 시점 = 원장 마지막 기록
+    assert 'as_of=sp["_catalog"]["as_of"]' in open(os.path.join(ROOT, "services", "ksxmcp", "ksxmcp", "kpicheck.py"), encoding="utf-8").read()
+
+
+def test_decision72_business_terms_and_ids():
+    """결정 #72(원칙 D5): 모델에게 가는 글에서 원천 테이블·열 이름을 빼고, 답의 ID는 근거 표기로 고치거나(형식) 근거에 없으면 막는다(사실)."""
+    sys.path.insert(0, os.path.join(ROOT, "services", "ksxmcp"))
+    from ksxmcp.core import business_text, result
+    assert business_text("ERP 생산오더(erp.tb_pp_mo)") == "ERP 생산오더"
+    assert "stat_cd" not in business_text("MES 설비 상태 이력(mes.tb_eqp_stat, stat_cd=3) — 현장")
+    assert business_text("MES IMP1 → P1") == "MES IMP1 → P1"                                   # 원천 코드 대응은 그대로
+    assert "tb_alarm" not in json.dumps(result([], {"store": "MES 알람 이력(mes.tb_alarm)"}, {}), ensure_ascii=False)
+    src = [{"tool": "get_cleansing_history", "rows": [{"lotID": "E261008B1", "src_value": "MO260999001"}]}, {"tool": "x", "rows": [{"a": 1}]}]
+    r = check.check("ERP MO 260999001에 묶인 LOT은 E261008B1입니다[R1].", src, "q")
+    assert r["ok"] and "MO260999001" in r["text"] and r["id_fixed"]
+    r = check.check("LOT은 E261008B1이며 원천은 erp.tb_pp_mo입니다[R1].", src, "q")
+    assert r["ok"] and any("원천 이름" in n for n in r["notes"])                            # 원천 이름은 알림(형식)

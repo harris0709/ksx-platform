@@ -5,7 +5,7 @@
 base: mapping/impix/s8_plan.yaml     # s8 → s7 → s6 → s5: 원장·그래프·벡터 설정을 물려받는다
 
 eval:                                # ② 평가 세트(D-3 A안)
-  as_of: "2026-10-20 17:00"          # S1 기준 일시 — "10월" = 10-01~10-20, 지금 = 이 시각
+  as_of: "2026-10-20 23:50"          # 질의 시점 = 원장 마지막 기록(결정 #72) — 기록은 모두 과거. 기간 없는 집계 = 가장 최근 월(10-01~). S1 기준 일시(17:00)는 KPI 기준값 비교(kpi_catalog as_of)에만
   s1_workbook: mapping/impix/s1/S1_업무질의서_IMPIX.xlsx
   gold: mapping/impix/s9/eval/gold/SC*.yaml          # S1 155건 정답 명세(정답 질의·채점 방식)
   dev_new: mapping/impix/s9/eval/dev_new/*.yaml      # 신규 개발 질문 145건(홀드아웃 바꿔 묻기 금지)
@@ -46,7 +46,7 @@ eval:                                # ② 평가 세트(D-3 A안)
       next: "승인 시 장홍관 표본 확인(홀드아웃 중 무작위 10건 이상)"
 
 mcp:                                 # ③ MCP 도구(services/ksxmcp) — 서버 5개 · 도구 17종(D-4·D-9)
-  as_of: "2026-10-20 17:00"          # 실습 데이터 기준 시각(평가 세트와 같음) — 운영은 비우면 현재 시각
+  as_of: "2026-10-20 23:50"          # 질의 시점 = 원장 마지막 기록(TraceParameter 10-20 23:50, 결정 #72) — 운영은 비우면 현재 시각
   kpi: mapping/impix/s9/kpi_ledger.yaml           # KPI 원장 데이터셋(산식은 S1 kpi_catalog.yaml 그대로)
   s3_plan: mapping/impix/s3_plan.yaml             # 정제 규칙 판단·결정 사유(get_cleansing_history)
   age_graph: ksx_graph

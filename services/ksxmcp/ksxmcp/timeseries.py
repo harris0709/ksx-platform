@@ -280,7 +280,7 @@ SEVERITY = {"HIGH", "MEDIUM", "LOW"}
 
 
 def alarm_history(ctx: Context, equipmentID: str | None = None, open_only: bool = False, as_of: str | None = None,
-                  errorCode: str | None = None, severity: str | None = None, **kw) -> dict:
+                  errorCode: str | None = None, **kw) -> dict:
     if not equipmentID and not errorCode:
         raise ToolError("invalid_args", "equipmentID(설비 ID) 또는 errorCode(알람 오류 코드) 중 하나는 필요")
     ignored = None
@@ -293,8 +293,9 @@ def alarm_history(ctx: Context, equipmentID: str | None = None, open_only: bool 
                         suggest=vis[:40])
     now = _ts(as_of, "as_of") or ctx.sql_now()
     f, t = _ts(kw.get("from"), "from"), _ts(kw.get("to"), "to")
-    if severity and str(severity).upper() not in SEVERITY:
-        raise ToolError("invalid_args", "severity는 HIGH(고장 연동)·MEDIUM·LOW(경보)")
+    # 원칙 D6(결정 #72): 등급으로 거르는 선택 인자를 두지 않는다 — 모델이 질문에 없는 등급(HIGH)을 반복해 걸었다(2단계·12-14·12-15
+    # Q-SC04-08: 전 등급 111건 중 HIGH 2건). 항상 전 등급을 돌려주고 행마다 등급, provenance에 등급별 건수. 고장(HIGH)은 equipment_faults
+    severity = None
     codes, code_note = _error_codes(ctx, errorCode) if errorCode else ([], None)
     cond = ([f'a."EquipmentID" = {_lit(equipmentID)}'] if equipmentID else []) + \
            ([f'a."ErrorCode" in ({", ".join(_lit(c) for c in codes)})'] if codes else []) + [f'a."EventDateTime" <= {now}'] + \
@@ -309,20 +310,15 @@ where {' and '.join(cond)} and a."AlarmID" like '%-ON'{f" and y.{chr(34)}AlarmSe
         sql = f"select * from ({sql}) z where cleared is null"
     rows = _rows(ctx, sql + " order by 4")
     prov = {"store": "원장 Alarm(발생 -ON · 해제 -OFF) ← MES 알람 이력(mes.tb_alarm, 장비 자동) — 등급 HIGH=고장 연동, MEDIUM·LOW=경보",
-            "equipment": equipmentID, "errorCode": errorCode, "severity": severity,
+            "equipment": equipmentID, "errorCode": errorCode,
             "as_of": as_of or ctx.as_of or "now", "open_only": bool(open_only)}
     if code_note:
         prov["errorCode_resolved"] = code_note
-    if severity:
-        # 등급으로 거른 경우 등급 조건 없이 본 건수를 함께 — 질문에 없는 등급 조건을 붙인 답을 모델이 스스로 고치게(결정 #71 F-6,
-        # ⑥ 2026-12-15 gpt-oss Q-SC04-08: HIGH만 2건 → 정답 전 등급 111건). 규격·관리한계 도구의 other_limit과 같은 방식
-        allsql = sql.replace(f" and y.{chr(34)}AlarmSeverityCode{chr(34)} = {_lit(str(severity).upper())}", "")
-        by = _rows(ctx, f"select severity, count(*) as n from ({allsql}) z group by 1 order by 1")
-        tot = sum(int(r["n"]) for r in by)
-        if tot > len(rows):
-            prov["all_severities"] = {str(r["severity"]): int(r["n"]) for r in by}
-            prov["severity_note"] = (f"severity={str(severity).upper()}로 {len(rows)}건 — 등급 조건 없이는 {tot}건. "
-                                     "질문에 등급 조건이 없으면 severity 없이 다시 부르거나 전 등급 건수로 답한다")
+    by = {}
+    for r in rows:
+        by[str(r.get("severity"))] = by.get(str(r.get("severity")), 0) + 1
+    prov["by_severity"] = dict(sorted(by.items()))
+    prov["severity_note"] = "전 등급 — HIGH=고장 연동(장비 정지), MEDIUM·LOW=경보. 질문이 등급을 물으면 by_severity·행의 severity로 답한다"
     if ignored:
         prov["ignored_equipmentID"] = f"{ignored}은(는) 설비 ID가 아님 — 오류 코드로만 조회"
     return result(rows, prov, ctx.scope.describe(), False)

@@ -35,8 +35,53 @@ class ToolError(Exception):
         return {"error": {"code": self.code, "message": self.message, **self.detail}}
 
 
+_SRC_NAME = re.compile(r"\b(?:erp|mes|qms|stg)\.\w+(?:\s*,\s*)?")
+_SRC_ASSIGN = re.compile(r"\s*,?\s*\b[a-z]+(?:_[a-z]+)+\s*=\s*\w+")
+_SRC_ARROW = re.compile(r"\s*←\s*[a-z][a-z_]*(?:\s*[+\-]\s*[a-z][a-z_]*)*\b")
+_SRC_COL = re.compile(r"\s*\((?:=\s*)?[a-z][a-z]*_[a-z_]+\)")
+
+
+def business_text(text: str) -> str:
+    """모델에게 가는 설명 글에서 원천 시스템의 테이블·열 이름을 뺀다 — 원칙 D5(결정 #72): 답은 업무 용어로. 모델은 본 이름을
+    그대로 답에 옮겼다(⑥ 2026-12-15 gpt-oss Q-SC02-13 "ERP tb_pp_mo" — 데이터 사전의 '원천: ERP 생산오더(erp.tb_pp_mo)').
+    시스템 구분(ERP·MES)과 업무 이름은 남기고, 원천 코드 값(A101·IMP1)은 대응표(id_map)로만 준다."""
+    if not isinstance(text, str):
+        return text
+    t = _SRC_NAME.sub("", text)
+    t = _SRC_ARROW.sub("", t)
+    t = _SRC_COL.sub("", t)
+    t = _SRC_ASSIGN.sub("", t)
+    lead = t[:len(t) - len(t.lstrip())]                       # 들여쓰기(사전 항목)는 그대로
+    t = re.sub(r"\s*\(\s*\)", "", t)
+    return lead + re.sub(r"(?<=\S)\s{2,}", " ", t.strip())
+
+
+_SNAKE = re.compile(r"(?<![\w.])(?!ksx_)[a-z]+(?:_[a-z0-9]+)+(?![\w])")
+
+
+def dictionary_text(text: str) -> str:
+    """데이터 사전 항목용 — business_text에 더해 원천 열 이름(소문자 snake: cur_qty·trk_out_id)도 뺀다. 도구 이름(ksx_…)은 둔다."""
+    t = _SNAKE.sub("", business_text(text))
+    t = re.sub(r"\(\s*[,·]\s*", "(", t)
+    t = re.sub(r"\s*[,·]\s*\)", ")", t)
+    t = re.sub(r"\s+([,.)])", r"\1", t)
+    return business_text(t)
+
+
+def _business(obj, key: str = ""):
+    if key in ("sql", "id_map"):
+        return obj
+    if isinstance(obj, str):
+        return business_text(obj)
+    if isinstance(obj, dict):
+        return {k: _business(v, k) for k, v in obj.items()}
+    if isinstance(obj, list):
+        return [_business(v, key) for v in obj]
+    return obj
+
+
 def result(rows: list[dict], provenance: dict | list, scope: dict, truncated: bool = False) -> dict:
-    return {"rows": rows, "provenance": provenance, "scope": scope, "truncated": bool(truncated)}
+    return {"rows": rows, "provenance": _business(provenance), "scope": scope, "truncated": bool(truncated)}
 
 
 # ------------------------------------------------------------------ 범위(클레임 → 정책)

@@ -24,7 +24,7 @@ def run(plan: str, repo: str, out=print) -> bool:
     ctx = core.load(plan, repo, core.claims_for(cfg.ent, (cfg.raw.get("sync") or {}).get("site", "HQ"),
                                                  (cfg.raw.get("mcp") or {}).get("all_plants", ["P1", "P2"])))
     sp = kpi.spec(ctx)
-    res = kpi.compute(ctx)
+    res = kpi.compute(ctx, as_of=sp["_catalog"]["as_of"])   # S1 값과 비교 — S1 기준 일시로(질의 시점은 원장 마지막 기록, 결정 #72)
     s1 = {k["id"]: k for k in json.load(open(ctx.path(sp["s1_values"]), encoding="utf-8"))["kpis"]}
     why = sp.get("expected_diff") or {}
     rows, fails = [], []

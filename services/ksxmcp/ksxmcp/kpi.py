@@ -81,14 +81,15 @@ def _code_rows(ctx: Context, sp: dict, conf: dict) -> tuple[list[str], list[tupl
     return ["grp_cd", "cd", "cd_nm"], sorted(set(rows))
 
 
-def compute(ctx: Context) -> dict:
-    """원장 데이터셋 → S1 산식 → {KPI ID: [행]}. 호출 사용자 범위마다 한 번(같은 프로세스 안에서 캐시)."""
-    key = ("kpi_results",) + tuple(sorted(ctx.scope.session.items()))
-    if key in ctx.cache:
-        return ctx.cache[key]
+def compute(ctx: Context, as_of: str | None = None) -> dict:
+    """원장 데이터셋 → S1 산식 → {KPI ID: [행]}. 호출 사용자 범위마다 한 번(같은 프로세스 안에서 캐시).
+    as_of: 질의 시점(기본 = MCP as_of — 원장 마지막 기록, 결정 #72). S1 기준값 비교(kpicheck)는 S1 기준 일시(카탈로그 as_of)를 넘긴다."""
     sp = spec(ctx)
     cat = sp["_catalog"]
-    as_of = ctx.as_of or cat["as_of"]
+    as_of = as_of or ctx.as_of or cat["as_of"]
+    key = ("kpi_results", as_of) + tuple(sorted(ctx.scope.session.items()))
+    if key in ctx.cache:
+        return ctx.cache[key]
     params = {"as_of": as_of, "as_of_date": as_of[:10], "as_of_ym": as_of[:7]}
     db = sqlite3.connect(":memory:")
     db.create_function("d8", 1, _d8)
