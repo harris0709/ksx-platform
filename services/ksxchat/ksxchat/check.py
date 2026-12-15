@@ -1,8 +1,21 @@
 """답변 검사(구현안내서 12.3·12.4 — 생성 후 검사) — LLM 답변을 사용자에게 확정하기 전에.
 
-  수치 근거   답변의 수치(3자리 이상 또는 소수)가 도구 결과에 있어야 한다(반올림·천 단위 쉼표·퍼센트·단위 환산 허용)
-  인용        수치가 있는 문장에는 근거 번호 [R1]… 가 있어야 하고, 번호는 실제 근거 안이어야 한다
-  근거 없음   도구 결과가 모두 비었거나 오류면 수치를 단정하지 않아야 한다(확인 불가로 답)
+원칙(S9 판단원칙 E1·E2, 결정 #60·#70): 검사기는 **사실 오류만 막는다**. 형식은 고쳐서 통과시키고, 답 하나를 통과시키려는
+예외는 두지 않는다. 아래 규칙마다 처음 드러난 사례를 주석으로 남겼으나(이력), 규칙은 그 사례가 아니라 원칙의 일반 형태다.
+
+  막는 것(사실 오류)
+    F1 근거 없는 수치     답의 수가 인용한 결과(값·행 수·합계·평균·구성비·검산되는 계산)에도, 다른 성공한 결과에도 없다.
+                          인용한 결과에 없는 수(인용이 틀림), 없는 근거 번호, 도구 없이 단정, 빈 결과로 수치 단정
+    F2 오류 결과 인용     오류가 난 조회를 근거로 단정(실패를 실패로 밝히면 면제)
+    F3 근거 없는 '없음'·'전부'  0행 조회 없이 '없음', 원장에 없는 조건 값으로 난 0행, 한계 기준 하나로 본 0행,
+                          잘린 결과를 전부처럼, 유형 미상을 뺀 유형별 목록
+    F4 근거 없는 원인·조치  원인·조치를 단정한 문장이 원인·조치를 담은 결과를 근거로 들지 않음(B7 — 추정은 추론이 아니다)
+    F5 다른 정의의 원천    질문이 뜻하는 업무 정의와 다른 원천으로 답함(생산량·재고·불량 총계·LOT 수율·고장 기준 — 컨설턴트 결정)
+  고치는 것(형식, E1)
+    근거 번호가 빠진 문장 — 그 문장의 수가 성공한 결과에 있으면 번호를 붙인다(attach_citations). 원인 문장은 그 결과의 값을 옮겨 적었을 때
+    인용 표기 차이(【R1】·[R1, R2]·근거 목록의 R1)는 같은 인용으로 읽는다(norm_cites·units)
+  알리는 것(형식, 막지 않음)
+    보완 한 줄(MES·ERP 다른 기준 한 줄, 고장 두 기준 표시) — notes로 남긴다
 
 실패하면 이유를 붙여 한 번 다시 생성하고, 그래도 실패하면 확정하지 않는다(파이프라인이 처리).
 """
@@ -396,7 +409,116 @@ def table_columns_numbers(text: str) -> list[list[float]]:
     return list(cols.values())
 
 
+def _source_pools(text: str, sources: list[dict], question: str) -> tuple[dict[int, set[float]], dict[int, set[float]]]:
+    """성공한 결과마다 → (그 결과에 바로 있는 수: 값·행 수·합계·평균·구성비, 거기에 그 결과의 수로 검산되는 답의 계산을 더한 수)."""
+    asked = set(answer_numbers(question))
+    direct, full = {}, {}
+    for i, s in enumerate(sources):
+        if s.get("error"):
+            continue
+        direct[i + 1] = evidence_numbers([s]) | asked
+        full[i + 1] = direct[i + 1] | verified_arithmetic(text, direct[i + 1], [s])
+    return direct, full
+
+
+def _exact(x: float, pool: set[float]) -> bool:
+    return any(abs(v - x) <= max(abs(v) * 0.005, 0.05) or (v and abs(v * 100 - x) <= max(abs(v * 100) * 0.005, 0.05)) for v in pool)
+
+
+def _insert_cite(text: str, unit: str, cites: list[int]) -> str:
+    """unit(문장 또는 표의 행들) 끝에 [Rn]을 넣는다 — 문장은 끝 문장부호 앞, 표는 마지막 행의 마지막 칸 안."""
+    tag = "".join(f"[R{c}]" for c in cites)
+    last = unit.rstrip().split("\n")[-1]
+    if TABLE_ROW.match(last):
+        i = text.find(last)
+        if i < 0:
+            return text
+        row = last.rstrip()
+        fixed = row[:-1].rstrip() + f" {tag} |" if row.endswith("|") else row + f" {tag}"
+        return text[:i] + fixed + text[i + len(last):]
+    i = text.find(unit)
+    if i < 0:
+        return text
+    m = re.search(r"(\**)([.!?。]?)(\s*)$", unit)
+    cut = m.start() if m else len(unit)
+    return text[:i] + unit[:cut] + tag + unit[cut:] + text[i + len(unit):]
+
+
+def attach_citations(text: str, sources: list[dict], question: str = "") -> tuple[str, list[dict]]:
+    """원칙 E1(결정 #60·#70): 근거 번호가 빠진 문장은 형식 문제 — 그 문장의 수가 성공한 결과에 있으면 그 결과의 번호를 붙인다.
+    - 수치 문장: 질문에 없는 수가 모두 한 결과(또는 수마다 한 결과, 셋까지)로 뒷받침될 때만. 하나라도 어느 결과에도 없으면 붙이지 않는다(F1).
+    - 원인 문장: 원인을 담은 결과의 값(코드·이름 등 3자 이상 글)을 그대로 옮겨 적었을 때만 그 결과를 붙인다(F4는 그대로).
+    - 이미 번호를 단 문장은 고치지 않는다 — 인용한 결과에 없는 수는 인용이 틀린 것(사실 오류).
+    2단계(2026-12-10) 5종의 최종 막힘 52건 중 22건이 '수치 문장에 근거 번호 없음', 23건이 '원인·조치 문장에 근거 번호 없음'."""
+    text = norm_cites(text or "")
+    ok = [i + 1 for i, s in enumerate(sources) if not s.get("error")]
+    if not ok:
+        return text, []
+    if sole_source(sources):
+        return text, []                                  # 성공한 결과가 하나뿐 — 인용 없는 문장도 그 결과를 근거로 읽는다(check와 같음)
+    asked = set(answer_numbers(question))
+    direct, pools = _source_pools(text, sources, question)
+    attached = []
+    for unit, cites in units(text, None):
+        if cites:
+            continue
+        nums = [n for n in answer_numbers(unit) if n not in asked]
+        if not nums:
+            continue
+        # 고르는 순서: 모든 수가 바로(반올림 0.5%) 있는 결과 하나 → 수마다 바로 있는 결과(셋까지) → 검산·허용 오차로 결과 하나 →
+        # 수마다 검산·허용 오차로(셋까지). 허용 오차·검산만으로는 작은 수가 엉뚱한 결과에 우연히 맞는다 — 번호는 바로 있는 결과에 먼저
+        pick = next(([n] for n in ok if all(_exact(x, direct[n]) for x in nums)), None)
+        if pick is None:
+            each = [next((n for n in ok if _exact(x, direct[n])), None) for x in nums]
+            if None not in each and len(set(each)) <= 3:
+                pick = sorted(set(each))
+        if pick is None:
+            pick = next(([n] for n in ok if all(_supported(x, pools[n]) for x in nums)), None)
+        if pick is None:
+            each = [next((n for n in ok if _exact(x, direct[n])), None) or next((n for n in ok if _supported(x, pools[n])), None)
+                    for x in nums]
+            if None not in each and len(set(each)) <= 3:
+                pick = sorted(set(each))
+        if pick:
+            new = _insert_cite(text, unit, pick)
+            if new != text:
+                text = new
+                attached.append({"unit": unit.strip()[:60], "cites": pick, "why": "수치"})
+    for sent, cites in units(text, None, inherit=False):
+        body = CITE.sub("", sent)
+        if cites or TABLE_ROW.match(sent) or not CAUSE.search(CAUSE_CODE.sub(" ", body)) or NO_CLAIM.search(body) or HEDGE.search(body):
+            continue
+        for n in ok:
+            s = sources[n - 1]
+            if not _reason_source(s, False):
+                continue
+            # 원인을 담은 값의 낱말(원인 코드·원인 이름) — 식별자(…ID·설비·LOT) 열은 빼서, 대상 이름만 같은 결과에 붙지 않게
+            words = {w for r in (s.get("rows") or [])[:200] if isinstance(r, dict) for k, v in r.items()
+                     if isinstance(v, str) and not re.search(r"(?i)id$|equipment|lot|item|plant|order|시각|time|date", str(k))
+                     for w in re.split(r"[\s,/()·:;]+", v) if len(w) >= 2 and not re.fullmatch(r"[\d\-:T.]+", w)}
+            if any(w in body for w in words):
+                new = _insert_cite(text, sent, [n])
+                if new != text:
+                    text = new
+                    attached.append({"unit": sent.strip()[:60], "cites": [n], "why": "원인 값"})
+                break
+    return text, attached
+
+
+NOTE_ONLY = re.compile(r"한 줄이 없음|표시가 없음")    # 보완 한 줄·기준 표시 — 형식(알림), 사실 오류가 아니다(E1)
+
+
 def check(text: str, sources: list[dict], question: str = "") -> dict:
+    """→ {ok, problems[](막음 — 사실 오류), notes[](알림 — 형식), text(근거 번호를 붙인 답), attached[], numbers, unsupported[], cited[]}."""
+    text, attached = attach_citations(text, sources, question) if (text or "").strip() else (text, [])
+    r = _check(text, sources, question)
+    notes = [p for p in r["problems"] if NOTE_ONLY.search(p)]
+    r["problems"] = [p for p in r["problems"] if not NOTE_ONLY.search(p)]
+    r.update(ok=not r["problems"], notes=notes, text=text, attached=attached)
+    return r
+
+
+def _check(text: str, sources: list[dict], question: str = "") -> dict:
     """→ {ok, problems[], numbers, unsupported[], cited[]}. 질문에 있는 수치(예: 관리상한 3.5mm/s)는 근거로 친다."""
     problems = []
     if not (text or "").strip():
@@ -626,6 +748,9 @@ CAUSE = re.compile(r"원인|때문|탓|기인|(?:로|으로)\s*인(?:해|한)|�
 ADVICE = re.compile(r"권장|권고|좋겠|바랍니다|필요합니다|해야\s*합니다|하십시오|조치(?:가|를|로|는|해|하)|개선(?:이|을|하|해)|대책|점검(?:을|이)?\s*(?:하|권|필요)")
 NO_CLAIM = re.compile(r"확인(?:된|되지)[^.。]*(?:원인|조치|대안)[^.。]*없|(?:원인|조치|대안)[^.。]*확인되지\s*않|(?:원인|조치|대안)[^.。]*알\s*수\s*없|근거가\s*없|다음과\s*같|아래와\s*같|아래\s*표|:\s*$|\?\s*$")   # 단정하지 않거나 뒤의 근거 있는 항목을 이끄는 문장 · 되묻는 문장("…조회해 보시겠어요?" — ⑥ 2026-12-10 qwen3.8 Q-SC03-06, v1.6)
 # 원인 코드를 옮겨 적은 말("등록 기준 원인(EQ-006 자재부족)")은 원인 추정이 아니라 기록된 값 — ⑥ 2026-12-10 qwen3.6 Q-SC04-03(v1.6)
+# 단정하지 않는 문장의 일반 형태(E2 — 사례별 예외 대신): 조건·가정("…하려면", "만약 …"), 더 조회할 것을 제안하는 문장
+# ("추가 조회가 필요합니다", "함께 조회해 보시겠어요"). 2단계(2026-12-10) 5종 막힘 23건 중 이 형태가 다수 — 사실을 단정하지 않는다
+HEDGE = re.compile(r"려면|만약|(?:추가|별도|함께|더)\s*(?:의\s*)?(?:적인\s*)?[^.。]{0,20}(?:조회|검색|확인|분석|대조)[^.。]{0,20}(?:필요|보시|하시|권|바랍)|조회해\s*보시")
 CAUSE_CODE = re.compile(r"원인\s*(?:코드\s*)?[(（]?\s*[A-Z]{2,4}-\d{2,3}(?:-\d{1,3})?")
 REASON_TOOLS = {"search_docs", "get_clause", "explain_inference", "find_inferred_events", "equipment_faults", "alarm_history", "get_lot_genealogy",
                 "find_affected_orders", "production_output", "lot_quantity", "defect_breakdown", "get_cleansing_history",
@@ -652,7 +777,7 @@ def claim_problems(text: str, sources: list[dict]) -> list[str]:
     out = []
     for sent, cites in units(text, None, inherit=False):
         body = CITE.sub("", sent)
-        if not body.strip() or NO_CLAIM.search(body):
+        if not body.strip() or NO_CLAIM.search(body) or HEDGE.search(body):
             continue
         advice, cause = bool(ADVICE.search(body)), bool(CAUSE.search(CAUSE_CODE.sub(" ", body)))
         if not (advice or cause):

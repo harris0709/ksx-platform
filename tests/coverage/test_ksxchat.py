@@ -21,7 +21,8 @@ def test_check_numbers_and_citations():
     assert check.check("A200 불량금액은 6.84백만 원입니다[R1].", SRC)["ok"]            # 단위 환산·반올림
     bad = check.check("A200 불량금액은 7,200,000원입니다[R1].", SRC)
     assert not bad["ok"] and bad["unsupported"] == [7200000.0]
-    assert not check.check("A200 불량금액은 6,837,719원입니다.", SRC)["ok"]              # 근거 번호 없음
+    fixed = check.check("A200 불량금액은 6,837,719원입니다.", SRC)                      # 근거 번호 없음 — 수가 결과에 있으면 붙여 통과(E1, #70)
+    assert fixed["ok"] and fixed["text"] == "A200 불량금액은 6,837,719원입니다[R1]." and fixed["attached"][0]["cites"] == [1]
     assert not check.check("6,837,719원입니다[R3].", SRC)["ok"]                         # 없는 근거 번호
     assert check.check("확인된 데이터가 없습니다[R1].", [{"rows": []}])["ok"]          # '없음'은 성공한 0행 + 근거 번호(2-2)
     assert not check.check("불량은 1,234건입니다[R1].", [{"rows": []}])["ok"]          # 결과 없이 단정
@@ -378,7 +379,8 @@ def test_fault_question_source_views():
     r = c("DCM-02 고장은 113건입니다[R1].", [alarms], "DCM-02 고장과 에러코드는?")           # 12-02 사례 — 알람만
     assert not r["ok"] and any("함께" in p for p in r["problems"])
     assert c("등록 기준 2건, 알람 기준 2건입니다[R1].", [faults], "DCM-02 고장과 에러코드는?")["ok"]
-    assert not c("고장 2건입니다[R1].", [faults], "DCM-02 고장과 에러코드는?")["ok"]            # 기준 표시 없음
+    r = c("고장 2건입니다[R1].", [faults], "DCM-02 고장과 에러코드는?")                       # 기준 표시 없음 — 알림(형식, E1 #70)
+    assert r["ok"] and any("표시가 없음" in n for n in r["notes"])
     assert c("고장 연동 알람은 113건입니다[R1].", [alarms], "DCM-02 고장 알람은 몇 번 울렸어?")["ok"]   # 알람을 물음
     assert c("정지 등록은 4건입니다[R1].", [state], "DCM-02 고장 정지시간은?")["ok"]           # 등록 기준을 물음
     assert not c("고장은 113건입니다[R1].", [alarms], "DCM-02 고장 정지시간은?")["ok"]
@@ -395,7 +397,8 @@ def test_production_quantity_view():
     assert c("10월 EWP-A100은 7,600개입니다[R1]. ERP 생산입고 기준으로는 7,200개입니다[R2].", [mes, erp], q)["ok"]
     r = c("10월 EWP-A100은 7,200개입니다[R1].", [erp], q)
     assert not r["ok"] and any("완공 양품" in p for p in r["problems"])                 # ERP 입고를 기준으로 답함
-    assert not c("10월 EWP-A100은 7,600개입니다[R1].", [mes], q)["ok"]                      # ERP 한 줄 없음
+    r = c("10월 EWP-A100은 7,600개입니다[R1].", [mes], q)                                     # ERP 한 줄 없음 — 알림(형식, E1 #70)
+    assert r["ok"] and any("한 줄이 없음" in n for n in r["notes"])
     assert c("10월 생산입고는 7,200개입니다[R1].", [erp], "10월 EWP-A100 생산입고 수량은?")["ok"]   # 원천을 직접 물음
     # 2026-12-04 보완: MES 공정실적은 현장관리용, ERP 생산입고는 재고·원가 확정용 — 재고·원가 용도면 ERP가 기준
     qc = "10월 원가 마감용 EWP-A100 생산 수량은 몇 개야?"
@@ -638,7 +641,9 @@ def test_round2_citation_scope():
     assert check.check("USL 240 °C 초과 구간에 주조된 LOT은 2개입니다【R1】", so, "q")["ok"]               # Q-SC03-02 전각 괄호
     assert check.norm_cites("값[R1, R2] 그리고 【R3】") == "값[R1][R2] 그리고 [R3]"
     two = [{"tool": "a", "rows": [{"v": 777}]}, {"tool": "b", "rows": [{"v": 999}]}]
-    assert "인용한 근거에 없는 수치: 777" in check.check("값은 777입니다.\n\n다른 값은 999입니다[R2].", two, "q")["problems"]
+    r = check.check("값은 777입니다.\n\n다른 값은 999입니다[R2].", two, "q")      # 번호 없는 수가 다른 결과에 있으면 그 번호를 붙인다(E1, #70)
+    assert r["ok"] and r["text"].startswith("값은 777입니다[R1].")
+    assert "인용한 근거에 없는 수치: 777" in check.check("값은 777입니다[R2].\n\n다른 값은 999입니다[R2].", two, "q")["problems"]   # 틀린 인용은 막음
     ef = [{"tool": "equipment_faults", "rows": [{"원인코드": "EQ-003", "정지분": 90}]}]
     r = check.check("DCM-02는 90분 정지했습니다[R1]. 금형 냉각수 부족 때문으로 보입니다.", ef, "DCM-02 정지 원인은?")
     assert not r["ok"]                                                                          # 짐작한 원인은 옆 인용에 묻어가지 않는다
@@ -745,9 +750,9 @@ def test_s9_6_cite_only_line_covers_table():
          "| CON-3P | 1 EA | 10 |\n| BOX-EWP | 0.1 EA | 40 |\n\n[R1][R2]")
     r = check.check(t, src)
     assert not any("근거 번호 없음" in p for p in r["problems"]), r["problems"]
-    # 인용 줄이 없으면 여전히 막는다
+    # 인용 줄이 없으면 표의 수가 있는 결과 번호를 표에 붙여 통과(E1, #70) — 수마다 다른 결과(R1·R2)
     r = check.check(t.replace("\n\n[R1][R2]", ""), src)
-    assert any("근거 번호 없음" in p for p in r["problems"]), r["problems"]
+    assert r["ok"] and r["attached"] and "| 40 [R" in r["text"], r
 
 
 def test_s9_6_truncated_count_is_not_total():
@@ -961,7 +966,8 @@ def test_s9_6_v16_stage2_false_blocks():
           {"tool": "alarm_history", "rows": []}]
     t = "시간대별 평균 추이 — 상승 추세 없음[R1]:\n\n| 시간대 | 평균 |\n|---|---|\n| 10/19 17:00 | 208.6 |\n| 10/20 08:00 | 215.4 |\n\n알람은 0건입니다[R2]."
     assert not any("근거 번호 없음" in p for p in check.check(t, tp)["problems"]), check.check(t, tp)["problems"]
-    assert not check.check(t.replace("[R1]:", ":"), tp)["ok"]          # 머리 줄에 인용이 없으면 표의 수는 근거를 못 찾는다
+    r = check.check(t.replace("[R1]:", ":"), tp)                       # 머리 줄에 인용이 없으면 표의 수가 있는 결과 번호를 붙인다(E1, #70)
+    assert r["ok"] and "| 215.4 [R1] |" in r["text"], r
     # ⑤ 원인 코드를 옮겨 적은 문장은 원인 추정이 아니다 — qwen3.6 Q-SC04-03
     f = [{"tool": "equipment_faults", "rows": [{"등록원인": "EQ-006", "알람원인": "EQ-001-01"}]}]
     assert not check.claim_problems("10-07 고장: 등록 기준 원인(EQ-006 자재부족)과 알람 기준 원인(EQ-001-01 비상정지 발생)이 다릅니다. "
@@ -1035,3 +1041,36 @@ def test_s9_6_v18_retry_empty_is_asked_again_and_bare_small_numbers():
     src = [{"tool": "sql_query", "rows": rows}]
     assert check.check("- E261005A1: 생산수량 191, 불량수량 17, 양품수량 174 [R1]", src)["ok"]
     assert not check.check("- E261005A1: 생산수량 191, 불량수량 17, 양품수량 170 [R1]", src)["ok"]   # 계산이 틀리면 막힌다
+
+
+def test_decision70_checker_blocks_facts_fixes_format():
+    """결정 #70(원칙 E1·E2): 근거 번호 누락은 고쳐 통과, 사실 오류(어디에도 없는 수·틀린 인용·근거 없는 원인)는 막는다,
+    조건·추가 조회 제안 문장은 단정이 아니다."""
+    src = [{"tool": "sql_query", "rows": [{"EquipmentID": "CNC-03", "fails": 4}]},
+           {"tool": "equipment_faults", "rows": [{"EquipmentID": "CNC-03", "원인": "EQ-004-02 공구마모", "start": "2026-10-07 06:10"}]}]
+    q = "CNC-03 고장은?"
+    r = check.check("CNC-03은 10월에 4건 고장났습니다.\n\n고장 원인은 EQ-004-02 공구마모입니다[R2].", src, q)
+    assert r["ok"] and "4건 고장났습니다[R1]." in r["text"], r                      # 수가 R1에 있음 → [R1]
+    r = check.check("CNC-03은 10월에 7건 고장났습니다.\n\n원인은 공구마모입니다[R2].", src, q)
+    assert not r["ok"] and any("근거 번호 없음" in p or "근거에 없는" in p for p in r["problems"])   # 어디에도 없는 수(F1)
+    r = check.check("CNC-03은 10월에 4건 고장났습니다[R2].\n\n원인은 공구마모입니다[R2].", src, q)
+    assert not r["ok"] and r["unsupported"] == [4.0]                                 # 번호를 단 결과에 없는 수 — 틀린 인용(F1), 고치지 않음
+    r = check.check("CNC-03은 10월에 4건 고장났습니다[R1].\n\n공구마모 때문에 고장이 났습니다.", src, q)
+    assert r["ok"] and "공구마모 때문에 고장이 났습니다[R2]." in r["text"], r       # 원인 결과의 값을 옮긴 원인 문장 → [R2]
+    r = check.check("CNC-03은 10월에 4건 고장났습니다[R1].\n\n작업자 숙련도 부족 때문입니다.", src, q)
+    assert not r["ok"] and any("원인" in p for p in r["problems"])                   # 근거 없는 원인(F4)
+    for t in ("원인을 확인하려면 설비 상태·알람 이력을 함께 조회해 보시겠어요?", "상세 원인은 별도 문서 검색이 필요합니다."):
+        assert check.check("CNC-03은 10월에 4건 고장났습니다[R1].\n\n" + t, src, q)["ok"], t   # 단정하지 않는 문장
+
+
+def test_decision70_recheck_latest_and_question_key(tmp_path):
+    """결정 #70 재검사: 모델·질문마다 가장 늦은 기록, 질문 문구는 괄호 속 원천 코드를 빼고 맞춘다(#66 전후 문구)."""
+    from ksxchat import recheck
+    log = tmp_path / "c.jsonl"
+    recs = [{"at": "2026-12-10T01:00:00", "question": "q1", "tools": [{"n": 1}], "metrics": {"model": "m"}, "answer": "old"},
+            {"at": "2026-12-10T06:00:00", "question": "q1", "tools": [{"n": 1}], "metrics": {"model": "m"}, "answer": "new"},
+            {"at": "2026-12-10T07:00:00", "question": "q1", "tools": None, "metrics": {"model": "m"}, "answer": "LLM 오류"}]
+    log.write_text("\n".join(json.dumps(r, ensure_ascii=False) for r in recs), encoding="utf-8")
+    got = recheck.latest([str(log)])
+    assert len(got) == 1 and got[0]["answer"] == "new"
+    assert recheck._key("MES에서는 보류(H)인데 ERP에서 입고·출하된 LOT은?") == recheck._key("MES에서는 보류인데 ERP에서 입고·출하된 LOT은?")

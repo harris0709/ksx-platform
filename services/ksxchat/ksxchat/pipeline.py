@@ -425,6 +425,8 @@ class Pipeline:
                 if text:
                     yield {"type": "delta", "text": text}
             result = chk.check(text, turn.sources, question)
+        if result["ok"] and result.get("text"):
+            text = result["text"]                               # 근거 번호를 붙인 답(E1 — 형식은 고쳐서 확정)
         turn.check, turn.verified = result, result["ok"]
         if not result["ok"]:
             if text:
