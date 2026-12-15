@@ -136,7 +136,7 @@ def test_tool_schemas_match_contract():
         sch.setdefault(d["server"], {}).update({t["name"]: t for t in d["tools"]})
     for s, ts in json.load(open(os.path.join(ROOT, "services/ksxmcp/schemas/s9_tools.json"), encoding="utf-8"))["servers"].items():
         sch.setdefault(s, {}).update({t["name"]: t for t in ts})
-    assert sum(len(v) for v in sch.values()) == 23                                     # + equipment_faults·production_output·lot_quantity·defect_breakdown·lot_yield(2026-12-03~04) + find_inferred_events(#69)
+    assert sum(len(v) for v in sch.values()) == 24                                     # + equipment_faults·production_output·lot_quantity·defect_breakdown·lot_yield(2026-12-03~04) + find_inferred_events(#69) + ground_question(#75)
     import yaml
     used = {q["tool"] for q in yaml.safe_load(open(os.path.join(ROOT, "mapping/impix/s9/eval/tool_contract.yaml"), encoding="utf-8"))}
     assert used == {f"{s}.{n}" for s, ts in sch.items() for n in ts}, used ^ {f"{s}.{n}" for s, ts in sch.items() for n in ts}
@@ -481,3 +481,40 @@ def test_decision73_null_optional_args_and_quantity_ids():
     for v in ("H261005A1", "EQ-003-01", "MO261005001", "LKT-01 시험압력", "A100", "1100"):
         assert registry.quantity_as_id({"lotID": v, "parameterID": v}) is None
     assert registry.quantity_as_id({"limit": "200EA"}) is None              # ID 인자만
+
+
+def test_decision75_ground_question_offline_parts():
+    # 결정 #75 P1: 질문 연결 — 그래프·Fuseki 없이도 명사 정보·코드 이름·SOP 연결표·정제 결정 연결은 된다(그래프 부분은 notes로)
+    from ksxmcp import ground
+    ctx = SimpleNamespace(cache={}, cfg=SimpleNamespace(ent="IMPIX"), path=lambda p: os.path.join(ROOT, p),
+                          mcp={}, scope=Scope.from_claims({"enterpriseId": "IMPIX", "siteId": "HQ", "plants": ["P1", "P2"]}, BASE))
+    info = ground.noun_info(ctx)
+    assert info["Equipment"]["id_props"] == ["equipmentID"] and info["Equipment"]["master"]
+    assert info["OperationEquipment"]["link"] and info["EquipmentParameter"]["master"]
+    assert ground._line_info(info, "RoutingLine")["link"] and not ground._line_info(info, "TraceParameter")
+    ts = ground.terms("다이캐스팅기는 어느 공정에 쓰이나")
+    assert "다이캐스팅기" in ts and "공정" in ts
+    codes = ground.code_hits(ctx, ground.terms("다이캐스팅 설비"))
+    assert any(c["code"] == "CST-DCM" for c in codes), codes
+    docs = ground.link_docs(ctx, ground.terms("다이캐스팅 작업"), set())
+    assert docs and docs[0]["doc_id"] == "SOP-DC-001" and "Operation:P100" in docs[0]["links"]
+    cl = ground.link_cleansing(ctx, ground.terms("LKT-02 측정값"), {"LKT-02"}, {"TraceParameter"})
+    assert [c["rule_id"] for c in cl] == ["R05"], cl
+    cl = ground.link_cleansing(ctx, ground.terms("ERP에 없는 오더 번호를 단 LOT"), set(), {"Lot"})
+    assert "R04" in [c["rule_id"] for c in cl], cl
+    # 그래프가 없으면 연결 없이 안내(전체가 멈추지 않음)
+    notes = []
+    ents, _ = ground.link_entities(ctx, "DCM-01 설비", ground.terms("DCM-01 설비"), [], notes)
+    assert ents == {} and notes and "속성 그래프" in notes[0]
+    txt = ground.render({"entities": [{"label": "Operation", "ko": "공정", "id": "P100", "name": "주조"}],
+                         "relations": [{"from": "Equipment:DCM-01", "rel": "refEquipment", "to": "OperationEquipment:P100/DCM-01"}],
+                         "documents": [{"doc_id": "SOP-DC-001", "version": 3, "title": "다이캐스팅 작업표준", "why": ["제목: 다이캐스팅"]}]})
+    assert "공정 P100(주조)" in txt and "SOP-DC-001 v3" in txt and "—refEquipment→" in txt
+
+
+def test_decision75_ground_tool_hidden_from_model():
+    sys.path.insert(0, os.path.join(ROOT, "services/ksxchat"))
+    from ksxchat.hub import openai_tools
+    from ksxmcp import registry
+    names = [t["function"]["name"] for t in openai_tools(registry.schemas(ROOT))]
+    assert "ksx_ontology__ground_question" not in names and "ksx_ontology__graph_path" in names

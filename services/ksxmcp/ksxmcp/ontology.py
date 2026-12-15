@@ -662,3 +662,6 @@ def graph_path(ctx: Context, start: dict, rel: list[str], direction: str = "out"
 TOOLS = {"get_noun_card": get_noun_card, "sparql_query": sparql_query, "get_lot_genealogy": get_lot_genealogy,
          "find_affected_orders": find_affected_orders, "explain_inference": explain_inference, "graph_path": graph_path,
          "find_inferred_events": find_inferred_events}
+
+from .ground import ground_question  # noqa: E402 — 질문 연결(결정 #75 P1): 해석 단계 전용(모델 도구 목록에서 뺌, x-internal)
+TOOLS["ground_question"] = ground_question
