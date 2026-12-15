@@ -6,6 +6,7 @@
   python -m ksxchat models                                   측정 후보 모델 목록(s9_plan chat.llm.models)
   python -m ksxchat recheck out/chat/2026-12-10.jsonl        기록의 답을 지금 검사기로 다시 검사(결정 #70)
   python -m ksxchat ground "질문" [--plants P1,P2]             질문 연결 결과(부분 그래프) 보기(결정 #75 P1) — --json이면 전체
+  python -m ksxchat ground --set dev --only Q-SC01-03 …      평가 문항의 질문 연결을 한꺼번에 → out/ground/(LLM 없이, 홀드아웃 제외)
 
 LLM: KSX_LLM_URL(기본 chat.llm.url) · KSX_LLM_MODEL(기본 chat.llm.model). GPU 서버는 infra/gpu/runpod/gpu.sh llm …
 """
@@ -45,6 +46,8 @@ def main(argv=None) -> int:
         print(json.dumps(s, ensure_ascii=False))
         return 0
     a.text = " ".join(a.text) if a.text else None
+    if a.cmd == "ground" and a.only:
+        return ground_report(a)
     if a.cmd == "ground":
         from .hub import LocalHub
         cc = load(a.plan, a.repo)
@@ -118,6 +121,44 @@ def main(argv=None) -> int:
         print(json.dumps(s, ensure_ascii=False))
         return 0
     return 2
+
+
+
+
+def ground_report(a) -> int:
+    """평가 문항의 질문 연결 결과를 한 파일로(결정 #75 P1 — LLM 없이 연결 품질을 먼저 본다). 홀드아웃은 보지 않는다(H4)."""
+    import time
+    from ksxkg.base import load_config
+
+    from .config import load
+    from .evalrun import items_for
+    from .hub import LocalHub
+    if a.set == "holdout":
+        print("홀드아웃 문항의 질문 연결은 보지 않습니다(원칙 H4)")
+        return 2
+    cc, cfg = load(a.plan, a.repo), load_config(a.plan, a.repo)
+    qs = [q for q in items_for(cfg, a.set) if q["id"] in set(a.only)]
+    hubs: dict = {}
+    os.makedirs(os.path.join(a.repo, "out", "ground"), exist_ok=True)
+    path = os.path.join(a.repo, "out", "ground", f"ground_{a.set}_{time.strftime('%Y%m%d-%H%M')}.md")
+    lines = [f"# 질문 연결 결과 — {a.set} {len(qs)}건 ({time.strftime('%Y-%m-%d %H:%M')})", ""]
+    for q in qs:
+        plants = list(q.get("scope") or ["P1", "P2"]) if isinstance(q.get("scope"), list) else ["P1", "P2"]
+        key = tuple(plants)
+        if key not in hubs:
+            hubs[key] = LocalHub(a.plan, a.repo, {"enterpriseId": cc.ent, "siteId": cc.site, "plants": plants, "roles": []})
+        t0 = time.time()
+        out = asyncio.run(hubs[key].call("ksx-ontology", "ground_question", {"question": q["question"], "values": []}))
+        ms = int((time.time() - t0) * 1000)
+        row, prov = ((out.get("rows") or [{}])[0], out.get("provenance") or {}) if "error" not in out else ({}, {})
+        summ = (f"개체 {len(row.get('entities') or [])} · 관계 {len(row.get('relations') or [])} · SOP {len(row.get('documents') or [])} · "
+                f"사건 {[e['rule_id'] for e in row.get('inferred_events') or []]} · 정제 {[c['rule_id'] for c in row.get('cleansing') or []]} · {ms}ms")
+        print(f"{q['id']:<10} {summ}" + (f"  오류 {out['error']}" if "error" in out else "") + "".join(f"  ※ {n}" for n in prov.get("notes") or []))
+        lines += [f"## {q['id']} — {q['question']}", "", summ, "", "```", prov.get("text") or "(연결 없음)", "```", ""]
+        lines += [f"※ {n}" for n in prov.get("notes") or []]
+    open(path, "w", encoding="utf-8").write("\n".join(lines) + "\n")
+    print(f"→ {os.path.relpath(path, a.repo)}")
+    return 0
 
 
 if __name__ == "__main__":

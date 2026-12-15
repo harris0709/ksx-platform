@@ -188,7 +188,7 @@ def _common_words(ctx: Context, names: list[str]) -> set[str]:
     for t in names:
         labs, n = set(), 0
         for k, v in ctx.cache.items():
-            if k.startswith("ground_names_"):
+            if isinstance(k, str) and k.startswith("ground_names_"):   # 캐시 키가 튜플인 도구도 있다(KPI — 6회차 P1 측정: 이후 질문 연결 전부 실패)
                 hit = sum(1 for r in v if t in (r.get("name") or ""))
                 if hit:
                     labs.add(k)
@@ -309,7 +309,9 @@ def link_events(ctx: Context, ts: list[str], ids: set[str], notes: list[str]) ->
     from .ontology import EVENT_KINDS, find_inferred_events
     out = []
     try:
-        ev = find_inferred_events(ctx, limit=1000)
+        if "ground_events" not in ctx.cache:              # 추론 사건은 세션 동안 같다 — 질문마다 SPARQL을 다시 돌리지 않는다(지연)
+            ctx.cache["ground_events"] = find_inferred_events(ctx, limit=1000)
+        ev = ctx.cache["ground_events"]
     except Exception as e:  # noqa: BLE001
         notes.append(f"추론 사건 조회 실패: {str(e)[:120]}")
         return out
