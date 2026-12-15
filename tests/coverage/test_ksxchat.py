@@ -1059,7 +1059,12 @@ def test_decision70_checker_blocks_facts_fixes_format():
     assert r["ok"] and "공구마모 때문에 고장이 났습니다[R2]." in r["text"], r       # 원인 결과의 값을 옮긴 원인 문장 → [R2]
     r = check.check("CNC-03은 10월에 4건 고장났습니다[R1].\n\n작업자 숙련도 부족 때문입니다.", src, q)
     assert not r["ok"] and any("원인" in p for p in r["problems"])                   # 근거 없는 원인(F4)
-    for t in ("원인을 확인하려면 설비 상태·알람 이력을 함께 조회해 보시겠어요?", "상세 원인은 별도 문서 검색이 필요합니다."):
+    assert not check.claim_problems("구체적인 조치 절차는 이번 조회 범위에 포함되지 않아 확인된 데이터가 없습니다.", src)   # 확인 못 함('없음'은 F3)
+    for t in ("센서 이상 때문일 수 있습니다.", "센서 교정 점검이 필요할 수 있습니다."):         # 가능성으로 쓴 원인·조치도 짐작(B7) — 막음
+        assert not check.check("CNC-03은 10월에 4건 고장났습니다[R1].\n\n" + t, src, q)["ok"], t
+    for t in ("원인을 확인하려면 설비 상태·알람 이력을 함께 조회해 보시겠어요?", "상세 원인은 별도 문서 검색이 필요합니다.",
+              "금형온도 이상으로 인한 고장이나 규격 이탈은 없었습니다.",
+              "원인에 대한 추가 정보가 필요하면 정제 이력 도구를 호출해 확인해 보시기 바랍니다."):
         assert check.check("CNC-03은 10월에 4건 고장났습니다[R1].\n\n" + t, src, q)["ok"], t   # 단정하지 않는 문장
 
 
