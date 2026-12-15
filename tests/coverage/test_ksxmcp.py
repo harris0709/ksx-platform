@@ -500,8 +500,12 @@ def test_decision75_ground_question_offline_parts():
     assert docs and docs[0]["doc_id"] == "SOP-DC-001" and "Operation:P100" in docs[0]["links"]
     cl = ground.link_cleansing(ctx, ground.terms("LKT-02 측정값"), {"LKT-02"}, {"TraceParameter"})
     assert [c["rule_id"] for c in cl] == ["R05"], cl
-    cl = ground.link_cleansing(ctx, ground.terms("ERP에 없는 오더 번호를 단 LOT"), set(), {"Lot"})
-    assert "R04" in [c["rule_id"] for c in cl], cl
+    q = "ERP에 없는 오더 번호를 단 LOT"
+    cl = ground.link_cleansing(ctx, ground.terms(q), set(), {"Lot"}, ground.phrases(q))
+    assert "R04" in [c["rule_id"] for c in cl] and all(c["why"].startswith("구절") for c in cl), cl
+    q = "MES에서는 보류인데 ERP에서 입고·출하된 LOT은?"        # 약어(ERP·MES·LOT)만 겹치는 정제 결정은 붙이지 않는다
+    assert ground.link_cleansing(ctx, ground.terms(q), set(), {"Lot", "ProductIncoming", "OperationStart"}, ground.phrases(q)) == []
+    assert "에서" not in ground.terms(q) and "보류" in ground.terms(q)
     # 그래프가 없으면 연결 없이 안내(전체가 멈추지 않음)
     notes = []
     ents, _ = ground.link_entities(ctx, "DCM-01 설비", ground.terms("DCM-01 설비"), [], notes)

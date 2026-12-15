@@ -30,10 +30,17 @@ GENERIC_REL = {"refEnterprise", "refCreator", "refModifier", "refSite", "refPlan
                "refApplicationPersonnel", "refCorrectiveActionConfirmor", "refCorrectiveActionRequestIssuer"}
 NOISY_REL = re.compile(r"Closure$|^(component|directComponent|refCommonCodeMaster)$")   # 추론 폐포(A-00x)·BOM 전개(R-002·R-003)
 NAME_SKIP = {"CommonCodeMaster"}               # 코드는 코드 이름 경로(code_hits)로만 — 이름 일치로 코드 노드를 개체로 잡지 않는다
+COUNT_ONLY = {"Lot"}                          # 기준정보지만 수가 많은 명사 — 이웃으로는 건수만(질문이 가리킨 LOT은 개체)
 MASTER_AREA = "기준정보"
 EXTRA_MASTER = {"EquipmentParameter"}          # 생산관리 영역이지만 설비마다 정의된 기준 성격(측정 항목)
 MAX_NEIGHBORS = 20
 MAX_ENTITIES = 40
+
+
+STOP = {"에서", "에서는", "으로", "에게", "인데", "이고", "이며", "어떻게", "어느", "무엇", "무엇을", "가진", "다른", "다른가",
+        "있는", "없는", "하는", "되는", "대한", "관한", "얼마", "몇", "언제", "어디"}
+ENDING = re.compile(r"(는|은|을|를|이|가|의|된|한|음|인데|이고|에서는|에서|으로|로|와|과)+$")
+ACRONYM = re.compile(r"^[A-Z]{2,5}$")              # ERP·MES·LOT·BOM — 시스템·명사 이름은 뜻 낱말로 세지 않는다(개체 연결이 맡음)
 
 
 def terms(question: str) -> list[str]:
@@ -41,8 +48,19 @@ def terms(question: str) -> list[str]:
     for w in re.findall(r"[가-힣]+|[A-Za-z][A-Za-z0-9_\-]*", question):
         w2 = PARTICLE.sub("", w)
         for t in {w, w2}:
-            if len(t) >= 2 and t not in out:
+            if len(t) >= 2 and t not in out and t not in STOP:
                 out.append(t)
+    return out
+
+
+def phrases(question: str) -> list[str]:
+    """이웃한 두 말(둘째는 어미를 뗀 줄기) — 'ERP에 없는' → 'ERP에 없'. 낱말 하나보다 뜻이 좁아 정제 결정 글과 맞출 때 쓴다."""
+    ws = re.findall(r"[^\s?·,()]+", question)
+    out = []
+    for a, b in zip(ws, ws[1:]):
+        sb = ENDING.sub("", b)
+        if sb and ENDING.sub("", a) not in STOP and a not in STOP and sb not in STOP:
+            out.append(f"{a} {sb}")
     return out
 
 
@@ -214,7 +232,7 @@ def expand(ctx: Context, ents: dict, notes: list[str]) -> tuple[dict, list[dict]
                         continue
                     lab = g["l"]
                     bi = info.get(lab) or _line_info(info, lab)
-                    if not bi.get("master") and not lab.endswith("Event"):
+                    if (not bi.get("master") or lab in COUNT_ONLY) and not lab.endswith("Event"):
                         if hop == 1:
                             counts.append({"at": _key(nodes[g["a"]]), "rel": g["r"], "dir": "out" if out else "in",
                                            "label": lab, "ko": bi.get("ko", ""), "n": int(g["n"])})
@@ -276,6 +294,7 @@ def link_docs(ctx: Context, ts: list[str], keys: set[str]) -> list[dict]:
         hit_t = [t for t in ts if len(t) >= 2 and t in d["title"] and df[t] <= 3]
         if hit_t:
             why.append("제목: " + ", ".join(hit_t))
+            d = {**d, "unique_title": any(df[t] == 1 for t in hit_t)}   # 그 문서만의 제목 낱말(다이캐스팅 → SOP-DC-001)
         hit_k = sorted(set(d["links"]) & keys)
         if hit_k:
             why.append("연결 개체: " + ", ".join(hit_k[:6]))
@@ -297,7 +316,7 @@ def link_events(ctx: Context, ts: list[str], ids: set[str], notes: list[str]) ->
     rows, basis = ev.get("rows") or [], (ev.get("provenance") or {}).get("basis") or {}
     for kind, (ko, rid) in EVENT_KINDS.items():
         words = [w for w in re.split(r"[\s·,()]+", ko) if len(w) >= 2]
-        by_name = [t for t in ts if any(t in w or w in t for w in words)]
+        by_name = [w for w in words if any(t in w or w in t for t in ts)]   # 사건 이름의 말이 몇 개 맞나(같은 말의 변형을 둘로 세지 않음)
         mine = [r for r in rows if r["rule_id"] == rid]
         on_ent = [r for r in mine if ids & {str(x) for v in r.values() for x in (v if isinstance(v, list) else [v])
                                             if isinstance(x, (str, int))}]
@@ -308,8 +327,9 @@ def link_events(ctx: Context, ts: list[str], ids: set[str], notes: list[str]) ->
     return out
 
 
-def link_cleansing(ctx: Context, ts: list[str], ids: set[str], nouns: set[str]) -> list[dict]:
-    """S3 정제 규칙 — 연결된 명사의 규칙 중 발견·결정·메모 글에 연결된 개체 ID가 있거나 질문 말이 둘 이상 들어 있는 것."""
+def link_cleansing(ctx: Context, ts: list[str], ids: set[str], nouns: set[str], phr: list[str] | None = None) -> list[dict]:
+    """S3 정제 규칙 — 발견·결정·메모 글에 ① 질문이 직접 가리킨 개체 ID가 있거나 ② 질문의 구절('ERP에 없')이 있거나
+    ③ 연결된 명사의 규칙이고 뜻 낱말(약어 ERP·MES·LOT 제외) 둘 이상이 들어 있는 것."""
     import yaml
     ent = ctx.cfg.ent.lower()
     try:
@@ -323,11 +343,13 @@ def link_cleansing(ctx: Context, ts: list[str], ids: set[str], nouns: set[str]) 
         rv = review.get(rid) or review.get(re.sub(r"[a-z]$", "", rid or "")) or {}
         text = " ".join(str(x) for x in (r.get("note"), rv.get("finding"), rv.get("decision")) if x)
         id_hit = sorted(i for i in ids if len(i) >= 3 and i in text)
-        t_hit = sorted({t for t in ts if len(t) >= 2 and not IDTOK.fullmatch(t) and t in text})
-        if id_hit or (model in nouns and len(t_hit) >= 2):
+        p_hit = [p for p in phr or [] if p in text]
+        t_hit = sorted({t for t in ts if len(t) >= 2 and not IDTOK.fullmatch(t) and not ACRONYM.match(t) and t in text})
+        why = (("개체: " + ", ".join(id_hit)) if id_hit else ("구절: " + ", ".join(p_hit)) if p_hit
+               else ("말: " + ", ".join(t_hit)) if model in nouns and len(t_hit) >= 2 else "")
+        if why:
             out.append({"rule_id": rid, "noun": model, "action": r.get("action"), "note": r.get("note"),
-                        "finding": rv.get("finding"), "decision": rv.get("decision"),
-                        "why": ("개체: " + ", ".join(id_hit)) if id_hit else ("말: " + ", ".join(t_hit))})
+                        "finding": rv.get("finding"), "decision": rv.get("decision"), "why": why})
     return out[:6]
 
 
@@ -339,7 +361,8 @@ def ground_question(ctx: Context, question: str, values: list[str] | None = None
     ents, codes = link_entities(ctx, question, ts, values or [], notes)
     # A3이 가리키는 개체도 A1에 — 문서 제목이 질문 말과 맞은 문서의 연결 개체(예: '다이캐스팅' → SOP-DC-001 → P100·DCM-01~04)
     docs = link_docs(ctx, ts, {_key(n) for n in ents.values()})
-    doc_keys = sorted({k for d in docs if any(w.startswith("제목") for w in d["why"]) for k in d["links"]})
+    doc_keys = sorted({k for d in docs if d.get("unique_title") for k in d["links"]
+                       if k.split(":", 1)[0] not in ("Department", "Personnel")})
     if doc_keys:
         more, _ = link_entities(ctx, " ".join(k.split(":", 1)[1] for k in doc_keys), [], [], notes)
         for i, n in more.items():
@@ -349,14 +372,14 @@ def ground_question(ctx: Context, question: str, values: list[str] | None = None
     nodes, edges, counts = expand(ctx, ents, notes)
     keys = {_key(n) for n in nodes.values()}
     ids = {n["id"] for n in nodes.values()}
-    direct = {n["id"] for n in ents.values()}           # 정제 결정은 질문이 직접 가리킨 개체로만(확장 개체 A200 → 무관 결정 5건)
+    direct = {n["id"] for n in ents.values() if n.get("via") != "SOP 연결표"}   # 질문이 직접 가리킨 개체(확장·문서 개체 제외)
     nouns = {n["label"] for n in nodes.values()} | {c.get("label") for c in counts}
     if docs:                                              # 확장된 개체로 문서를 다시 본다
         docs = link_docs(ctx, ts, keys)
     events = link_events(ctx, ts, ids, notes)
-    clean = link_cleansing(ctx, ts, direct, nouns)
+    clean = link_cleansing(ctx, ts, direct, nouns, phrases(question))
     for i, n in nodes.items():
-        n["direct"] = i in ents
+        n["direct"] = i in ents and n.get("via") != "SOP 연결표"
     rows = [{"entities": [n for n in nodes.values() if not n["label"].endswith("Event")],
              "codes": codes, "relations": edges, "records": counts, "documents": docs,
              "inferred_events": events, "cleansing": clean}]
