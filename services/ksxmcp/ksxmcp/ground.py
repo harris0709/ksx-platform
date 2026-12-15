@@ -138,7 +138,31 @@ def code_hits(ctx: Context, ts: list[str]) -> list[dict]:
                 if nm and any(t in nm for t in long) and (g, v) not in seen:
                     seen.add((g, v))
                     hits.append({"group": g, "code": v, "name": nm, "via": f"원천 코드 이름({sy} {grp} {c})"})
-    return hits[:12]
+    return most_specific(hits)[:12]
+
+
+LEVEL = re.compile(r"(Large|Medium|Small)Class$")
+
+
+def most_specific(hits: list[dict]) -> list[dict]:
+    """같은 말이 대·중·소 분류에 함께 맞으면 가장 구체적인 분류만(하우징 → 중분류 MEC-HSG; 대분류 MEC는 볼트·씰까지 덮음 —
+    27문항 연결 점검 2026-12-15)."""
+    rank = {"Large": 0, "Medium": 1, "Small": 2}
+    best: dict = {}
+    for h in hits:
+        m = LEVEL.search(h["group"])
+        if m:
+            fam = (LEVEL.sub("", h["group"]), h["name"].split("(")[0].strip())
+            best[fam] = max(best.get(fam, -1), rank[m.group(1)])
+    out = []
+    for h in hits:
+        m = LEVEL.search(h["group"])
+        if m and rank[m.group(1)] < best[(LEVEL.sub("", h["group"]), h["name"].split("(")[0].strip())]:
+            continue
+        out.append(h)
+    # 이름이 같지 않아도 같은 낱말에서 나온 대분류는 중분류가 있으면 뺀다(코드 이름이 다르게 적힌 경우)
+    fams = {LEVEL.sub("", h["group"]) for h in out if h["group"].endswith(("MediumClass", "SmallClass"))}
+    return [h for h in out if not (h["group"].endswith("LargeClass") and LEVEL.sub("", h["group"]) in fams)]
 
 
 def link_entities(ctx: Context, question: str, ts: list[str], extra_keys: list[str], notes: list[str]) -> tuple[dict, list[dict]]:
@@ -174,7 +198,9 @@ def link_entities(ctx: Context, question: str, ts: list[str], extra_keys: list[s
                 common = _common_words(ctx, names)
                 for r in idx:
                     nm = r["name"] or ""
-                    if any(len(t) >= 2 and t in nm and t not in common for t in names) and _in_scope(ctx, r["g"]) and len(found) < MAX_ENTITIES:
+                    core = re.sub(r"\([^)]*\)|\s", "", nm)
+                    if any(len(t) >= 2 and t in nm and t not in common and len(t) >= 0.5 * len(core) for t in names) \
+                            and _in_scope(ctx, r["g"]) and len(found) < MAX_ENTITIES:
                         found.setdefault(r["id"], {**_node(ctx, lab, r["p"] or {}), "via": "이름"})
     except Exception as e:  # noqa: BLE001 — 그래프가 없거나 실패하면 연결 없이(안내만)
         notes.append(f"속성 그래프 조회 실패 — 개체 연결·관계 확장 없이: {str(e)[:120]}")
@@ -345,8 +371,9 @@ def link_cleansing(ctx: Context, ts: list[str], ids: set[str], nouns: set[str], 
         rv = review.get(rid) or review.get(re.sub(r"[a-z]$", "", rid or "")) or {}
         text = " ".join(str(x) for x in (r.get("note"), rv.get("finding"), rv.get("decision")) if x)
         id_hit = sorted(i for i in ids if len(i) >= 3 and i in text)
-        p_hit = [p for p in phr or [] if p in text]
-        t_hit = sorted({t for t in ts if len(t) >= 2 and not IDTOK.fullmatch(t) and not ACRONYM.match(t) and t in text})
+        p_hit = [p for p in phr or [] if len(p.replace(" ", "")) >= 4 and p in text]   # '사용 중' 같은 짧은 구절은 뺌
+        t_hit = sorted({PARTICLE.sub("", t) or t for t in ts if len(t) >= 2 and not IDTOK.fullmatch(t) and not ACRONYM.match(t)
+                        and t in text})
         why = (("개체: " + ", ".join(id_hit)) if id_hit else ("구절: " + ", ".join(p_hit)) if p_hit
                else ("말: " + ", ".join(t_hit)) if model in nouns and len(t_hit) >= 2 else "")
         if why:
@@ -363,8 +390,8 @@ def ground_question(ctx: Context, question: str, values: list[str] | None = None
     ents, codes = link_entities(ctx, question, ts, values or [], notes)
     # A3이 가리키는 개체도 A1에 — 문서 제목이 질문 말과 맞은 문서의 연결 개체(예: '다이캐스팅' → SOP-DC-001 → P100·DCM-01~04)
     docs = link_docs(ctx, ts, {_key(n) for n in ents.values()})
-    doc_keys = sorted({k for d in docs if d.get("unique_title") for k in d["links"]
-                       if k.split(":", 1)[0] not in ("Department", "Personnel")})
+    doc_keys = [] if ents else sorted({k for d in docs if d.get("unique_title") for k in d["links"]   # 질문의 개체가 있으면 문서 예시 개체를 더하지 않음
+                                       if k.split(":", 1)[0] not in ("Department", "Personnel")})
     if doc_keys:
         more, _ = link_entities(ctx, " ".join(k.split(":", 1)[1] for k in doc_keys), [], [], notes)
         for i, n in more.items():
@@ -376,10 +403,11 @@ def ground_question(ctx: Context, question: str, values: list[str] | None = None
     ids = {n["id"] for n in nodes.values()}
     direct = {n["id"] for n in ents.values() if n.get("via") != "SOP 연결표"}   # 질문이 직접 가리킨 개체(확장·문서 개체 제외)
     nouns = {n["label"] for n in nodes.values()} | {c.get("label") for c in counts}
-    if docs:                                              # 확장된 개체로 문서를 다시 본다
-        docs = link_docs(ctx, ts, keys)
-    events = link_events(ctx, ts, ids, notes)
-    clean = link_cleansing(ctx, ts, direct, nouns, phrases(question))
+    dkeys = {_key(n) for n in ents.values() if n.get("via") != "SOP 연결표"}
+    docs = link_docs(ctx, ts, dkeys)[:3]                  # 문서도 질문이 가리킨 개체로(확장 개체 LKT-01 → 무관한 설비 절차 문서)
+    events = link_events(ctx, ts, direct, notes)        # 사건 대상도 질문이 가리킨 개체로만(확장·문서 개체 → 무관한 R-022)
+    dnouns = {n["label"] for n in ents.values() if n.get("via") != "SOP 연결표"}
+    clean = link_cleansing(ctx, ts, direct, dnouns, phrases(question))
     for i, n in nodes.items():
         n["direct"] = i in ents and n.get("via") != "SOP 연결표"
     rows = [{"entities": [n for n in nodes.values() if not n["label"].endswith("Event")],
