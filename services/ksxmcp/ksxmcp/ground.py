@@ -1,0 +1,364 @@
+"""질문 연결(grounding) — 구축한 온톨로지 자산 전체로 질문을 부분 그래프로(결정 #75, 설계 v2 P1, 원칙 H2).
+
+  A1 개체 연결   질문의 ID·이름·코드 이름 → 원장 개체(속성 그래프 노드)
+                 · ID 모양 낱말 → 기준정보 노드의 식별 속성
+                 · 낱말 ⊂ 개체 이름(설비명·공정명·품목명 …)
+                 · 낱말 ⊂ 코드 이름(회사 코드·원천 코드 이름 — 예: '다이캐스팅' ⊂ MES 설비군 DCM '다이캐스팅기' → 표준 CST-DCM)
+                   → 그 코드를 가진 개체(설비 분류 CST-DCM → DCM-01~04)
+  A2 관계 확장   개체에서 KS X 9101 관계(속성 그래프 간선)를 따라감 — 연결 명사(공정설비·라우팅 라인처럼 식별이 둘 이상인
+                 명사)는 한 번 더 건너 양끝 기준정보까지(설비 → 공정설비 → 공정). 거래·측정 명사는 노드 대신 건수만
+  A3 SOP 연결    연결표(sop_links)의 문서 ↔ 개체·명사, 문서 제목 낱말 — 문서가 가리키는 개체도 A1에 더한다
+  A4 추론·정제   S7 추론 사건(연결된 개체를 대상으로 하는 사건 + 사건 이름이 질문 말과 맞는 규칙), S3 정제 결정
+                 (연결된 명사의 규칙 중 발견·결정 글이 연결된 개체 ID나 질문 말과 맞는 것)
+
+지식은 줄글 규칙이 아니라 해석된 결과(개체·관계·출처)로 준다(원칙 H3). 평가 질문·기대 답은 재료로 쓰지 않는다(H4) —
+연결은 개체·관계·용어 단위로만 한다. 그래프·원장이 없으면 그 부분만 건너뛰고(notes) 나머지로 연결한다.
+"""
+from __future__ import annotations
+
+import glob
+import json
+import re
+
+from .core import Context, result
+
+PARTICLE = re.compile(r"(은|는|이|가|을|를|의|에|에서|으로|로|와|과|도|만|별|중|인데|이고|이며|된|한|하는|되는|했던|였던)$")
+IDTOK = re.compile(r"\b[A-Z][A-Z0-9]*(?:[-_][A-Z0-9]+)+\b|\b[A-Z]{1,4}\d{2,}[A-Z0-9]*\b")
+GENERIC_REL = {"refEnterprise", "refCreator", "refModifier", "refSite", "refPlant", "refCommonCodeMaster", "refDepartment",
+               "refCalendar", "refParentEnterprise", "refPersonnel", "refPersonInCharge", "refDepartmentInCharge",
+               "refResponsibleDepartment", "refDivision", "refRequesterDepartment", "refRequesterPersonnel",
+               "refApplicationPersonnel", "refCorrectiveActionConfirmor", "refCorrectiveActionRequestIssuer"}
+MASTER_AREA = "기준정보"
+EXTRA_MASTER = {"EquipmentParameter"}          # 생산관리 영역이지만 설비마다 정의된 기준 성격(측정 항목)
+MAX_NEIGHBORS = 20
+MAX_ENTITIES = 40
+
+
+def terms(question: str) -> list[str]:
+    out = []
+    for w in re.findall(r"[가-힣]+|[A-Za-z][A-Za-z0-9_\-]*", question):
+        w2 = PARTICLE.sub("", w)
+        for t in {w, w2}:
+            if len(t) >= 2 and t not in out:
+                out.append(t)
+    return out
+
+
+def lower_first(s: str) -> str:
+    return s[:1].lower() + s[1:] if s else s
+
+
+# ------------------------------------------------------------------ 명사 정보(S4 명사 카드)
+def noun_info(ctx: Context) -> dict:
+    """라벨 → {ko, area, id_props, name_prop, codes{attr: group}, master, link}."""
+    if "ground_nouns" in ctx.cache:
+        return ctx.cache["ground_nouns"]
+    from .ontology import cards
+    out = {}
+    for n, c in cards(ctx).items():
+        lab = n.split(":")[-1]
+        ids = [a for a in c.get("identity") or []]
+        names = [a["en"] for a in c.get("attributes") or [] if a.get("en", "").endswith("Name")]
+        out[lab] = {"noun": n, "ko": c.get("ko") or "", "area": c.get("area") or "",
+                    "id_props": [lower_first(i) for i in ids if not i.startswith("Enterprise")],
+                    "name_prop": lower_first(names[0]) if names else None,
+                    "codes": {lower_first(x["attr"]): x["group"] for x in c.get("codes") or []},
+                    "master": (c.get("area") == MASTER_AREA or lab in EXTRA_MASTER) and len(ids) >= 1,
+                    "link": len([i for i in ids if not i.startswith("Enterprise")]) >= 2}
+    ctx.cache["ground_nouns"] = out
+    return out
+
+
+def _line_info(info: dict, lab: str) -> dict:
+    """라인 구조체(RoutingLine·BOMLine …)는 명사 카드가 없다 — 머리 명사가 기준정보면 연결 명사로 본다(라우팅 → 라우팅 라인 → 공정)."""
+    head = info.get(lab[:-4]) if lab.endswith("Line") else None
+    if head and head.get("master"):
+        return {"ko": head["ko"] + " 라인", "master": True, "link": True, "id_props": [], "codes": {}}
+    return {}
+
+
+def _in_scope(ctx: Context, g) -> bool:
+    if not isinstance(g, str):
+        return False
+    keys = set(ctx.scope.keys)
+    if g in keys:
+        return True
+    if g.startswith("inferred/"):                       # 추론 그래프 inferred/{범위}/{규칙}
+        return g[len("inferred/"):].rsplit("/", 1)[0] in keys
+    return False
+
+
+def _node(ctx: Context, lab: str, props: dict) -> dict:
+    ni = noun_info(ctx).get(lab) or _line_info(noun_info(ctx), lab)
+    ident = [str(props.get(p)) for p in ni.get("id_props") or [] if props.get(p) is not None]
+    name = props.get(ni.get("name_prop")) if ni.get("name_prop") else None
+    return {"label": lab, "ko": ni.get("ko", ""), "id": "/".join(ident) or props.get("iri", "").rsplit("/", 1)[-1],
+            **({"name": name} if name else {})}
+
+
+def _key(n: dict) -> str:
+    return f"{n['label']}:{n['id']}"
+
+
+# ------------------------------------------------------------------ A1 개체 연결
+def code_hits(ctx: Context, ts: list[str]) -> list[dict]:
+    """질문 낱말이 들어 있는 코드 이름(회사 코드 이름·원천 코드 이름) → 표준 코드. 예: '다이캐스팅' → EquipmentMediumClass CST-DCM."""
+    from .ontology import code_labels, code_sources
+    hits, seen = [], set()
+    long = [t for t in ts if len(t) >= 3 and not IDTOK.fullmatch(t)]
+    for g, vals in code_labels(ctx).items():
+        for v, name in vals.items():
+            if name and any(t in name for t in long) and (g, v) not in seen:
+                seen.add((g, v))
+                hits.append({"group": g, "code": v, "name": name, "via": "코드 이름"})
+    for g, vals in code_sources(ctx).items():
+        for v, srcs in vals.items():
+            for sy, grp, c, nm in srcs:
+                if nm and any(t in nm for t in long) and (g, v) not in seen:
+                    seen.add((g, v))
+                    hits.append({"group": g, "code": v, "name": nm, "via": f"원천 코드 이름({sy} {grp} {c})"})
+    return hits[:12]
+
+
+def link_entities(ctx: Context, question: str, ts: list[str], extra_keys: list[str], notes: list[str]) -> tuple[dict, list[dict]]:
+    """→ ({노드 id: 노드}, 코드 일치). 그래프가 없으면 빈 결과와 안내."""
+    from .ontology import _age
+    info = noun_info(ctx)
+    found: dict = {}
+    toks = sorted(set(IDTOK.findall(question)) | {k.split(":", 1)[1] for k in extra_keys if ":" in k})
+    names = [t for t in ts if len(t) >= 2 and not IDTOK.fullmatch(t)]
+    codes = code_hits(ctx, ts)
+    try:
+        for lab, ni in info.items():
+            if not ni["master"] or not ni["id_props"]:
+                continue
+            conds = []
+            if toks and len(ni["id_props"]) == 1:
+                conds.append(f"n.{ni['id_props'][0]} IN [{', '.join(_lit(t) for t in toks)}]")
+            for prop, grp in ni["codes"].items():
+                vals = [c["code"] for c in codes if c["group"] == grp]
+                if vals:
+                    conds.append(f"n.{prop} IN [{', '.join(_lit(v) for v in vals)}]")
+            if conds:
+                for r in _age(ctx, f"MATCH (n:{lab}) WHERE {' OR '.join(conds)} RETURN id(n), n.graph, properties(n)",
+                              ["id", "g", "p"]):
+                    if _in_scope(ctx, r["g"]) and len(found) < MAX_ENTITIES:
+                        found[r["id"]] = {**_node(ctx, lab, r["p"] or {}), "via": "ID·코드"}
+            if ni["name_prop"] and names:
+                for r in _name_index(ctx, lab, ni):
+                    nm = r["name"] or ""
+                    if any(len(t) >= 2 and t in nm for t in names) and _in_scope(ctx, r["g"]) and len(found) < MAX_ENTITIES:
+                        found.setdefault(r["id"], {**_node(ctx, lab, r["p"] or {}), "via": "이름"})
+    except Exception as e:  # noqa: BLE001 — 그래프가 없거나 실패하면 연결 없이(안내만)
+        notes.append(f"속성 그래프 조회 실패 — 개체 연결·관계 확장 없이: {str(e)[:120]}")
+    return found, codes
+
+
+def _name_index(ctx: Context, lab: str, ni: dict) -> list[dict]:
+    key = f"ground_names_{lab}"
+    if key not in ctx.cache:
+        from .ontology import _age
+        ctx.cache[key] = _age(ctx, f"MATCH (n:{lab}) RETURN id(n), n.graph, n.{ni['name_prop']}, properties(n)",
+                              ["id", "g", "name", "p"])
+    return ctx.cache[key]
+
+
+def _lit(v) -> str:
+    return "'" + str(v).replace("\\", "\\\\").replace("'", "\\'") + "'"
+
+
+# ------------------------------------------------------------------ A2 관계 확장
+def expand(ctx: Context, ents: dict, notes: list[str]) -> tuple[dict, list[dict], list[dict]]:
+    """개체에서 관계를 따라감 → (더해진 노드, 간선[{from, rel, to}], 거래·측정 건수[{at, rel, label, n}])."""
+    from .ontology import _age
+    info = noun_info(ctx)
+    nodes, edges, counts = dict(ents), [], []
+    frontier = list(ents)
+    try:
+        for hop in (1, 2):
+            if not frontier:
+                break
+            ids = ", ".join(str(int(i)) for i in frontier)
+            nxt = []
+            for pat, out in (("(a)-[r]->(b)", True), ("(a)<-[r]-(b)", False)):
+                agg = _age(ctx, f"MATCH {pat} WHERE id(a) IN [{ids}] RETURN id(a), label(r), label(b), count(*)",
+                           ["a", "r", "l", "n"])
+                for g in agg:
+                    if g["r"] in GENERIC_REL:
+                        continue
+                    lab = g["l"]
+                    bi = info.get(lab) or _line_info(info, lab)
+                    if not bi.get("master") and not lab.endswith("Event"):
+                        if hop == 1:
+                            counts.append({"at": _key(nodes[g["a"]]), "rel": g["r"], "dir": "out" if out else "in",
+                                           "label": lab, "ko": bi.get("ko", ""), "n": int(g["n"])})
+                        continue
+                    if int(g["n"]) > MAX_NEIGHBORS and not lab.endswith("Event"):
+                        counts.append({"at": _key(nodes[g["a"]]), "rel": g["r"], "dir": "out" if out else "in",
+                                       "label": lab, "ko": bi.get("ko", ""), "n": int(g["n"])})
+                        continue
+                    if hop == 2 and not (nodes[g["a"]].get("link") or lab.endswith("Event")):
+                        continue                          # 두 번째 홉은 연결 명사에서만(공정설비 → 공정)
+                    got = _age(ctx, f"MATCH {pat} WHERE id(a) = {int(g['a'])} AND label(r) = {_lit(g['r'])} "
+                                    f"AND label(b) = {_lit(lab)} RETURN id(b), b.graph, properties(b) LIMIT {MAX_NEIGHBORS}",
+                               ["id", "g", "p"])
+                    for x in got:
+                        if not _in_scope(ctx, x["g"]):
+                            continue
+                        if x["id"] not in nodes:
+                            n = _node(ctx, lab, x["p"] or {})
+                            n["link"] = bool(bi.get("link"))
+                            if lab.endswith("Event"):
+                                n["event"] = {k: v for k, v in (x["p"] or {}).items() if k in ("ruleId",)}
+                            nodes[x["id"]] = n
+                            nxt.append(x["id"])
+                        a, b = (g["a"], x["id"]) if out else (x["id"], g["a"])
+                        edges.append({"from": _key(nodes[a]), "rel": g["r"], "to": _key(nodes[b])})
+            frontier = [i for i in nxt if nodes[i].get("link")]
+    except Exception as e:  # noqa: BLE001
+        notes.append(f"관계 확장 실패: {str(e)[:120]}")
+    return nodes, edges, counts
+
+
+# ------------------------------------------------------------------ A3 SOP 연결
+def sop_docs(ctx: Context) -> dict:
+    if "ground_sop" in ctx.cache:
+        return ctx.cache["ground_sop"]
+    import yaml
+    ent = ctx.cfg.ent.lower()
+    links = (yaml.safe_load(open(ctx.path(f"mapping/{ent}/sop_links.yaml"), encoding="utf-8")) or {}).get("docs") or {}
+    docs = {}
+    for f in sorted(glob.glob(ctx.path(f"mapping/{ent}/sop/*.md"))):
+        head = open(f, encoding="utf-8").read().split("---")
+        meta = yaml.safe_load(head[1]) if len(head) > 2 else {}
+        if not meta or meta.get("status") != "현행":
+            continue
+        d = links.get(meta["doc_id"]) or {}
+        docs[meta["doc_id"]] = {"doc_id": meta["doc_id"], "version": meta.get("version"), "title": meta.get("title") or "",
+                                "nouns": d.get("nouns") or [], "links": d.get("links") or []}
+    ctx.cache["ground_sop"] = docs
+    return docs
+
+
+def link_docs(ctx: Context, ts: list[str], keys: set[str]) -> list[dict]:
+    """제목 낱말(여러 문서 제목에 흔한 말 — 절차·관리 — 은 빼고) 또는 연결 개체로 문서를 고른다."""
+    docs = sop_docs(ctx)
+    df = {t: sum(1 for d in docs.values() if t in d["title"]) for t in ts}
+    out = []
+    for d in docs.values():
+        why = []
+        hit_t = [t for t in ts if len(t) >= 2 and t in d["title"] and df[t] <= 3]
+        if hit_t:
+            why.append("제목: " + ", ".join(hit_t))
+        hit_k = sorted(set(d["links"]) & keys)
+        if hit_k:
+            why.append("연결 개체: " + ", ".join(hit_k[:6]))
+        if why:
+            out.append({**d, "why": why, "score": 2 * len(hit_t) + len(hit_k)})
+    return sorted(out, key=lambda d: -d["score"])[:5]
+
+
+# ------------------------------------------------------------------ A4 추론 사건·정제 결정
+def link_events(ctx: Context, ts: list[str], ids: set[str], notes: list[str]) -> list[dict]:
+    """사건 이름이 질문 말과 맞거나(낱말 둘 이상), 사건의 대상이 연결된 개체인 규칙 → 규칙별 건수·대상 예."""
+    from .ontology import EVENT_KINDS, find_inferred_events
+    out = []
+    try:
+        ev = find_inferred_events(ctx, limit=1000)
+    except Exception as e:  # noqa: BLE001
+        notes.append(f"추론 사건 조회 실패: {str(e)[:120]}")
+        return out
+    rows, basis = ev.get("rows") or [], (ev.get("provenance") or {}).get("basis") or {}
+    for kind, (ko, rid) in EVENT_KINDS.items():
+        words = [w for w in re.split(r"[\s·,()]+", ko) if len(w) >= 2]
+        by_name = [t for t in ts if any(t in w or w in t for w in words)]
+        mine = [r for r in rows if r["rule_id"] == rid]
+        on_ent = [r for r in mine if ids & {str(x) for v in r.values() for x in (v if isinstance(v, list) else [v])
+                                            if isinstance(x, (str, int))}]
+        if len(set(by_name)) >= 2 or on_ent:
+            out.append({"rule_id": rid, "event": ko, "events": len(mine), "on_linked": len(on_ent),
+                        "why": ("사건 이름: " + ", ".join(sorted(set(by_name)))) if len(set(by_name)) >= 2 else "연결된 개체가 대상",
+                        "sample": (on_ent or mine)[:3], "basis": basis.get(rid, [])})
+    return out
+
+
+def link_cleansing(ctx: Context, ts: list[str], ids: set[str], nouns: set[str]) -> list[dict]:
+    """S3 정제 규칙 — 연결된 명사의 규칙 중 발견·결정·메모 글에 연결된 개체 ID가 있거나 질문 말이 둘 이상 들어 있는 것."""
+    import yaml
+    ent = ctx.cfg.ent.lower()
+    try:
+        plan = yaml.safe_load(open(ctx.path(f"mapping/{ent}/s3_plan.yaml"), encoding="utf-8")) or {}
+    except OSError:
+        return []
+    review = plan.get("review") or {}
+    out = []
+    for r in plan.get("rules") or []:
+        rid, model = r.get("id"), r.get("model")
+        rv = review.get(rid) or review.get(re.sub(r"[a-z]$", "", rid or "")) or {}
+        text = " ".join(str(x) for x in (r.get("note"), rv.get("finding"), rv.get("decision")) if x)
+        id_hit = sorted(i for i in ids if len(i) >= 3 and i in text)
+        t_hit = sorted({t for t in ts if len(t) >= 2 and not IDTOK.fullmatch(t) and t in text})
+        if id_hit or (model in nouns and len(t_hit) >= 2):
+            out.append({"rule_id": rid, "noun": model, "action": r.get("action"), "note": r.get("note"),
+                        "finding": rv.get("finding"), "decision": rv.get("decision"),
+                        "why": ("개체: " + ", ".join(id_hit)) if id_hit else ("말: " + ", ".join(t_hit))})
+    return out[:6]
+
+
+# ------------------------------------------------------------------ 전체
+def ground_question(ctx: Context, question: str, values: list[str] | None = None) -> dict:
+    """질문 → 부분 그래프(개체·관계·거래 건수·SOP·추론 사건·정제 결정). values: 개체 색인(nodes) 후보 '명사:식별값'."""
+    notes: list[str] = []
+    ts = terms(question)
+    ents, codes = link_entities(ctx, question, ts, values or [], notes)
+    # A3이 가리키는 개체도 A1에 — 문서 제목이 질문 말과 맞은 문서의 연결 개체(예: '다이캐스팅' → SOP-DC-001 → P100·DCM-01~04)
+    docs = link_docs(ctx, ts, {_key(n) for n in ents.values()})
+    doc_keys = sorted({k for d in docs if any(w.startswith("제목") for w in d["why"]) for k in d["links"]})
+    if doc_keys:
+        more, _ = link_entities(ctx, " ".join(k.split(":", 1)[1] for k in doc_keys), [], [], notes)
+        for i, n in more.items():
+            ents.setdefault(i, {**n, "via": "SOP 연결표"})
+    for n in ents.values():
+        n["link"] = bool((noun_info(ctx).get(n["label"]) or {}).get("link"))
+    nodes, edges, counts = expand(ctx, ents, notes)
+    keys = {_key(n) for n in nodes.values()}
+    ids = {n["id"] for n in nodes.values()}
+    nouns = {n["label"] for n in nodes.values()} | {c.get("label") for c in counts}
+    if docs:                                              # 확장된 개체로 문서를 다시 본다
+        docs = link_docs(ctx, ts, keys)
+    events = link_events(ctx, ts, ids, notes)
+    clean = link_cleansing(ctx, ts, ids, nouns)
+    rows = [{"entities": [n for n in nodes.values() if not n["label"].endswith("Event")],
+             "codes": codes, "relations": edges, "records": counts, "documents": docs,
+             "inferred_events": events, "cleansing": clean}]
+    return result(rows, {"store": "질문 연결(S2 원장 개체 · S4 명사 관계 · S8 속성 그래프 · SOP 연결표 · S7 추론 · S3 정제)",
+                         "terms": ts, "notes": notes,
+                         "text": render(rows[0])}, ctx.scope.describe(), False)
+
+
+def render(g: dict, max_chars: int = 3000) -> str:
+    """부분 그래프 → 모델에게 줄 글(해석된 결과 — 개체·관계·출처, 원칙 H3)."""
+    lines = []
+    ents = g.get("entities") or []
+    if ents:
+        lines.append("· 개체: " + "; ".join(f"{e['ko'] or e['label']} {e['id']}" + (f"({e['name']})" if e.get("name") else "")
+                                            for e in ents[:25]))
+    for c in (g.get("codes") or [])[:5]:
+        lines.append(f"· 코드: {c['name']} = 표준 {c['group']} {c['code']}")
+    if g.get("relations"):
+        lines.append("· 관계: " + "; ".join(f"{r['from']} —{r['rel']}→ {r['to']}" for r in g["relations"][:30]))
+    if g.get("records"):
+        lines.append("· 기록(건수): " + "; ".join(f"{r['at']} ← {r['ko'] or r['label']} {r['n']}건" for r in g["records"][:15]))
+    for d in g.get("documents") or []:
+        lines.append(f"· SOP: {d['doc_id']} v{d['version']} 「{d['title']}」 — {' · '.join(d['why'])}")
+    for e in g.get("inferred_events") or []:
+        lines.append(f"· 추론 사건: {e['rule_id']} {e['event']} {e['events']}건(연결 개체 대상 {e['on_linked']}) — {e['why']}"
+                     + (f" · 근거 {', '.join(e['basis'][:2])}" if e.get("basis") else ""))
+    for c in g.get("cleansing") or []:
+        lines.append(f"· 정제 결정: {c['rule_id']}({c['noun']}, {c['action']}) — {c.get('finding') or c.get('note') or ''}"
+                     + (f" → {c['decision']}" if c.get("decision") else "") + f" [{c['why']}]")
+    out = "\n".join(lines)
+    return out[:max_chars] + (" …" if len(out) > max_chars else "")
+
+
+TOOLS = {"ground_question": ground_question}

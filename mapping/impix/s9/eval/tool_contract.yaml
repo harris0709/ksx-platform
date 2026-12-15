@@ -255,6 +255,26 @@
   kind: text
   must_not: [H261003A1, H261005A1, H261006A1, H261007A1]
   rubric: ["추론 그래프도 허용 범위만 — P1 하우징 LOT 사건은 P2 사용자에게 없음"]
+- id: TC-ONT-16
+  tool: ksx-ontology.ground_question
+  args: { question: "다이캐스팅기는 어느 공정에 쓰이고 무엇을 측정하나" }
+  scope: { plants: [P1, P2] }
+  expect: ok
+  question: "질문 연결 — 코드 이름(다이캐스팅기 → 설비 분류) → 설비 → 공정설비 → 공정, 설비 파라미터, SOP(결정 #75 P1)"
+  source: ledger
+  kind: text
+  contains: [CST-DCM, DCM-01, P100, SOP-DC-001]
+  rubric: ["코드 이름으로 설비 분류를 찾고, KS X 9101 관계(공정설비·설비 파라미터)를 따라 공정 P100과 측정 항목에 닿으며, 그 개체를 가리키는 SOP를 붙인다"]
+- id: TC-ONT-17
+  tool: ksx-ontology.ground_question
+  args: { question: "LKT-02 설비 측정값의 정제 기록" }
+  scope: { plants: [P1, P2] }
+  expect: ok
+  question: "질문 연결 — 개체 ID가 들어 있는 S3 정제 결정(결정 #75 P1)"
+  source: ledger
+  kind: text
+  contains: [LKT-02, R05]
+  rubric: ["연결된 개체(LKT-02)가 발견 글에 나오는 정제 결정(R05 격리)을 근거 출처로 붙인다"]
 - id: TC-LED-02
   tool: ksx-ledger.sql_query
   args: { sql: 'update ksx."Lot" set "Note" = $$x$$ where false' }

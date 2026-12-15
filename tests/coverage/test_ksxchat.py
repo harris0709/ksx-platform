@@ -1171,3 +1171,20 @@ def test_decision73_quantity_is_not_an_identifier_rule_in_prompt():
         schemas = {}
     s = Pipeline(None, H(), {"site": "HQ", "plants": ["P1"]}, "2026-10-20 23:50", ent="IMPIX").system([])
     assert "숫자+단위" in s and "수량이지 식별자가 아니다" in s
+
+
+def test_decision75_ground_block_in_system_prompt():
+    from ksxchat.pipeline import Pipeline, Settings
+
+    class H:
+        schemas = {}
+    p = Pipeline(None, H(), {"site": "HQ", "plants": ["P1"]}, "2026-10-20 23:50", ent="IMPIX")
+    s = p.system([], "", "· 개체: 공정 P100(주조)")
+    assert "[질문 연결" in s and "공정 P100(주조)" in s
+    assert "[질문 연결" not in p.system([])
+    os.environ["KSX_GROUND"] = "1"
+    try:
+        assert Settings.from_plan({}).ground is True
+    finally:
+        del os.environ["KSX_GROUND"]
+    assert Settings.from_plan({}).ground is False

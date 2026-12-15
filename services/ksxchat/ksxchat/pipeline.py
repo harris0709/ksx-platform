@@ -103,11 +103,18 @@ class Settings:
     dictionary: bool = True           # 질문 해석: 관련 명사의 원장 테이블·열(한글)·코드 값(원천 대응)·연결 키를 지시에(스키마 연결)
     dict_nouns: int = 3
     dict_chars: int = 7000
+    ground: bool = False              # 질문 연결(결정 #75 P1) — 원장 개체·KS X 9101 관계·SOP·추론·정제를 지시에. KSX_GROUND=1로 켬
+    ground_chars: int = 3000
 
     @classmethod
     def from_plan(cls, raw: dict) -> "Settings":
         c = (raw.get("chat") or {}).get("pipeline") or {}
-        return cls(**{k: v for k, v in c.items() if k in cls.__dataclass_fields__})
+        s = cls(**{k: v for k, v in c.items() if k in cls.__dataclass_fields__})
+        if os.environ.get("KSX_GROUND") in ("1", "true", "on"):
+            s.ground = True
+        elif os.environ.get("KSX_GROUND") in ("0", "false", "off"):
+            s.ground = False
+        return s
 
 
 @dataclass
@@ -204,7 +211,7 @@ class Pipeline:
         parts += ["※ " + r for r in d.biz_terms(question)]             # 매뉴얼 업무 용어(SOP 연결표) — 업무 말 → 원장 값
         return nouns, "\n".join(parts)
 
-    def system(self, hints: list[str], dictionary: str = "") -> str:
+    def system(self, hints: list[str], dictionary: str = "", grounded: str = "") -> str:
         today, month, prev = _months(self.as_of)
         nh = [x for x in hints if not x.startswith("값 ")]
         vh = [x[2:] for x in hints if x.startswith("값 ")]
@@ -212,6 +219,9 @@ class Pipeline:
         if vh:
             h += ("\n[질문의 말과 맞는 원장 개체 값 후보 — 명사:식별값(이름). 이름으로 LIKE 검색하기 전에 이 식별값으로 조회한다] "
                   + ", ".join(vh))
+        if grounded:
+            h += ("\n[질문 연결 — 구축한 지식(원장 개체·KS X 9101 관계·SOP·추론 사건·정제 결정)에서 이 질문과 이어진 것. "
+                  "도구 인자의 ID는 여기 개체의 식별값을 쓰고, 추론 사건·정제 결정·SOP가 있으면 근거 출처로 먼저 확인한다]\n" + grounded)
         if dictionary:
             h += ("\n[데이터 사전 — 이 질문과 관련된 원장 테이블. 열(한글 이름){표준 코드 값 이름 [원천 시스템 그룹 코드]}, 연결 키]\n"
                   "SQL·도구 인자는 여기 있는 테이블·열 이름과 맨 앞의 표준 코드 값만 쓴다. 질문의 말·현장 코드(예: 보류 H, 금형온도 상한 초과)는 "
@@ -271,8 +281,23 @@ class Pipeline:
             linked, dic = [], ""
             turn.trace.append({"dictionary_error": str(e)[:200]})
         m["dictionary"] = linked
-        yield {"type": "hints", "nouns": hints, "dictionary": linked}
-        msgs = [{"role": "system", "content": self.system(hints, dic)}] + (history or []) + [{"role": "user", "content": question}]
+        grounded = ""
+        if self.s.ground and "ground_question" in self.hub.schemas.get("ksx-ontology", {}):
+            try:                                               # 결정 #75 P1: 구축한 자산 전체로 질문 연결(실패해도 계속)
+                g = await self.hub.call("ksx-ontology", "ground_question",
+                                        {"question": question, "values": [x[2:].split("(")[0] for x in hints if x.startswith("값 ")]})
+                if "error" not in g and g.get("rows"):
+                    row, prov = g["rows"][0], g.get("provenance") or {}
+                    grounded = (prov.get("text") or "")[: self.s.ground_chars]
+                    m["ground"] = {"entities": [f"{e['label']}:{e['id']}" for e in row.get("entities") or []][:30],
+                                   "documents": [d["doc_id"] for d in row.get("documents") or []],
+                                   "events": [e["rule_id"] for e in row.get("inferred_events") or []],
+                                   "cleansing": [c["rule_id"] for c in row.get("cleansing") or []],
+                                   "relations": len(row.get("relations") or []), "notes": prov.get("notes") or []}
+            except Exception as e:  # noqa: BLE001
+                turn.trace.append({"ground_error": str(e)[:200]})
+        yield {"type": "hints", "nouns": hints, "dictionary": linked, "ground": m.get("ground")}
+        msgs = [{"role": "system", "content": self.system(hints, dic, grounded)}] + (history or []) + [{"role": "user", "content": question}]
         text, final_meta, seen, ok = "", {}, {}, {}
         for step in range(self.s.max_steps + 3):           # +2: 도구 없이 답함·빈 답 되돌림 각 한 번
             tools = self.tools if step < self.s.max_steps and m.get("emptied") != 1 else None   # 마지막 단계는 도구 없이

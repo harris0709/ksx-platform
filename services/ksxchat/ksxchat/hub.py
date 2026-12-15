@@ -30,6 +30,8 @@ def openai_tools(schemas: dict[str, dict[str, dict]]) -> list[dict]:
     out = []
     for srv, ts in schemas.items():
         for t in ts.values():
+            if (t.get("inputSchema") or {}).get("x-internal"):
+                continue                                   # 해석 단계 전용 도구(ground_question)는 모델에 주지 않는다
             out.append({"type": "function", "function": {"name": fn_name(srv, t["name"]), "description": t["description"],
                                                           "parameters": t["inputSchema"]}})
     return out
