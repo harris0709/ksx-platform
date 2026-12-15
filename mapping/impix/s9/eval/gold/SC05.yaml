@@ -22,8 +22,10 @@ Q-SC05-02:
   kind: table
   key: [DefectTypeDetailCode]
   tol: 0
+  note: "기간을 말하지 않은 집계 = 기준월(결정 #52, 경계는 #61 질문 유형으로)"
   sql: |
-    select "DefectTypeDetailCode", sum("DefectTypeQuantity") as qty from ksx."ProductionPerformanceQuality" group by 1 order by 2 desc
+    select q."DefectTypeDetailCode", sum(q."DefectTypeQuantity") as qty from ksx."ProductionPerformanceQuality" q join ksx."ProductionPerformance" pp using ("ProductionPerformanceID", "ProductionPerformanceSequence")
+    where pp."ExecutionEndDateTime" >= '2026-10-01' and pp."ExecutionEndDateTime" <= :as_of group by 1 order by 2 desc
 Q-SC05-03:
   source: ledger
   kind: table
@@ -46,6 +48,7 @@ Q-SC05-04:
   kind: text
   rule: [R-001, R-005, R-020]
   rubric:
+    - "원인 사슬의 각 고리를 근거와 함께 밝힘(금형온도 이상 → 기공 → 누설 → 보류 …) — 기록된 사실과 추론한 사실을 구분(B7)"
     - "DCM-02 금형온도 상승(10-02~06, USL 240℃ 초과)이 출발점"
     - "그 기간에 주조된 하우징 LOT에 기공(CST-POR) 발생"
     - "그 하우징으로 조립한 완제품 LOT에서 누설 불량 급증 → 보류"
@@ -60,8 +63,10 @@ Q-SC05-04:
 Q-SC05-05:
   source: ledger
   kind: table
-  key: [LotID]
+  key: [LotID, EquipmentID]
+  score: []
   tol: 0
+  note: "결정 #64(B6): 질문이 묻는 값만 채점"
   sql: |
     select q."LotID", sum(q."DefectTypeQuantity") as qty, s."EquipmentID"
     from ksx."ProductionPerformanceQuality" q join ksx."OperationStart" s on s."LotID" = q."LotID" and s."OperationID" = 'P100'
@@ -79,6 +84,8 @@ Q-SC05-07:
   source: ledger
   kind: table
   key: [LotID, OperationID]
+  score: []
+  note: "결정 #64(B6): 질문이 묻는 값만 채점"
   sql: |
     select pp."LotID", pp."OperationID", x."InspectionQuantity"
     from ksx."ProductionPerformance" pp join ext."ProductionPerformanceExt" x using ("ProductionPerformanceID", "ProductionPerformanceSequence")
@@ -88,30 +95,32 @@ Q-SC05-08:
   kind: table
   key: [ItemID]
   tol: 0.1
-  note: "완제품 포장 양품 ÷ 투입 하우징의 주조 투입(LOT 계보로 연결된 것만)"
+  note: "기간을 말하지 않은 집계 = 기준월(결정 #52, 경계는 #61 질문 유형으로) · 완제품 포장 양품 ÷ 투입 하우징의 주조 투입(LOT 계보로 연결된 것만)"
   sql: |
     select l."ItemID", round(100 * sum((pk."ProducedQuantity" - pk."DefectQuantity")) / sum(c."LotCreatedQuantity"), 2) as yield_pct
     from ksx."ProductionPerformanceItem" i join ksx."ProductionPerformance" pp using ("ProductionPerformanceID", "ProductionPerformanceSequence")
     join ksx."Lot" l on l."LotID" = pp."LotID"
     join ksx."OperationEnd" pk on pk."LotID" = pp."LotID" and pk."OperationID" = 'A400'
     join ksx."OperationStart" c on c."LotID" = i."LotID" and c."OperationID" = 'P100'
+    where pk."OperationEndTime" >= '2026-10-01' and pk."OperationEndTime" <= :as_of   -- 포장 완공이 기준월인 완제품
     group by 1 order by 1
 Q-SC05-09:
   source: ledger
-  kind: table
-  key: [d]
+  kind: number
+  num: total
   tol: 0
+  note: "결정 #64(B6): 추이는 데이터대로 기술 — 채점은 기준월 총 치수불량 수량(특징점), 일별 값은 rubric · 기간을 말하지 않은 집계 = 기준월(결정 #52, 경계는 #61 질문 유형으로)"
+  rubric: ["일 1~4개 수준으로 고르게 발생 — 뚜렷한 증가·감소 추세 없음"]
   sql: |
-    select pp."ExecutionEndDateTime"::date as d, sum(q."DefectTypeQuantity") as qty
+    select sum(q."DefectTypeQuantity") as total, count(distinct pp."ExecutionEndDateTime"::date) as days, max(d.qty) as max_day_qty
     from ksx."ProductionPerformanceQuality" q join ksx."ProductionPerformance" pp using ("ProductionPerformanceID", "ProductionPerformanceSequence")
-    where q."OperationID" = 'P200' and q."DefectTypeDetailCode" = 'DIM-OVR' group by 1 order by 1
+    cross join lateral (select sum(q2."DefectTypeQuantity") as qty from ksx."ProductionPerformanceQuality" q2 join ksx."ProductionPerformance" p2 using ("ProductionPerformanceID", "ProductionPerformanceSequence")
+                        where q2."OperationID" = 'P200' and q2."DefectTypeDetailCode" = 'DIM-OVR' and p2."ExecutionEndDateTime"::date = pp."ExecutionEndDateTime"::date) d
+    where q."OperationID" = 'P200' and q."DefectTypeDetailCode" = 'DIM-OVR' and pp."ExecutionEndDateTime" >= '2026-10-01' and pp."ExecutionEndDateTime" <= :as_of
 Q-SC05-10:
   source: meta
-  kind: table
-  key: [src_code, ksx_code]
-  note: "S2 코드 대응표(xfm.codes)에서 표준에 없어 확장 코드로 둔 불량 코드"
-  sql: |
-    select src_code, ksx_code from xfm.codes where ksx_group = 'DefectTypeDetailCode' and rule = 'ext' order by 1
+  kind: text
+  retired: "결정 #56(2026-12-14): 시스템 통합 관점 질의(표준 명사 매핑·확장(온톨로지 메타)) — 평가는 업무 관점의 조회·집계·진단·추적으로. 측정에서 뺀다(홀드아웃 분할은 그대로)"
 Q-SC05-11:
   source: ledger
   kind: table
@@ -129,27 +138,29 @@ Q-SC05-12:
   source: ledger
   kind: number
   tol: 0
+  note: "기간을 말하지 않은 집계 = 기준월(결정 #52, 경계는 #61 질문 유형으로)"
   sql: |
     select count(*) as n from ksx."ProductionPerformance" pp join ext."ProductionPerformanceExt" x using ("ProductionPerformanceID", "ProductionPerformanceSequence")
     where x."InspectionQuantity" > 0 and
-      (select coalesce(sum(q."DefectTypeQuantity"), 0) from ksx."ProductionPerformanceQuality" q where q."ProductionPerformanceID" = pp."ProductionPerformanceID") / x."InspectionQuantity" > 0.03
+      (select coalesce(sum(q."DefectTypeQuantity"), 0) from ksx."ProductionPerformanceQuality" q where q."ProductionPerformanceID" = pp."ProductionPerformanceID") / x."InspectionQuantity" > 0.03 and pp."ExecutionEndDateTime" >= '2026-10-01' and pp."ExecutionEndDateTime" <= :as_of
 Q-SC05-13:
   source: ledger
   kind: table
   key: [PersonnelID]
+  score: [inspections, detect_pct]
   tol: 0.01
-  note: "검사 공정 실적의 작업자를 검사자로 본다"
+  note: "결정 #64(B6): 질문이 묻는 값만 채점 · 기간을 말하지 않은 집계 = 기준월(결정 #52, 경계는 #61 질문 유형으로) · 검사 공정 실적의 작업자를 검사자로 본다"
   sql: |
     select pp."PersonnelID", count(*) as inspections, sum(x."InspectionQuantity") as insp,
            round(100 * sum((select coalesce(sum(q."DefectTypeQuantity"), 0) from ksx."ProductionPerformanceQuality" q where q."ProductionPerformanceID" = pp."ProductionPerformanceID")) / sum(x."InspectionQuantity"), 2) as detect_pct
     from ksx."ProductionPerformance" pp join ext."ProductionPerformanceExt" x using ("ProductionPerformanceID", "ProductionPerformanceSequence")
-    where x."InspectionQuantity" is not null group by 1 order by 1
+    where x."InspectionQuantity" is not null and pp."ExecutionEndDateTime" >= '2026-10-01' and pp."ExecutionEndDateTime" <= :as_of group by 1 order by 1
 Q-SC05-14:
   source: inferred
   kind: table
   key: [LotID]
   tol: 0.1
-  rubric: ["불량률이 높은 LOT은 DCM-02(금형온도 이탈 기간)에서 주조된 하우징을 썼고, 같은 날 다른 LOT은 다른 설비 하우징 — 하우징 주조 설비 차이"]
+  rubric: ["불량률이 높은 LOT은 DCM-02(금형온도 이탈 기간)에서 주조된 하우징을 썼고, 같은 날 다른 LOT은 다른 설비 하우징 — 하우징 주조 설비 차이", "원인 사슬의 각 고리를 근거와 함께 밝힘(금형온도 이상 → 기공 → 누설 → 보류 …) — 기록된 사실과 추론한 사실을 구분(B7)"]
   note: "보류 LOT이 있었던 날(10-03·05·06·07)의 A100 완제품 LOT 비교"
   sql: |
     select pp."LotID", a."OperationStartTime"::date as d, i."LotID" as housing_lot, c."EquipmentID" as cast_eq,
@@ -166,15 +177,19 @@ Q-SC05-15:
   source: ledger
   kind: number
   tol: 0.01
+  note: "기간을 말하지 않은 집계 = 기준월(결정 #52, 경계는 #61 질문 유형으로)"
   sql: |
-    select round(100 * (select sum("DefectTypeQuantity") from ksx."ProductionPerformanceQuality" where "OperationID" = 'A300' and "DefectTypeDetailCode" = 'FUNC-NOI')
-           / (select sum(x."InspectionQuantity") from ksx."ProductionPerformance" pp join ext."ProductionPerformanceExt" x using ("ProductionPerformanceID", "ProductionPerformanceSequence") where pp."OperationID" = 'A300'), 3) as noise_pct
+    select round(100 * (select sum(q."DefectTypeQuantity") from ksx."ProductionPerformanceQuality" q join ksx."ProductionPerformance" pp using ("ProductionPerformanceID", "ProductionPerformanceSequence")
+                         where q."OperationID" = 'A300' and q."DefectTypeDetailCode" = 'FUNC-NOI' and pp."ExecutionEndDateTime" >= '2026-10-01' and pp."ExecutionEndDateTime" <= :as_of)
+           / (select sum(x."InspectionQuantity") from ksx."ProductionPerformance" pp join ext."ProductionPerformanceExt" x using ("ProductionPerformanceID", "ProductionPerformanceSequence")
+              where pp."OperationID" = 'A300' and pp."ExecutionEndDateTime" >= '2026-10-01' and pp."ExecutionEndDateTime" <= :as_of), 3) as noise_pct
 Q-SC05-16:
   source: inferred
   kind: table
   key: [housing]
+  score: [leak_pct]
   tol: 0.05
-  note: "기공이 난 하우징 LOT으로 만든 완제품 LOT의 누설 불량률(투입 대비) vs 나머지"
+  note: "결정 #64(B6): 질문이 묻는 값만 채점 · 기공이 난 하우징 LOT으로 만든 완제품 LOT의 누설 불량률(투입 대비) vs 나머지"
   sql: |
     with g as (
       select pp."LotID" as fg, i."LotID" as hsg,
@@ -189,6 +204,7 @@ Q-SC05-17:
   kind: table
   key: [cast_eq]
   tol: 0.02
+  rubric: ["원인 사슬의 각 고리를 근거와 함께 밝힘(금형온도 이상 → 기공 → 누설 → 보류 …) — 기록된 사실과 추론한 사실을 구분(B7)"]
   sql: |
     with g as (
       select pp."LotID" as fg, case when c."EquipmentID" = 'DCM-02' then 'DCM-02' else 'other' end as cast_eq
@@ -250,8 +266,9 @@ Q-SC05-23:
   source: ledger
   kind: table
   key: [OperationID]
+  score: [amount]
   tol: 1
-  note: "KPI PR04(S9 D-7) — 10월 완공 불량 수량 × 공정 단계 표준원가. 1위 공정과 금액, 전체 대비 비율. S1 값(QMS 폐기 단가 기준 A200 6,110,000원·59%)과 원가 기준이 다르다"
+  note: "결정 #64(B6): 질문이 묻는 값만 채점 · KPI PR04(S9 D-7) — 10월 완공 불량 수량 × 공정 단계 표준원가. 1위 공정과 금액, 전체 대비 비율. S1 값(QMS 폐기 단가 기준 A200 6,110,000원·59%)과 원가 기준이 다르다"
   sql: |
     with d as (
       select e."OperationID", sum(e."DefectQuantity" * c."StandardCostAmount") as amount
@@ -264,8 +281,9 @@ Q-SC05-24:
   source: ledger
   kind: table
   key: [defect]
+  score: [amount]
   tol: 1
-  note: "KPI QM06(S9 D-7) — 10월 불량 유형별 금액 상위 3. 유형은 생산품질실적, 주조·조립(유형 기록 없음)은 '미상'. 단가 = 공정 단계 표준원가"
+  note: "결정 #64(B6): 질문이 묻는 값만 채점 · KPI QM06(S9 D-7) — 10월 불량 유형별 금액 상위 3. 유형은 생산품질실적, 주조·조립(유형 기록 없음)은 '미상'. 단가 = 공정 단계 표준원가"
   sql: |
     with q as (
       select q."DefectTypeDetailCode" as defect, l."ItemID", q."OperationID", q."DefectTypeQuantity" as n, pp."ExecutionEndDateTime" as t

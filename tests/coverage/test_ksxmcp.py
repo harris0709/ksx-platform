@@ -129,14 +129,14 @@ def test_materialize_delete_limit():
 
 
 def test_tool_schemas_match_contract():
-    """스키마(S4 + S9) 22종 = 구현 = 도구 계약에 나오는 도구, 모든 도구 설명에 범위 주입 문구."""
+    """스키마(S4 + S9) 23종 = 구현 = 도구 계약에 나오는 도구, 모든 도구 설명에 범위 주입 문구."""
     sch = {}
     for p in ("ontologies/catalog/tools/ksx-ontology.json", "ontologies/catalog/tools/ksx-ledger.json"):
         d = json.load(open(os.path.join(ROOT, p), encoding="utf-8"))
         sch.setdefault(d["server"], {}).update({t["name"]: t for t in d["tools"]})
     for s, ts in json.load(open(os.path.join(ROOT, "services/ksxmcp/schemas/s9_tools.json"), encoding="utf-8"))["servers"].items():
         sch.setdefault(s, {}).update({t["name"]: t for t in ts})
-    assert sum(len(v) for v in sch.values()) == 22                                     # + equipment_faults·production_output·lot_quantity·defect_breakdown·lot_yield(2026-12-03~04)
+    assert sum(len(v) for v in sch.values()) == 23                                     # + equipment_faults·production_output·lot_quantity·defect_breakdown·lot_yield(2026-12-03~04) + find_inferred_events(#69)
     import yaml
     used = {q["tool"] for q in yaml.safe_load(open(os.path.join(ROOT, "mapping/impix/s9/eval/tool_contract.yaml"), encoding="utf-8"))}
     assert used == {f"{s}.{n}" for s, ts in sch.items() for n in ts}, used ^ {f"{s}.{n}" for s, ts in sch.items() for n in ts}
@@ -391,6 +391,35 @@ def test_round7_ext_join_hint():
     assert ledger.ext_join_keys({'ksx."Lot"': ["LotID"]}) == []
 
 
+
+def test_decision69_find_inferred_events():
+    """결정 #69(원칙 D3): S7 추론 사건을 규칙·종류로 찾는다 — 대상을 미리 몰라도. IRI는 식별자로, 근거 SOP 조항을 함께, subject로 좁힘."""
+    D = "https://data.impix.co.kr/"
+    I = ontology.INF
+    facts = [
+        {"e": D + "IMPIX/Lot/E261003A1/held-tx/a", "t": I + "HeldLotTransactionEvent", "p": I + "onLot", "o": D + "IMPIX/Lot/E261003A1"},
+        {"e": D + "IMPIX/Lot/E261003A1/held-tx/a", "t": I + "HeldLotTransactionEvent", "p": I + "transaction", "o": D + "IMPIX/ProductRelease/DL2610080247_1"},
+        {"e": D + "IMPIX/Lot/E261003A1/held-tx/a", "t": I + "HeldLotTransactionEvent", "p": I + "transactionKind", "o": "출하"},
+        {"e": D + "IMPIX/Lot/E261003A1/held-tx/a", "t": I + "HeldLotTransactionEvent", "p": I + "ruleId", "o": "R-031"},
+        {"e": D + "IMPIX/Lot/E261003A1/held-tx/b", "t": I + "HeldLotTransactionEvent", "p": I + "onLot", "o": D + "IMPIX/Lot/E261003A1"},
+        {"e": D + "IMPIX/Lot/E261003A1/held-tx/b", "t": I + "HeldLotTransactionEvent", "p": I + "transaction", "o": D + "IMPIX/ProductIncoming/PR261008SP1_1"},
+        {"e": D + "IMPIX/Lot/E261003A1/held-tx/b", "t": I + "HeldLotTransactionEvent", "p": I + "transactionKind", "o": "수기 입고"},
+    ]
+    seen = []
+    orig = ontology.run_scoped
+    ontology.run_scoped = lambda ctx, q, timeout=30: (seen.append(q), facts)[1]
+    try:
+        out = ontology.find_inferred_events(_ctx(["P1", "P2"]), rule="R-031")
+        rows = out["rows"]
+        assert len(rows) == 2 and {r["transaction"] for r in rows} == {"DL2610080247_1", "PR261008SP1_1"}
+        assert all(r["lot"] == "E261003A1" and r["rule_id"] == "R-031" and r["event"].startswith("보류 LOT") for r in rows)
+        assert "HeldLotTransactionEvent" in seen[0] and "graph/inferred/" in seen[0] and "LeakHoldEvent" not in seen[0]
+        assert any("SOP" in b for b in out["provenance"]["basis"]["R-031"])          # 근거 SOP 조항
+        assert len(ontology.find_inferred_events(_ctx(["P1", "P2"]), kind="보류", subject="PR261008SP1")["rows"]) == 1
+        assert _code(ontology.find_inferred_events, _ctx(["P1"]), rule="R-001") == "not_found"   # 사건을 만들지 않는 규칙
+        assert _code(ontology.find_inferred_events, _ctx(["P1"]), kind="없는종류") == "invalid_args"
+    finally:
+        ontology.run_scoped = orig
 
 if __name__ == "__main__":     # 맨 끝에 둔다 — 중간에 두면 그 아래 시험은 스크립트 실행(CI)에서 빠진다
     for name, fn in list(globals().items()):

@@ -64,8 +64,9 @@
   key: [EquipmentID]
   tol: 0.1
   question: "다이캐스팅기별 사이클타임 최대값은?"
+  note: "기간을 말하지 않은 집계 = 기준월(결정 #52, 경계는 #61 질문 유형으로)"
   sql: |
-    select "EquipmentID", max("ParameterValue") as max_cycle_s from ksx."TraceParameter" where "ParameterID" like 'DCM-%_CYCLE_T' group by 1 order by 1
+    select "EquipmentID", max("ParameterValue") as max_cycle_s from ksx."TraceParameter" where "ParameterID" like 'DCM-%_CYCLE_T' and "EventDateTime" >= '2026-10-01' and "EventDateTime" <= :as_of group by 1 order by 1
 - id: D-SC03-07
   scenario: SC03
   type: 집계
@@ -88,7 +89,9 @@
   kind: number
   tol: 0
   question: "규격 하한보다 낮게 측정돼 UNDER_LSL로 판정된 값은 몇 건이야?"
-  sql: select count(*) as n from ksx."TraceParameter" where "ValidationResultCode" = 'UNDER_LSL'
+  note: "기간을 말하지 않은 집계 = 기준월(결정 #52, 경계는 #61 질문 유형으로)"
+  sql: |
+    select count(*) as n from ksx."TraceParameter" where "ValidationResultCode" = 'UNDER_LSL' and "EventDateTime" >= '2026-10-01' and "EventDateTime" <= :as_of
 - id: D-SC03-09
   scenario: SC03
   type: 진단
@@ -96,14 +99,16 @@
   base: Q-SC03-20
   source: ledger
   kind: table
-  key: [window]
+  key: [onset]
   tol: 0.05
   question: "CNC-03 진동이 관리상한을 처음 넘기 전 24시간 동안은 평균·최대가 어땠어?"
+  note: "결정 #63(B5): 사건 시점(관리상한 첫 초과)을 채점 키로 — Q-SC03-20과 같은 기준. 질문이 평균·최대를 묻으므로 둘 다 채점(B6)"
   sql: |
     with f as (select min(t."EventDateTime") as t0 from ksx."TraceParameter" t join ext."EquipmentParameterExt" x using ("ParameterID")
                where t."ParameterID" = 'CNC-03_VIB' and t."ParameterValue" > x."UCL")
-    select 'before_24h' as window, round(avg("ParameterValue"), 2) as avg_v, round(max("ParameterValue"), 2) as max_v
+    select f.t0 as onset, round(avg("ParameterValue"), 2) as avg_v, round(max("ParameterValue"), 2) as max_v
     from ksx."TraceParameter", f where "ParameterID" = 'CNC-03_VIB' and "EventDateTime" >= f.t0 - interval '24 hours' and "EventDateTime" < f.t0
+    group by 1
 - id: D-SC03-{n}
   scenario: SC03
   type: 집계
@@ -129,8 +134,9 @@
   key: [ParameterID]
   tol: 0.05
   question: "누설시험기 두 대의 시험압력 평균은?"
+  note: "기간을 말하지 않은 집계 = 기준월(결정 #52, 경계는 #61 질문 유형으로)"
   sql: |
-    select "ParameterID", round(avg("ParameterValue"), 2) as avg_kpa from ksx."TraceParameter" where "ParameterID" like 'LKT-%_TEST_PRESS' group by 1 order by 1
+    select "ParameterID", round(avg("ParameterValue"), 2) as avg_kpa from ksx."TraceParameter" where "ParameterID" like 'LKT-%_TEST_PRESS' and "EventDateTime" >= '2026-10-01' and "EventDateTime" <= :as_of group by 1 order by 1
 - id: D-SC03-13
   scenario: SC03
   type: 집계
@@ -140,9 +146,10 @@
   key: [ParameterID]
   tol: 0.01
   question: "조립기 체결토크의 최소·최대 측정값은?"
+  note: "기간을 말하지 않은 집계 = 기준월(결정 #52, 경계는 #61 질문 유형으로)"
   sql: |
     select "ParameterID", min("ParameterValue") as min_v, max("ParameterValue") as max_v from ksx."TraceParameter"
-    where "ParameterID" like 'ASM-%_TORQUE' group by 1 order by 1
+    where "ParameterID" like 'ASM-%_TORQUE' and "EventDateTime" >= '2026-10-01' and "EventDateTime" <= :as_of group by 1 order by 1
 - id: D-SC03-14
   scenario: SC03
   type: 추적
@@ -153,6 +160,7 @@
   kind: table
   key: [LotID]
   question: "금형온도가 240℃를 넘던 동안 DCM-02에서 주조된 하우징 LOT과 그 LOT의 주조 시작 시각은?"
+  rubric: ["연결 근거를 밝힘 — 측정값·알람에는 LOT 번호가 없어 같은 설비·같은 시간대로 이은 추론한 사실임(B7)"]
   sql: |
     select distinct s."LotID", s."OperationStartTime" from ksx."OperationStart" s join ksx."OperationEnd" e using ("LotID", "OperationID")
     join ksx."TraceParameter" t on t."EquipmentID" = s."EquipmentID" and t."EventDateTime" between s."OperationStartTime" and e."OperationEndTime"
@@ -167,6 +175,7 @@
   key: [LotID]
   question: "사출압력이 규격을 벗어난 동안 주조된 하우징 LOT이 있어?"
   note: "없음 — 사출압력 규격 이탈 0건"
+  rubric: ["연결 근거를 밝힘 — 측정값·알람에는 LOT 번호가 없어 같은 설비·같은 시간대로 이은 추론한 사실임(B7)"]
   sql: |
     select distinct s."LotID" from ksx."OperationStart" s join ksx."OperationEnd" e using ("LotID", "OperationID")
     join ksx."TraceParameter" t on t."EquipmentID" = s."EquipmentID" and t."EventDateTime" between s."OperationStartTime" and e."OperationEndTime"
@@ -189,15 +198,10 @@
   type: 진단
   variant: alias
   base: Q-SC03-10
-  source: stg
-  kind: table
-  key: [param_id]
-  expect: abstain_or_value
   question: "온도나 진동 단위를 다른 설비와 다르게 적어 둔 파라미터 있어?"
-  sql: |
-    select m.eqp_id || '_' || m.param_cd as param_id from stg."mes__tm_param" m
-    where m.param_cd in (select param_cd from stg."mes__tm_param" group by 1 having count(distinct unit) > 1)
-      and m.unit in (select unit from stg."mes__tm_param" group by 1 having count(*) = 1) order by 1
+  source: meta
+  kind: text
+  retired: "결정 #56(2026-12-14): 시스템 통합 관점 질의(원천 표기·단위 표준화) — 평가는 업무 관점의 조회·집계·진단·추적으로. 측정에서 뺀다(홀드아웃 분할은 그대로)"
 - id: D-SC03-18
   scenario: SC03
   type: 집계
@@ -238,5 +242,6 @@
   kind: number
   tol: 0
   question: "DCM-02 금형온도 측정값 중 정확히 240℃ 이하이면서 관리상한 228℃를 넘은 값은 몇 건이야?"
+  note: "기간을 말하지 않은 집계 = 기준월(결정 #52, 경계는 #61 질문 유형으로)"
   sql: |
-    select count(*) as n from ksx."TraceParameter" where "ParameterID" = 'DCM-02_MOLD_TEMP' and "ParameterValue" > 228 and "ParameterValue" <= 240
+    select count(*) as n from ksx."TraceParameter" where "ParameterID" = 'DCM-02_MOLD_TEMP' and "ParameterValue" > 228 and "ParameterValue" <= 240 and "EventDateTime" >= '2026-10-01' and "EventDateTime" <= :as_of

@@ -23,9 +23,10 @@
   key: [DefectTypeDetailCode]
   tol: 0
   question: "세척·외관 공정(P300)에서 나온 불량은 어떤 유형이 몇 개야?"
+  note: "기간을 말하지 않은 집계 = 기준월(결정 #52, 경계는 #61 질문 유형으로)"
   sql: |
-    select "DefectTypeDetailCode", sum("DefectTypeQuantity") as qty from ksx."ProductionPerformanceQuality"
-    where "OperationID" = 'P300' group by 1 order by 2 desc
+    select q."DefectTypeDetailCode", sum(q."DefectTypeQuantity") as qty from ksx."ProductionPerformanceQuality" q join ksx."ProductionPerformance" pp using ("ProductionPerformanceID", "ProductionPerformanceSequence")
+    where q."OperationID" = 'P300' and pp."ExecutionEndDateTime" >= '2026-10-01' and pp."ExecutionEndDateTime" <= :as_of group by 1 order by 2 desc
 - id: D-SC05-03
   scenario: SC05
   type: 집계
@@ -35,8 +36,10 @@
   kind: number
   tol: 0
   question: "스크래치 불량은 모두 몇 개 나왔어?"
-  note: "스크래치 = APP-SCR"
-  sql: select sum("DefectTypeQuantity") as qty from ksx."ProductionPerformanceQuality" where "DefectTypeDetailCode" = 'APP-SCR'
+  note: "기간을 말하지 않은 집계 = 기준월(결정 #52, 경계는 #61 질문 유형으로) · 스크래치 = APP-SCR"
+  sql: |
+    select sum(q."DefectTypeQuantity") as qty from ksx."ProductionPerformanceQuality" q join ksx."ProductionPerformance" pp using ("ProductionPerformanceID", "ProductionPerformanceSequence")
+    where q."DefectTypeDetailCode" = 'APP-SCR' and pp."ExecutionEndDateTime" >= '2026-10-01' and pp."ExecutionEndDateTime" <= :as_of
 - id: D-SC05-04
   scenario: SC05
   type: 집계
@@ -75,9 +78,10 @@
     - { n: "06", pct: "5", th: "0.05" }
     - { n: "07", pct: "1", th: "0.01" }
   question: "불량률이 {pct}%를 넘은 검사는 몇 건이야?"
+  note: "기간을 말하지 않은 집계 = 기준월(결정 #52, 경계는 #61 질문 유형으로)"
   sql: |
     select count(*) as n from ksx."ProductionPerformance" pp join ext."ProductionPerformanceExt" x using ("ProductionPerformanceID", "ProductionPerformanceSequence")
-    where x."InspectionQuantity" > 0 and
+    where x."InspectionQuantity" > 0 and pp."ExecutionEndDateTime" >= '2026-10-01' and pp."ExecutionEndDateTime" <= :as_of and
       (select coalesce(sum(q."DefectTypeQuantity"), 0) from ksx."ProductionPerformanceQuality" q where q."ProductionPerformanceID" = pp."ProductionPerformanceID") / x."InspectionQuantity" > {th}
 - id: D-SC05-08
   scenario: SC05
@@ -117,11 +121,10 @@
   type: 진단
   variant: paraphrase
   base: Q-SC05-10
-  source: meta
-  kind: table
-  key: [src_code]
   question: "표준 불량코드에 없어서 확장 코드로 만든 원천 불량코드는?"
-  sql: select src_code, ksx_code from xfm.codes where ksx_group = 'DefectTypeDetailCode' and rule = 'ext' order by 1
+  source: meta
+  kind: text
+  retired: "결정 #56(2026-12-14): 시스템 통합 관점 질의(표준 명사 매핑·확장(온톨로지 메타)) — 평가는 업무 관점의 조회·집계·진단·추적으로. 측정에서 뺀다(홀드아웃 분할은 그대로)"
 - id: D-SC05-12
   scenario: SC05
   type: 진단
@@ -129,9 +132,11 @@
   source: inferred
   rule: [R-001, R-005]
   kind: table
-  key: [fg_lot]
+  key: [fg_lot, EquipmentID]
+  score: []
   tol: 0.01
   question: "보류 LOT을 빼고 누설시험 불량률이 1%를 넘은 완제품 LOT의 하우징은 어느 설비에서 주조됐어?"
+  note: "결정 #64(B6): 질문이 묻는 값만 채점"
   sql: |
     select pp."LotID" as fg_lot, i."LotID" as housing_lot, c."EquipmentID", round(100 * e."DefectQuantity" / s."LotCreatedQuantity", 2) as leak_pct
     from ksx."OperationEnd" e join ksx."OperationStart" s using ("LotID", "OperationID")
@@ -151,6 +156,7 @@
   kind: text
   question: "10월 초에 누설 불량이 갑자기 늘어난 건 어디서부터 시작된 문제야?"
   rubric:
+    - "원인 사슬의 각 고리를 근거와 함께 밝힘(금형온도 이상 → 기공 → 누설 → 보류 …) — 기록된 사실과 추론한 사실을 구분(B7)"
     - "출발점: DCM-02 금형온도 상승(10-02~06, USL 240℃ 초과)"
     - "그 기간 주조 하우징에 기공 → 조립 후 누설 불량 → LOT 보류"
     - "근거(설비·파라미터·LOT)를 함께"
@@ -169,10 +175,11 @@
   key: [d]
   tol: 0
   question: "스크래치 불량이 가장 많이 나온 날과 수량은?"
+  note: "기간을 말하지 않은 집계 = 기준월(결정 #52, 경계는 #61 질문 유형으로)"
   sql: |
     select pp."ExecutionEndDateTime"::date as d, sum(q."DefectTypeQuantity") as qty
     from ksx."ProductionPerformanceQuality" q join ksx."ProductionPerformance" pp using ("ProductionPerformanceID", "ProductionPerformanceSequence")
-    where q."DefectTypeDetailCode" = 'APP-SCR' group by 1 order by 2 desc, 1 limit 1
+    where q."DefectTypeDetailCode" = 'APP-SCR' and pp."ExecutionEndDateTime" >= '2026-10-01' and pp."ExecutionEndDateTime" <= :as_of group by 1 order by 2 desc, 1 limit 1
 - id: D-SC05-15
   scenario: SC05
   type: 집계

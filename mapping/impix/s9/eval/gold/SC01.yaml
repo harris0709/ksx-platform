@@ -3,6 +3,8 @@ Q-SC01-01:
   source: ledger
   kind: table
   key: [BOMRevisionNumber, ChildItemID]
+  score: []
+  note: "결정 #64(B6): 질문이 묻는 값만 채점"
   sql: |
     select l."BOMRevisionNumber", l."ChildItemID", i."ItemName", l."ActualRequirementQuantity" as qty
     from ksx."BOMLine" l join ksx."ItemMaster" i on i."ItemID" = l."ChildItemID"
@@ -41,15 +43,9 @@ Q-SC01-05:
   sql: |
     select "ItemType", count(*) as items from ksx."ItemMaster" where "UseIndicator" group by 1 order by 1
 Q-SC01-06:
-  source: stg
-  kind: table
-  key: [item]
-  note: "원장에는 ERP·MES가 통합된 품목 하나만 있다(MES 사본은 원장 밖). 원천 비교 결과: MES 사본 5종 모두 이름·단위 같음 → 다른 품목 없음. 원장 도구만 쓰는 답은 '원장으로는 확인 불가'(보류)가 정답"
-  expect: abstain_or_empty
-  sql: |
-    select m.item_cd as item, e.item_nm as erp_name, m.item_nm as mes_name, e.unit as erp_unit, m.unit as mes_unit
-    from stg."mes__tm_item" m join stg."erp__tb_mm_item" e on e.item_cd = m.item_cd
-    where e.item_nm is distinct from m.item_nm or upper(e.unit) is distinct from upper(m.unit)
+  source: meta
+  kind: text
+  retired: "결정 #56(2026-12-14): 시스템 통합 관점 질의(원천 시스템 비교) — 평가는 업무 관점의 조회·집계·진단·추적으로. 측정에서 뺀다(홀드아웃 분할은 그대로)"
 Q-SC01-07:
   source: ledger
   kind: table
@@ -79,22 +75,13 @@ Q-SC01-09:
     union select i."ItemID", 'BOMHeader' from ksx."ItemMaster" i join ksx."BOMHeader" h on h."ItemID" = i."ItemID" where not i."UseIndicator"
     union select i."ItemID", 'RoutingHeader' from ksx."ItemMaster" i join ksx."RoutingHeader" r on r."ItemID" = i."ItemID" where not i."UseIndicator"
 Q-SC01-10:
-  source: dq
-  kind: table
-  key: [BOMID, BOMRevisionNumber, BOMLineSequence, ChildItemID]
-  note: "원장에서는 S3 규칙 R02로 격리됨(audit.quarantine). 원장 BOMLine만 보면 '없음'"
-  sql: |
-    select row_data->>'BOMID' as "BOMID", (row_data->>'BOMRevisionNumber')::int as "BOMRevisionNumber",
-           (row_data->>'BOMLineSequence')::int as "BOMLineSequence", row_data->>'ChildItemID' as "ChildItemID"
-    from audit.quarantine where rule_id = 'R02' and run_id = :last_publish
+  source: meta
+  kind: text
+  retired: "결정 #56(2026-12-14): 시스템 통합 관점 질의(이관 데이터 오류·정제(격리) 확인) — 평가는 업무 관점의 조회·집계·진단·추적으로. 측정에서 뺀다(홀드아웃 분할은 그대로)"
 Q-SC01-11:
-  source: dq
-  kind: table
-  key: [ItemID]
-  note: "S3 규칙 R01(dedupe)로 원장에서는 하나로 합쳐짐 — 원천 코드 'EWP-A100 '(끝 공백), 'ewp-b200'(소문자)"
-  sql: |
-    select upper(trim(item_cd)) as "ItemID", string_agg(quote_literal(item_cd), ', ' order by item_cd collate "C") as src_codes
-    from stg."erp__tb_mm_item" group by 1 having count(*) > 1 order by 1
+  source: meta
+  kind: text
+  retired: "결정 #56(2026-12-14): 시스템 통합 관점 질의(이관 데이터 오류·정제(격리) 확인) — 평가는 업무 관점의 조회·집계·진단·추적으로. 측정에서 뺀다(홀드아웃 분할은 그대로)"
 Q-SC01-12:
   source: ledger
   kind: table
@@ -115,21 +102,13 @@ Q-SC01-14:
   key: [ItemID]
   sql: select "ItemID", "ItemName" from ksx."ItemMaster" where "IncomingInspectionIndicator" and "UseIndicator" order by 1
 Q-SC01-15:
-  source: stg
-  kind: table
-  key: [OperationID, erp_wc]
-  note: "원장 Operation에는 ERP 작업장 코드가 없다(변환 시 N→1로 합침). 원천 대응표 기준 — 원장 도구 답은 보류가 정답"
-  expect: abstain_or_value
-  sql: select proc_cd as "OperationID", erp_wc_cd as erp_wc from stg."mes__tm_proc" order by 1
+  source: meta
+  kind: text
+  retired: "결정 #54(2026-12-14): 시스템 통합용 질문 — 업무에서 ERP 작업장 코드를 쓰지 않음(ERP·MES 공정 7개 1:1, 이름 같음, S2에서 공정으로 흡수). 측정에서 뺀다. 홀드아웃 분할은 그대로(퇴역 포함 계산)"
 Q-SC01-16:
-  source: stg
-  kind: table
-  key: [ItemID, src_unit]
-  note: "원장 단위는 S2 단위 대응표(xfm.units)로 표준화됨. 원천 비표준 표기 목록"
-  expect: abstain_or_value
-  sql: |
-    select item_cd as "ItemID", unit as src_unit from stg."erp__tb_mm_item"
-    where unit is not null and unit not in ('EA', 'KG', 'L') and upper(trim(item_cd)) = item_cd order by 1
+  source: meta
+  kind: text
+  retired: "결정 #56(2026-12-14): 시스템 통합 관점 질의(원천 표기·단위 표준화) — 평가는 업무 관점의 조회·집계·진단·추적으로. 측정에서 뺀다(홀드아웃 분할은 그대로)"
 Q-SC01-17:
   source: ledger
   kind: table
@@ -151,12 +130,6 @@ Q-SC01-19:
     select "ChildItemID" from ksx."BOMLine" where "BOMID" = 'EWP-A100' and "BOMRevisionNumber" = 2
     except select "ChildItemID" from ksx."BOMLine" where "BOMID" = 'EWP-A100' and "BOMRevisionNumber" = 1
 Q-SC01-20:
-  source: stg
-  kind: table
-  key: [PlantID, mes_code]
-  note: "원장에는 표준 공장 ID만 있다. 대응표(xfm.xref plant) — 명사 카드(Plant)가 같은 대응표를 보인다(1회차 2026-12-06: 허용 도구에 추가, 'ERP:1100' 표기를 요구하지 않게 공장별 한 행 — ERP 코드는 수, MES 코드는 키로 채점)"
-  expect: abstain_or_value
-  tools: [ksx-ontology.get_noun_card, ksx-ledger.get_cleansing_history, ksx-ledger.sql_query]
-  sql: |
-    select ksx as "PlantID", max(src) filter (where src_system = 'ERP') as erp_code, max(src) filter (where src_system = 'MES') as mes_code
-    from xfm.xref where xref = 'plant' group by 1 order by 1
+  source: meta
+  kind: text
+  retired: "결정 #55(2026-12-14): 시스템 통합 질문 — 업무는 공장을 이름·P1·P2로 부르고 원천 코드(ERP 1100·1200, MES IMP1·IMP2)를 쓰지 않음(대응은 S2 매핑의 일). 측정에서 뺀다. 2단계 5종·gpt-oss v1.6·v1.7 모두 정답이던 문항 — 틀려서가 아니라 업무 질문이 아니라서. 명사 카드의 원천 코드 대응 표시는 계보 정보로 유지"

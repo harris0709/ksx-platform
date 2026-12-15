@@ -260,5 +260,6 @@
   kind: number
   tol: 0
   question: "포장 완공 양품이 190개 미만인 완제품 LOT은 몇 개야?"
+  note: "기간을 말하지 않은 집계 = 기준월(결정 #52, 경계는 #61 질문 유형으로)"
   sql: |
-    select count(*) as n from ksx."OperationEnd" where "OperationID" = 'A400' and ("ProducedQuantity" - "DefectQuantity") < 190
+    select count(*) as n from ksx."OperationEnd" where "OperationID" = 'A400' and ("ProducedQuantity" - "DefectQuantity") < 190 and "OperationEndTime" >= '2026-10-01' and "OperationEndTime" <= :as_of

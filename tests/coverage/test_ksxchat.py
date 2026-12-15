@@ -21,7 +21,8 @@ def test_check_numbers_and_citations():
     assert check.check("A200 불량금액은 6.84백만 원입니다[R1].", SRC)["ok"]            # 단위 환산·반올림
     bad = check.check("A200 불량금액은 7,200,000원입니다[R1].", SRC)
     assert not bad["ok"] and bad["unsupported"] == [7200000.0]
-    assert not check.check("A200 불량금액은 6,837,719원입니다.", SRC)["ok"]              # 근거 번호 없음
+    fixed = check.check("A200 불량금액은 6,837,719원입니다.", SRC)                      # 근거 번호 없음 — 수가 결과에 있으면 붙여 통과(E1, #70)
+    assert fixed["ok"] and fixed["text"] == "A200 불량금액은 6,837,719원입니다[R1]." and fixed["attached"][0]["cites"] == [1]
     assert not check.check("6,837,719원입니다[R3].", SRC)["ok"]                         # 없는 근거 번호
     assert check.check("확인된 데이터가 없습니다[R1].", [{"rows": []}])["ok"]          # '없음'은 성공한 0행 + 근거 번호(2-2)
     assert not check.check("불량은 1,234건입니다[R1].", [{"rows": []}])["ok"]          # 결과 없이 단정
@@ -378,7 +379,8 @@ def test_fault_question_source_views():
     r = c("DCM-02 고장은 113건입니다[R1].", [alarms], "DCM-02 고장과 에러코드는?")           # 12-02 사례 — 알람만
     assert not r["ok"] and any("함께" in p for p in r["problems"])
     assert c("등록 기준 2건, 알람 기준 2건입니다[R1].", [faults], "DCM-02 고장과 에러코드는?")["ok"]
-    assert not c("고장 2건입니다[R1].", [faults], "DCM-02 고장과 에러코드는?")["ok"]            # 기준 표시 없음
+    r = c("고장 2건입니다[R1].", [faults], "DCM-02 고장과 에러코드는?")                       # 기준 표시 없음 — 알림(형식, E1 #70)
+    assert r["ok"] and any("표시가 없음" in n for n in r["notes"])
     assert c("고장 연동 알람은 113건입니다[R1].", [alarms], "DCM-02 고장 알람은 몇 번 울렸어?")["ok"]   # 알람을 물음
     assert c("정지 등록은 4건입니다[R1].", [state], "DCM-02 고장 정지시간은?")["ok"]           # 등록 기준을 물음
     assert not c("고장은 113건입니다[R1].", [alarms], "DCM-02 고장 정지시간은?")["ok"]
@@ -395,7 +397,8 @@ def test_production_quantity_view():
     assert c("10월 EWP-A100은 7,600개입니다[R1]. ERP 생산입고 기준으로는 7,200개입니다[R2].", [mes, erp], q)["ok"]
     r = c("10월 EWP-A100은 7,200개입니다[R1].", [erp], q)
     assert not r["ok"] and any("완공 양품" in p for p in r["problems"])                 # ERP 입고를 기준으로 답함
-    assert not c("10월 EWP-A100은 7,600개입니다[R1].", [mes], q)["ok"]                      # ERP 한 줄 없음
+    r = c("10월 EWP-A100은 7,600개입니다[R1].", [mes], q)                                     # ERP 한 줄 없음 — 알림(형식, E1 #70)
+    assert r["ok"] and any("한 줄이 없음" in n for n in r["notes"])
     assert c("10월 생산입고는 7,200개입니다[R1].", [erp], "10월 EWP-A100 생산입고 수량은?")["ok"]   # 원천을 직접 물음
     # 2026-12-04 보완: MES 공정실적은 현장관리용, ERP 생산입고는 재고·원가 확정용 — 재고·원가 용도면 ERP가 기준
     qc = "10월 원가 마감용 EWP-A100 생산 수량은 몇 개야?"
@@ -638,7 +641,9 @@ def test_round2_citation_scope():
     assert check.check("USL 240 °C 초과 구간에 주조된 LOT은 2개입니다【R1】", so, "q")["ok"]               # Q-SC03-02 전각 괄호
     assert check.norm_cites("값[R1, R2] 그리고 【R3】") == "값[R1][R2] 그리고 [R3]"
     two = [{"tool": "a", "rows": [{"v": 777}]}, {"tool": "b", "rows": [{"v": 999}]}]
-    assert "인용한 근거에 없는 수치: 777" in check.check("값은 777입니다.\n\n다른 값은 999입니다[R2].", two, "q")["problems"]
+    r = check.check("값은 777입니다.\n\n다른 값은 999입니다[R2].", two, "q")      # 번호 없는 수가 다른 결과에 있으면 그 번호를 붙인다(E1, #70)
+    assert r["ok"] and r["text"].startswith("값은 777입니다[R1].")
+    assert "인용한 근거에 없는 수치: 777" in check.check("값은 777입니다[R2].\n\n다른 값은 999입니다[R2].", two, "q")["problems"]   # 틀린 인용은 막음
     ef = [{"tool": "equipment_faults", "rows": [{"원인코드": "EQ-003", "정지분": 90}]}]
     r = check.check("DCM-02는 90분 정지했습니다[R1]. 금형 냉각수 부족 때문으로 보입니다.", ef, "DCM-02 정지 원인은?")
     assert not r["ok"]                                                                          # 짐작한 원인은 옆 인용에 묻어가지 않는다
@@ -745,9 +750,9 @@ def test_s9_6_cite_only_line_covers_table():
          "| CON-3P | 1 EA | 10 |\n| BOX-EWP | 0.1 EA | 40 |\n\n[R1][R2]")
     r = check.check(t, src)
     assert not any("근거 번호 없음" in p for p in r["problems"]), r["problems"]
-    # 인용 줄이 없으면 여전히 막는다
+    # 인용 줄이 없으면 표의 수가 있는 결과 번호를 표에 붙여 통과(E1, #70) — 수마다 다른 결과(R1·R2)
     r = check.check(t.replace("\n\n[R1][R2]", ""), src)
-    assert any("근거 번호 없음" in p for p in r["problems"]), r["problems"]
+    assert r["ok"] and r["attached"] and "| 40 [R" in r["text"], r
 
 
 def test_s9_6_truncated_count_is_not_total():
@@ -816,6 +821,120 @@ def test_s9_6_ranked_search_and_observed_ids():
 
 
 
+def test_s9_6_q_sc04_08_hour_keys_and_all_grades():
+    """⑥ 2026-12-14 Q-SC04-08: 시각 키가 "10.0"이라 어떤 답도 못 맞히던 채점 결함, 등급 조건 없는 질문은 모든 등급(컨설턴트: 있는 그대로)."""
+    from ksxchat import evalrun as ER
+    assert ER.key_str("hour", 10.0) == ER.HOUR_KEY + "10" and ER.key_str("ItemID", "A1") == "A1" and ER.key_str("level", 2.0) == "2"
+    assert ER.key_in(ER.HOUR_KEY + "4", "04시 5건") and ER.key_in(ER.HOUR_KEY + "4", "| 4시 | 5 |") and ER.key_in(ER.HOUR_KEY + "4", "04:00~05:00")
+    assert not ER.key_in(ER.HOUR_KEY + "4", "14시 5건, 2026-10-04 발생")           # 14시·날짜의 04에 걸리지 않음
+    assert ER.key_in("10", "레벨 10") and not ER.key_in("10", "2026-10-01 발생")
+    gold = [{"hour": float(h), "n": 5.0, "total": 111.0} for h in range(24)]
+    q = {"id": "Q-T", "kind": "table", "key": ["hour"], "tol": 0}
+    rows = "\n".join(f"| {h:02d}시 | 5 |" for h in range(24))
+    r = ER.score(q, {"answer": f"A101 총 111건[R1].\n{rows}", "verified": True}, [], {"Q-T": gold})
+    assert r["answer_ok"] and r["recall_key"] == 1.0
+    band = "A101 총 111건[R1] — 10-02 06시~10-06 18시 매시간 연속. 06~18시 시간당 5건, 19~05시 4건(시간대 편향 없음)."
+    r = ER.score(q, {"answer": band, "verified": True}, [], {"Q-T": [{"hour": float(h), "n": 5.0 if 6 <= h <= 18 else 4.0, "total": 111.0} for h in range(24)]})
+    assert r["answer_ok"] and r["recall_key"] == 1.0                                   # 구간으로 기술한 분포도 인정(자정 넘는 구간 포함)
+    assert not ER.key_in(ER.HOUR_KEY + "3", "06~18시 5건") and not ER.key_in(ER.HOUR_KEY + "3", "2026-10-02~05 발생")
+    sch = json.load(open(os.path.join(ROOT, "services/ksxmcp/schemas/s9_tools.json"), encoding="utf-8"))
+    assert "등급 조건이 없으면 넣지 않는다" in json.dumps(sch, ensure_ascii=False)
+    from ksxchat import pipeline as PL
+    src = open(PL.__file__, encoding="utf-8").read()
+    assert "고장 연동만이면 severity=HIGH" not in src and "등급 조건 없이 모두 센다" in src   # AI 지시가 HIGH 필터를 유도하지 않게(gpt-oss 3회 모두 HIGH)
+
+
+def test_s9_6_q_sc03_20_event_anchored_window():
+    """⑥ 2026-12-14 Q-SC03-20: '이상 전 24시간'은 사건 시점 기준 — 정답 키는 이상 시점, 기준 시각 직전 구간은 평균이 비슷해도 오답."""
+    from ksxchat import evalrun as ER
+    from ksxchat import pipeline as PL
+    gold = {"Q-T": [{"onset": "2026-10-02T06:00:00", "avg_v": 210.0}]}
+    q = {"id": "Q-T", "kind": "table", "key": ["onset"], "tol": 0.5}
+    ok = "이상이 처음 발생한 2026-10-02 06:00 이전 24시간 — 평균 210.04°C[R2], 최고 225.49°C[R2]. 점진 상승 징후 없음."
+    bad = "2026-10-19 17:00 ~ 2026-10-20 17:00 평균 209.8°C[R1], 최대 225.3°C[R1] — 징후 없음."
+    assert ER.score(q, {"answer": ok, "verified": True}, [], gold)["answer_ok"]
+    assert not ER.score(q, {"answer": bad, "verified": True}, [], gold)["answer_ok"]
+    b2 = "첫 상한 초과 2026-10-02 06:10 기준 직전 24시간 평균 210.1°C[R1], 최대 237.1°C(06:00 급등)[R1]."   # 06:10 기준도 같은 사건(결정 #63)
+    assert ER.score(q, {"answer": b2, "verified": True}, [], gold)["answer_ok"]
+    assert "그 사건 시점이 기준" in open(PL.__file__, encoding="utf-8").read()
+
+def test_decision61_base_month_by_question_type():
+    """결정 #61: 기간 없는 '집계' 질문만 기준월, 진단·추적·판단·기준정보·대상 찾기는 기간 제한 없음 — 정답과 AI 지시가 같은 기준."""
+    import re
+    import yaml
+    sys.path.insert(0, os.path.join(ROOT, "tools", "ksxkg"))
+    from ksxkg import evalset as EV
+    from ksxkg.base import load_config
+    from ksxchat import pipeline as PL
+    assert "원인·관계·비교를 묻는 진단과 추적은 기간을 제한하지 않습니다" in open(PL.__file__, encoding="utf-8").read()
+    allq = EV.load_all(load_config("mapping/impix/s9_plan.yaml", ROOT))
+    live = {q["id"]: q for q in allq["s1"] + allq["dev_new"] if not q.get("retired")}
+    for i in ("Q-SC05-02", "Q-SC05-12", "D-SC03-08", "D-SC04-10", "D-SC05-06", "D-SC06-03", "Q-SC03-04", "Q-SC05-15"):
+        assert re.search(r"'2026-10-01'", live[i]["sql"]) and ":as_of" in live[i]["sql"], i
+    for i in ("Q-SC05-17", "Q-SC02-19", "Q-SC01-05", "Q-SC02-09"):          # 진단·대상 찾기·기준정보·대상의 값
+        assert "'2026-10-01'" not in live[i]["sql"], i
+
+def test_decision64_score_only_what_is_asked():
+    """결정 #64(원칙 B6·C2): score 열만 채점(계산 재료·부가 수치는 채점 안 함), 날짜는 표기가 달라도 같다(10-02·10/2·10월 2일)."""
+    from ksxchat import evalrun as ER
+    gold = {"Q-T": [{"ProductionOrderID": "MO1", "qty": 400.0, "good": 387.0, "pct": 96.8},
+                    {"ProductionOrderID": "MO2", "qty": 400.0, "good": 0.0, "pct": 0.0}]}
+    q = {"id": "Q-T", "kind": "table", "key": ["ProductionOrderID"], "tol": 0.1}
+    ans = "MO1 달성률 96.8%[R1], MO2 0%[R1]."
+    assert not ER.score(q, {"answer": ans, "verified": True}, [], gold)["answer_ok"]          # 지시·완성 수량까지 요구하던 채점
+    assert ER.score({**q, "score": ["pct"]}, {"answer": ans, "verified": True}, [], gold)["answer_ok"]
+    assert ER.score({**q, "score": []}, {"answer": "MO1, MO2", "verified": True}, [], gold)["answer_ok"]   # 대상만 묻는 질문
+    for t in ("2026-10-02", "10-02 06:10", "10/2", "10월 2일"):
+        assert ER.date_in("2026-10-02", t), t
+    assert not ER.date_in("2026-10-02", "2026-10-21") and not ER.date_in("2026-10-02", "110-02")
+    g2 = {"Q-U": [{"ParameterID": "DCM-02_MOLD_TEMP", "first_over": "2026-10-02T06:10:00", "last_over": "2026-10-06T18:00:00", "n": 574.0, "max_value": 267.2}]}
+    q2 = {"id": "Q-U", "kind": "table", "key": ["ParameterID", "first_over", "last_over"], "score": ["max_value"], "tol": 0.1}
+    a2 = "DCM-02_MOLD_TEMP: 10월 2일 06:10부터 10월 6일 18:00까지 상한 초과, 최대 267.2℃[R1]."
+    assert ER.score(q2, {"answer": a2, "verified": True}, [], g2)["answer_ok"]
+    g3 = {"Q-V": [{"EquipmentState": s, "n": n} for s, n in (("DOWN", 31.0), ("IDLE", 244.0), ("NONSCHED", 376.0), ("PM", 68.0), ("RUN", 526.0))]}
+    a3 = "SETUP 기록 없음. 상태별: RUN 526, NONSCHED 376, IDLE 244, PM 68, DOWN 31[R1]."      # 2단계 q38 Q-SC04-18
+    assert ER.score({"id": "Q-V", "kind": "table", "key": ["EquipmentState"], "tol": 0}, {"answer": a3, "verified": True}, [], g3)["answer_ok"]
+
+def test_decision65_recorded_vs_inferred_facts():
+    """결정 #65(원칙 B7): AI 지시는 기록된 사실과 이은 사실(같은 설비·시간대·생산지시, 추론 규칙)을 구분해 근거와 함께 쓰게 하고,
+    Q-SC02-23 정답은 S7 R-031과 같은 근거(보류 LOT의 생산지시에 수기 출처 입고)를 쓴다 — 수량 일치 같은 우연한 근거가 아니라."""
+    sys.path.insert(0, os.path.join(ROOT, "tools", "ksxkg"))
+    from ksxkg import evalset as EV
+    from ksxkg.base import load_config
+    from ksxchat import pipeline as PL
+    assert "무엇으로 이었는지 근거와 함께 밝힌다" in open(PL.__file__, encoding="utf-8").read()
+    allq = EV.load_all(load_config("mapping/impix/s9_plan.yaml", ROOT))
+    q = {x["id"]: x for x in allq["s1"] + allq["dev_new"]}
+    assert "'MANUAL'" in q["Q-SC02-23"]["sql"] and '"ItemUnitQuantity" = (' not in q["Q-SC02-23"]["sql"]
+    rq = open(os.path.join(ROOT, "ontologies/rules/R-031_held_lot_transaction.rq"), encoding="utf-8").read()
+    assert "MANUAL" in rq                                                       # 정답과 추론 규칙이 같은 근거
+    for i in ("Q-SC03-02", "Q-SC04-07", "D-SC04-16", "Q-SC05-04", "Q-SC07-16"):
+        assert any("B7" in r for r in q[i].get("rubric") or []), i
+
+def test_decision67_q_sc03_17_standard_difference():
+    """결정 #67: Q-SC03-17은 품목별 실측 평균과 라우팅 표준의 차이를 채점 — 차이의 방향을 말로 쓴 답(7초 빠름 = −7)도 같다(C2)."""
+    from ksxchat import evalrun as ER
+    gold = {"Q-T": [{"ItemID": "HSG-A100", "actual_s": 48.0, "std_s": 45, "diff_s": 3.0},
+                    {"ItemID": "HSG-B200", "actual_s": 48.0, "std_s": 55, "diff_s": -7.0}]}
+    q = {"id": "Q-T", "kind": "table", "key": ["ItemID"], "score": ["actual_s", "diff_s"], "tol": 0.5}
+    ok = "실측 평균 48.05초[R5]로 HSG-A100 표준 45초보다 약 3초 느리고, HSG-B200 표준 55초보다 약 7초 빠릅니다[R7]."
+    one = "실측 평균 48.0초[R1]로 표준 45초(HSG-A100)보다 3초 깁니다[R2]."            # 품목 하나만 — 비교가 빠짐
+    assert ER.score(q, {"answer": ok, "verified": True}, [], gold)["answer_ok"]
+    assert not ER.score(q, {"answer": one, "verified": True}, [], gold)["answer_ok"]
+    assert ER._has(-7.0, [7.0], 0.5) and not ER._has(7.0, [-7.0], 0.5) and not ER._has(-7.0, [8.0], 0.5)
+
+def test_decision68_model_facing_text_has_no_question_hints():
+    """결정 #68(원칙 D1): 모델에게 가는 AI 지시·도구 설명에 평가 문항의 정답 대상·값(LOT·오더·클레임 번호, 금액, 이상 설비 예시)과 문항용 힌트를 두지 않는다."""
+    import glob
+    import re
+    from ksxchat import pipeline as PL
+    texts = [PL.SYSTEM, PL.NUDGE, PL.FIX, PL.RETRY, PL.FALLBACK]
+    for f in ["services/ksxmcp/schemas/s9_tools.json"] + glob.glob(os.path.join(ROOT, "ontologies/catalog/tools/*.json")):
+        texts.append(open(os.path.join(ROOT, f), encoding="utf-8").read())
+    spec = re.compile(r"\b[EH]26\d{4}[A-Z]\d\b|\bMO26\d{7}\b|\bSO26\d{7}\b|\bCL26\d\d-\d{3}\b|\b(DCM|CNC|LKT|ASM|WSH)-0\d\b|\d{1,3}(,\d{3})+원|결정 #\d+|사이클타임·제어모드")
+    bad = [m.group(0) for t in texts for m in spec.finditer(t) if m.group(0) != "1,234,567원"]   # 형식 예시(가짜 값)는 허용
+    assert not bad, bad
+
 if __name__ == "__main__":     # 맨 끝에 둔다 — 중간에 두면 그 아래 시험은 스크립트 실행(CI)에서 빠진다
     for name, fn in list(globals().items()):
         if name.startswith("test_"):
@@ -847,7 +966,8 @@ def test_s9_6_v16_stage2_false_blocks():
           {"tool": "alarm_history", "rows": []}]
     t = "시간대별 평균 추이 — 상승 추세 없음[R1]:\n\n| 시간대 | 평균 |\n|---|---|\n| 10/19 17:00 | 208.6 |\n| 10/20 08:00 | 215.4 |\n\n알람은 0건입니다[R2]."
     assert not any("근거 번호 없음" in p for p in check.check(t, tp)["problems"]), check.check(t, tp)["problems"]
-    assert not check.check(t.replace("[R1]:", ":"), tp)["ok"]          # 머리 줄에 인용이 없으면 표의 수는 근거를 못 찾는다
+    r = check.check(t.replace("[R1]:", ":"), tp)                       # 머리 줄에 인용이 없으면 표의 수가 있는 결과 번호를 붙인다(E1, #70)
+    assert r["ok"] and "| 215.4 [R1] |" in r["text"], r
     # ⑤ 원인 코드를 옮겨 적은 문장은 원인 추정이 아니다 — qwen3.6 Q-SC04-03
     f = [{"tool": "equipment_faults", "rows": [{"등록원인": "EQ-006", "알람원인": "EQ-001-01"}]}]
     assert not check.claim_problems("10-07 고장: 등록 기준 원인(EQ-006 자재부족)과 알람 기준 원인(EQ-001-01 비상정지 발생)이 다릅니다. "
@@ -907,3 +1027,55 @@ def test_decision51_unique_day_identifies():
     assert evalrun.score(q, {"answer": t, "verified": True}, [], ans)["answer_ok"]
     ans2 = {"Q": [{"start": "2026-10-04T04:30:00", "down_min": 90.0}, {"start": "2026-10-04T15:00:00", "down_min": 70.0}]}
     assert not evalrun.score(q, {"answer": t.replace("10-05", "10-04"), "verified": True}, [], ans2)["answer_ok"]
+
+
+def test_s9_6_v18_retry_empty_is_asked_again_and_bare_small_numbers():
+    """⑥ 2026-12-14 gpt-oss v1.7: 재생성이 빈 답이면 '빈 답변'으로 확정 못함(4건) → 본 단계처럼 한 번 더 묻는다(v1.8).
+    그리고 '생산 191, 불량 17, 양품 174'의 단위 없는 17도 검산 재료(Q-SC02-02)."""
+    kpi = ("ksx_kpi__get_kpi", {"kpi": "QM05"})
+    fin, llm, _ = _run([kpi, "P100 PPM은 4,321입니다[R1].", "", "P100 PPM은 3,125입니다[R1]."])
+    assert fin["verified"] and "3,125" in fin["answer"]
+    assert "[안내] 답변이 비었습니다" in llm.seen[-1][0][-1]["content"]
+    rows = [{"LotID": "E261005A1", "ProducedQuantity": 191.0, "DefectQuantity": 17.0},
+            {"LotID": "H261005A1", "ProducedQuantity": 200.0, "DefectQuantity": 9.0}]
+    src = [{"tool": "sql_query", "rows": rows}]
+    assert check.check("- E261005A1: 생산수량 191, 불량수량 17, 양품수량 174 [R1]", src)["ok"]
+    assert not check.check("- E261005A1: 생산수량 191, 불량수량 17, 양품수량 170 [R1]", src)["ok"]   # 계산이 틀리면 막힌다
+
+
+def test_decision70_checker_blocks_facts_fixes_format():
+    """결정 #70(원칙 E1·E2): 근거 번호 누락은 고쳐 통과, 사실 오류(어디에도 없는 수·틀린 인용·근거 없는 원인)는 막는다,
+    조건·추가 조회 제안 문장은 단정이 아니다."""
+    src = [{"tool": "sql_query", "rows": [{"EquipmentID": "CNC-03", "fails": 4}]},
+           {"tool": "equipment_faults", "rows": [{"EquipmentID": "CNC-03", "원인": "EQ-004-02 공구마모", "start": "2026-10-07 06:10"}]}]
+    q = "CNC-03 고장은?"
+    r = check.check("CNC-03은 10월에 4건 고장났습니다.\n\n고장 원인은 EQ-004-02 공구마모입니다[R2].", src, q)
+    assert r["ok"] and "4건 고장났습니다[R1]." in r["text"], r                      # 수가 R1에 있음 → [R1]
+    r = check.check("CNC-03은 10월에 7건 고장났습니다.\n\n원인은 공구마모입니다[R2].", src, q)
+    assert not r["ok"] and any("근거 번호 없음" in p or "근거에 없는" in p for p in r["problems"])   # 어디에도 없는 수(F1)
+    r = check.check("CNC-03은 10월에 4건 고장났습니다[R2].\n\n원인은 공구마모입니다[R2].", src, q)
+    assert not r["ok"] and r["unsupported"] == [4.0]                                 # 번호를 단 결과에 없는 수 — 틀린 인용(F1), 고치지 않음
+    r = check.check("CNC-03은 10월에 4건 고장났습니다[R1].\n\n공구마모 때문에 고장이 났습니다.", src, q)
+    assert r["ok"] and "공구마모 때문에 고장이 났습니다[R2]." in r["text"], r       # 원인 결과의 값을 옮긴 원인 문장 → [R2]
+    r = check.check("CNC-03은 10월에 4건 고장났습니다[R1].\n\n작업자 숙련도 부족 때문입니다.", src, q)
+    assert not r["ok"] and any("원인" in p for p in r["problems"])                   # 근거 없는 원인(F4)
+    assert not check.claim_problems("구체적인 조치 절차는 이번 조회 범위에 포함되지 않아 확인된 데이터가 없습니다.", src)   # 확인 못 함('없음'은 F3)
+    for t in ("센서 이상 때문일 수 있습니다.", "센서 교정 점검이 필요할 수 있습니다."):         # 가능성으로 쓴 원인·조치도 짐작(B7) — 막음
+        assert not check.check("CNC-03은 10월에 4건 고장났습니다[R1].\n\n" + t, src, q)["ok"], t
+    for t in ("원인을 확인하려면 설비 상태·알람 이력을 함께 조회해 보시겠어요?", "상세 원인은 별도 문서 검색이 필요합니다.",
+              "금형온도 이상으로 인한 고장이나 규격 이탈은 없었습니다.",
+              "원인에 대한 추가 정보가 필요하면 정제 이력 도구를 호출해 확인해 보시기 바랍니다."):
+        assert check.check("CNC-03은 10월에 4건 고장났습니다[R1].\n\n" + t, src, q)["ok"], t   # 단정하지 않는 문장
+
+
+def test_decision70_recheck_latest_and_question_key(tmp_path):
+    """결정 #70 재검사: 모델·질문마다 가장 늦은 기록, 질문 문구는 괄호 속 원천 코드를 빼고 맞춘다(#66 전후 문구)."""
+    from ksxchat import recheck
+    log = tmp_path / "c.jsonl"
+    recs = [{"at": "2026-12-10T01:00:00", "question": "q1", "tools": [{"n": 1}], "metrics": {"model": "m"}, "answer": "old"},
+            {"at": "2026-12-10T06:00:00", "question": "q1", "tools": [{"n": 1}], "metrics": {"model": "m"}, "answer": "new"},
+            {"at": "2026-12-10T07:00:00", "question": "q1", "tools": None, "metrics": {"model": "m"}, "answer": "LLM 오류"}]
+    log.write_text("\n".join(json.dumps(r, ensure_ascii=False) for r in recs), encoding="utf-8")
+    got = recheck.latest([str(log)])
+    assert len(got) == 1 and got[0]["answer"] == "new"
+    assert recheck._key("MES에서는 보류(H)인데 ERP에서 입고·출하된 LOT은?") == recheck._key("MES에서는 보류인데 ERP에서 입고·출하된 LOT은?")

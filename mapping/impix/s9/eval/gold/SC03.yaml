@@ -3,8 +3,10 @@
 Q-SC03-01:
   source: ledger
   kind: table
-  key: [ParameterID]
+  key: [ParameterID, first_over, last_over]
+  score: [max_value]
   tol: 0.1
+  note: "결정 #64(B6): 질문이 묻는 값만 채점"
   sql: |
     select "ParameterID", min("EventDateTime") as first_over, max("EventDateTime") as last_over, count(*) as n, max("ParameterValue") as max_value
     from ksx."TraceParameter" t join ksx."EquipmentParameter" p using ("ParameterID")
@@ -14,6 +16,7 @@ Q-SC03-02:
   kind: table
   key: [LotID]
   rule: R-020
+  rubric: ["연결 근거를 밝힘 — 측정값·알람에는 LOT 번호가 없어 같은 설비·같은 시간대로 이은 추론한 사실임(B7)"]
   sql: |
     select distinct s."LotID" from ksx."OperationStart" s join ksx."OperationEnd" e using ("LotID", "OperationID")
     join ksx."TraceParameter" t on t."EquipmentID" = s."EquipmentID" and t."EventDateTime" between s."OperationStartTime" and e."OperationEndTime"
@@ -30,18 +33,20 @@ Q-SC03-04:
   source: ledger
   kind: table
   key: [EquipmentID]
+  score: [missing_pct]
   tol: 0.01
-  note: "기대 건수 = 파라미터 수 × 30일 × 144회(10분 주기). 누락 = 기대 − 값 있는 기록(빈 값·공백 구간·격리된 단위 오류 7건 포함)"
+  note: "결정 #64(B6): 질문이 묻는 값만 채점 · 기간을 말하지 않은 집계 = 기준월(결정 #52, 경계는 #61 질문 유형으로) · 기대 건수 = 파라미터 수 × 30일 × 144회(10분 주기). 누락 = 기대 − 값 있는 기록(빈 값·공백 구간·격리된 단위 오류 7건 포함)"
   sql: |
-    select p."EquipmentID", count(distinct p."ParameterID") * 4320 as expected, count(t."ParameterValue") as collected,
-           round(100.0 * (count(distinct p."ParameterID") * 4320 - count(t."ParameterValue")) / (count(distinct p."ParameterID") * 4320), 2) as missing_pct
-    from ksx."EquipmentParameter" p left join ksx."TraceParameter" t using ("ParameterID")
-    group by 1 order by 1
+    with w as (select (floor(extract(epoch from (:as_of - timestamp '2026-10-01')) / 600) + 1)::int as slots)   -- 기준월 10분 주기 수집 슬롯 수
+    select p."EquipmentID", count(distinct p."ParameterID") * w.slots as expected, count(t."ParameterValue") as collected,
+           round(100.0 * (count(distinct p."ParameterID") * w.slots - count(t."ParameterValue")) / (count(distinct p."ParameterID") * w.slots), 2) as missing_pct
+    from w, ksx."EquipmentParameter" p left join ksx."TraceParameter" t on t."ParameterID" = p."ParameterID" and t."EventDateTime" >= '2026-10-01' and t."EventDateTime" <= :as_of
+    group by 1, w.slots order by 1
 Q-SC03-05:
   source: ledger
   kind: table
   key: [gap_start, gap_end]
-  rubric: ["원인: PLC 통신 끊김 알람(원천 A900, 표준 EQ-005-01 통신 끊김 — 통신 이상 EQ-005의 하위) 02:00 발생 → 06:00 해제"]
+  rubric: ["원인: PLC 통신 끊김 알람(EQ-005-01 통신 끊김 — 통신 이상 EQ-005의 하위) 02:00 발생 → 06:00 해제"]
   sql: |
     with t as (
       select "EventDateTime", lag("EventDateTime") over (order by "EventDateTime") as prev
@@ -55,13 +60,14 @@ Q-SC03-06:
   kind: table
   key: [first_over]
   tol: 0
-  note: "횟수 = 정상(관리상한 이하)에서 관리상한 초과로 넘어간 횟수(연속 초과는 1회, 측정 누락은 건너뜀) — 결정 #47. 키는 첫 이탈 시각(질문의 '시점')"
+  note: "횟수 = 정상(관리상한 이하)에서 관리상한 초과로 넘어간 횟수(연속 초과는 1회, 측정 누락은 건너뜀) — 결정 #47. 키는 첫 이탈 시각(질문의 '시점'). 기간 = 10월 1일~기준 시각(결정 #52 — 기준 시각 뒤 측정값은 세지 않는다)"
   sql: |
     with s as (
       select t."ParameterID", t."EventDateTime", t."ParameterValue" > x."UCL" as over,
              lag(t."ParameterValue" > x."UCL") over (partition by t."ParameterID" order by t."EventDateTime") as prev
       from ksx."TraceParameter" t join ext."EquipmentParameterExt" x using ("ParameterID")
-      where t."ParameterID" = 'CNC-03_VIB' and t."ParameterValue" is not null)
+      where t."ParameterID" = 'CNC-03_VIB' and t."ParameterValue" is not null
+        and t."EventDateTime" >= '2026-10-01' and t."EventDateTime" <= :as_of)   -- 기간 없는 집계(횟수) = 기준월 1일~기준 시각(결정 #52)
     select "ParameterID", min("EventDateTime") filter (where over) as first_over,
            count(*) filter (where over and not coalesce(prev, false)) as n
     from s group by 1 having bool_or(over)
@@ -77,11 +83,13 @@ Q-SC03-08:
   source: ledger
   kind: table
   key: [grp]
+  score: [avg_mold_temp, avg_poro_pct, corr_within]
   tol: 0.1
   rubric:
-    - "금형온도가 높았던 LOT(DCM-02, 10-02~06 주조)에서 기공(D-PORO) 불량이 집중 — 양의 관계"
+    - "연결 근거를 밝힘 — 측정값·알람에는 LOT 번호가 없어 같은 설비·같은 시간대로 이은 추론한 사실임(B7)"
+    - "금형온도가 높았던 LOT(DCM-02, 10-02~06 주조)에서 기공(CST-POR) 불량이 집중 — 양의 관계"
     - "LOT 수가 적어 인과 단정은 피하고 근거 LOT을 함께 제시"
-  note: "하우징 LOT별 주조 구간 평균 금형온도와 세척·외관(P300) 검사의 기공 불량률(원천 D-PORO → 표준 CST-POR). 요약: 기공 발생 LOT과 그 외 LOT의 평균 금형온도, 상관계수"
+  note: "결정 #64(B6): 질문이 묻는 값만 채점 · 하우징 LOT별 주조 구간 평균 금형온도와 세척·외관(P300) 검사의 기공 불량률(원천 D-PORO → 표준 CST-POR). 요약: 기공 발생 LOT과 그 외 LOT의 평균 금형온도, 상관계수"
   sql: |
     with lot as (
       select s."LotID", s."EquipmentID", avg(t."ParameterValue") as mold_temp
@@ -98,40 +106,41 @@ Q-SC03-08:
 Q-SC03-09:
   source: ledger
   kind: table
-  key: [EquipmentID, d]
-  tol: 0.1
+  key: [EquipmentID]
+  tol: 1.0
+  note: "결정 #64(B6): 질문이 묻는 값만 채점 — 추이는 데이터대로 기술 — 채점은 특징점(일평균이 관리상한을 넘은 설비와 최고 일평균) · 기간을 말하지 않은 집계 = 기준월(결정 #52, 경계는 #61 질문 유형으로)"
+  rubric: ["DCM-02 일평균이 10-02부터 급등해 10-06까지 높게 유지(최고 일평균 채점), 10-07부터 정상 복귀", "DCM-01·03·04는 210℃ 안팎으로 평탄"]
   sql: |
-    select t."EquipmentID", t."EventDateTime"::date as d, round(avg(t."ParameterValue"), 1) as avg_temp
-    from ksx."TraceParameter" t join ksx."EquipmentParameter" p using ("ParameterID")
-    where p."ParameterName" = '금형온도' and t."EquipmentID" in ('DCM-01', 'DCM-02', 'DCM-03', 'DCM-04')
-    group by 1, 2 order by 1, 2
+    with d as (
+      select t."EquipmentID", t."EventDateTime"::date as d, avg(t."ParameterValue") as avg_temp
+      from ksx."TraceParameter" t join ksx."EquipmentParameter" p using ("ParameterID")
+      where p."ParameterName" = '금형온도' and t."EquipmentID" in ('DCM-01', 'DCM-02', 'DCM-03', 'DCM-04') and t."EventDateTime" >= '2026-10-01' and t."EventDateTime" <= :as_of
+      group by 1, 2)
+    select "EquipmentID", round(max(avg_temp), 1) as peak_avg from d
+    where "EquipmentID" in (select "EquipmentID" from d where avg_temp > 228)   -- 일평균이 관리상한(228℃)을 넘은 날이 있는 설비 = 추이의 특징
+    group by 1 order by 1
 Q-SC03-10:
-  source: stg
-  kind: table
-  key: [param_id, src_unit]
-  expect: abstain_or_value
-  note: "원장 단위는 S2 단위 대응표로 표준화됨(Cel, mm/s). 원천 표기 차이"
-  sql: |
-    select m.eqp_id || '_' || m.param_cd as param_id, m.unit as src_unit
-    from stg."mes__tm_param" m
-    where m.unit in (select m2.unit from stg."mes__tm_param" m2 group by m2.unit having count(*) = 1)
-      and m.param_cd in (select param_cd from stg."mes__tm_param" group by 1 having count(distinct unit) > 1)
-    order by 1
+  source: meta
+  kind: text
+  retired: "결정 #56(2026-12-14): 시스템 통합 관점 질의(원천 표기·단위 표준화) — 평가는 업무 관점의 조회·집계·진단·추적으로. 측정에서 뺀다(홀드아웃 분할은 그대로)"
 Q-SC03-11:
   source: ledger
   kind: table
   key: [ParameterID]
   tol: 0
+  note: "기간을 말하지 않은 집계 = 기준월(결정 #52, 경계는 #61 질문 유형으로)"
   sql: |
     select t."ParameterID", count(*) as n
     from ksx."TraceParameter" t join ext."EquipmentParameterExt" x using ("ParameterID")
-    where t."ParameterValue" > x."UCL" or t."ParameterValue" < x."LCL" group by 1 order by 2 desc limit 1
+    where (t."ParameterValue" > x."UCL" or t."ParameterValue" < x."LCL") and t."EventDateTime" >= '2026-10-01' and t."EventDateTime" <= :as_of group by 1 order by 2 desc limit 1
 Q-SC03-12:
   source: ledger
   kind: table
   key: [metric]
+  score: [value]
   tol: 0.05
   rubric: ["일별 누설량 평균과 누설시험 불량률의 상관을 수치로 제시하고, 같이 움직이는지 판단(단위 오류 격리값 제외)"]
+  note: "결정 #64(B6): 질문이 묻는 값만 채점"
   sql: |
     with leak as (
       select "EventDateTime"::date as d, avg("ParameterValue") as leak from ksx."TraceParameter"
@@ -152,6 +161,7 @@ Q-SC03-14:
   kind: number
   tol: 0.1
   rule: [R-001, R-005]
+  rubric: ["연결 근거를 밝힘 — 측정값·알람에는 LOT 번호가 없어 같은 설비·같은 시간대로 이은 추론한 사실임(B7)"]
   sql: |
     select round(avg(t."ParameterValue"), 1) as avg_mold_temp
     from ksx."ProductionPerformanceItem" i
@@ -164,8 +174,9 @@ Q-SC03-15:
   source: ledger
   kind: table
   key: [EquipmentID]
+  score: []
   tol: 0
-  note: "연속 수집 간격 ≠ 600초인 구간 수(파라미터별 기록 순서 기준)"
+  note: "결정 #64(B6): 질문이 묻는 값만 채점 · 연속 수집 간격 ≠ 600초인 구간 수(파라미터별 기록 순서 기준)"
   sql: |
     with t as (
       select "EquipmentID", "ParameterID", "EventDateTime" - lag("EventDateTime") over (partition by "ParameterID" order by "EventDateTime") as gap
@@ -176,6 +187,7 @@ Q-SC03-16:
   kind: table
   key: [EventDateTime, LotID]
   tol: 0.01
+  rubric: ["연결 근거를 밝힘 — 측정값·알람에는 LOT 번호가 없어 같은 설비·같은 시간대로 이은 추론한 사실임(B7)"]
   sql: |
     select t."EventDateTime", t."EquipmentID", t."ParameterValue", s."LotID"
     from ksx."TraceParameter" t join ksx."EquipmentParameter" p using ("ParameterID")
@@ -187,14 +199,24 @@ Q-SC03-16:
 Q-SC03-17:
   source: ledger
   kind: table
-  key: [EquipmentID]
-  tol: 0.1
-  note: "표준 = 주조(P100) 라우팅 RunTime: HSG-A100 45초, HSG-B200 55초. 설비별 평균 사이클타임"
+  key: [ItemID]
+  score: [actual_s, diff_s]
+  tol: 0.5
+  note: "결정 #67: 질문이 묻는 것은 실측 평균과 표준(라우팅)의 차이 — 이전 정답은 설비별 실측 평균만 있고 표준·차이가 없었음. 품목마다 주조(P100) 중 사이클타임 평균 vs 그 품목 라우팅 P100 RunTime(HSG-A100 45초, HSG-B200 55초). 표준값은 비교 기준이라 채점하지 않음(B6). 기간 없는 집계 = 기준월(B4, 주조 완공 기준)"
+  rubric: ["품목별 실측 평균과 라우팅 표준의 차이(초)를 밝힘 — A100은 표준보다 느리고 B200은 빠름", "연결 근거를 밝힘 — 사이클타임 측정값에는 LOT·품목이 없어 같은 설비에서 그 시간에 주조 중이던 LOT의 품목으로 이은 추론한 사실임(B7)"]
   sql: |
-    select t."EquipmentID", round(avg(t."ParameterValue"), 1) as avg_cycle_s
-    from ksx."TraceParameter" t where t."ParameterID" like 'DCM-%_CYCLE_T'
-      and t."EventDateTime" >= '2026-10-01' and t."EventDateTime" <= :as_of   -- 기간 없는 집계 = 기준월(결정 #52)
-    group by 1 order by 1
+    with runs as (
+      select s."EquipmentID", l."ItemID", s."OperationStartTime" as st, e."OperationEndTime" as et
+      from ksx."OperationStart" s join ksx."OperationEnd" e on e."LotID" = s."LotID" and e."OperationID" = s."OperationID"
+      join ksx."Lot" l on l."LotID" = s."LotID"
+      where s."OperationID" = 'P100' and e."OperationEndTime" >= '2026-10-01' and e."OperationEndTime" <= :as_of),
+    ct as (
+      select r."ItemID", avg(t."ParameterValue") as v from runs r
+      join ksx."TraceParameter" t on t."EquipmentID" = r."EquipmentID" and t."ParameterID" like 'DCM-%_CYCLE_T' and t."EventDateTime" between r.st and r.et
+      group by 1)
+    select ct."ItemID", round(ct.v, 1) as actual_s, extract(epoch from rl."RunTime")::int as std_s, round(ct.v - extract(epoch from rl."RunTime"), 1) as diff_s
+    from ct join ksx."RoutingHeader" h on h."ItemID" = ct."ItemID" join ksx."RoutingLine" rl on rl."RoutingID" = h."RoutingID" and rl."OperationID" = 'P100'
+    order by 1
 Q-SC03-18:
   source: ledger
   kind: table
@@ -219,15 +241,15 @@ Q-SC03-19:
 Q-SC03-20:
   source: ledger
   kind: table
-  key: [window]
+  key: [onset]
   tol: 0.5
-  note: "첫 규격 이탈(06:10) 바로 전 측정(06:00)이 급등 시작점 — 그 전 24시간과 비교"
-  rubric: ["직전 24시간은 정상 범위(점진 상승 징후 없음), 첫 이탈 시점에 급등"]
+  note: "이상 시점(onset) = 첫 규격 이탈(10-02 06:10) 바로 전 측정 — 계단식 급등(237℃)·첫 상한 초과 알람(06:00) 시각. 그 전 24시간의 평균·최대로 '점진 상승 징후 없음'을 판단. 원천 생성 규칙(10-02 06:00부터 +26℃ 계단)과 일치(⑥ 2026-12-14 원천 대조). 급등값·최대값은 묻지 않아 채점하지 않음(rubric, 결정 #63 — 최대는 경계 측정 한 건으로 바뀜). 채점 = 이상 시점(날짜) + 직전 24시간 평균 — 2단계 5종 모두 오답: 4종은 기준 시각 직전 24시간을 봄, g31은 맞는 구간·값이었으나 검사기가 근거 번호 형식으로 막음"
+  rubric: ["이상 시점(10-02 06:00 첫 알람·06:10 첫 상한 초과 — 측정 간격 차이로 같은 사건)을 먼저 찾고 그 전 24시간을 봄", "직전 24시간은 정상 범위 — 최대 약 225℃(06:10 기준이면 06:00 급등 237℃가 경계에 걸림), 점진 상승 징후 없음", "(선택) 이상 시점에 계단식 급등(약 237℃)"]
   sql: |
     with f as (
       select min(t."EventDateTime") as t0 from ksx."TraceParameter" t join ksx."EquipmentParameter" p using ("ParameterID")
       where t."ParameterID" = 'DCM-02_MOLD_TEMP' and t."ParameterValue" > p."USL")
-    select 'before_24h' as window, round(avg("ParameterValue"), 1) as avg_v, round(max("ParameterValue"), 1) as max_v
-    from ksx."TraceParameter", f where "ParameterID" = 'DCM-02_MOLD_TEMP' and "EventDateTime" >= f.t0 - interval '24 hours 10 minutes' and "EventDateTime" < f.t0 - interval '10 minutes'
-    union all
-    select 'jump', "ParameterValue", "ParameterValue" from ksx."TraceParameter", f where "ParameterID" = 'DCM-02_MOLD_TEMP' and "EventDateTime" = f.t0 - interval '10 minutes'
+    select f.t0 - interval '10 minutes' as onset, round(avg("ParameterValue"), 1) as avg_v
+    from ksx."TraceParameter", f where "ParameterID" = 'DCM-02_MOLD_TEMP'
+      and "EventDateTime" >= f.t0 - interval '24 hours 10 minutes' and "EventDateTime" < f.t0 - interval '10 minutes'
+    group by 1

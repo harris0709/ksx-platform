@@ -19,12 +19,19 @@ Q-SC04-02:
   source: ledger
   kind: table
   key: [EquipmentID]
+  score: [value]
   tol: 1
-  rubric: ["정지시간 1위 DCM-02(4건 4시간 38분), 건수는 WSH-01·CNC-05도 4건으로 같음"]
+  rubric: ["건수 1위 DCM-02·WSH-01·CNC-05(4건 동률), 정지시간 1위 DCM-02"]
+  note: "결정 #64(B6): 질문이 묻는 값만 채점 — 정답 행을 질문 범위(가장 많은 설비)로 — 건수 1위(동률 포함)와 정지시간 1위"
   sql: |
-    select s."EquipmentID", count(*) as fails, round(sum(extract(epoch from coalesce(x."StateEndDateTime", :as_of) - x."StateStartDateTime")) / 60) as down_min
-    from ksx."EquipmentState" s join ext."EquipmentStateExt" x using ("EquipmentStateID")
-    where s."EquipmentState" = 'DOWN' and x."StateStartDateTime" < :as_of group by 1 order by 3 desc, 2 desc
+    with f as (
+      select s."EquipmentID", count(*) as fails, round(sum(extract(epoch from coalesce(x."StateEndDateTime", :as_of) - x."StateStartDateTime")) / 60) as down_min
+      from ksx."EquipmentState" s join ext."EquipmentStateExt" x using ("EquipmentStateID")
+      where s."EquipmentState" = 'DOWN' and x."StateStartDateTime" < :as_of group by 1)
+    select 'fails' as metric, "EquipmentID", fails as value from f where fails = (select max(fails) from f)
+    union all
+    select 'down_min', "EquipmentID", down_min from f where down_min = (select max(down_min) from f)
+    order by 1, 2
 Q-SC04-03:
   source: ledger
   kind: table
@@ -73,8 +80,11 @@ Q-SC04-06:
 Q-SC04-07:
   source: ledger
   kind: table
-  key: [ErrorCode, ErrorMessage]
+  key: [ErrorCode]
+  score: []
   tol: 0
+  note: "결정 #64(B6): 질문이 묻는 값만 채점"
+  rubric: ["연결 근거를 밝힘 — 측정값·알람에는 LOT 번호가 없어 같은 설비·같은 시간대로 이은 추론한 사실임(B7)"]
   sql: |
     select a."ErrorCode", a."ErrorMessage", count(*) as n
     from ksx."EquipmentState" s join ext."EquipmentStateExt" x using ("EquipmentStateID")
@@ -86,18 +96,20 @@ Q-SC04-08:
   kind: table
   key: [hour]
   tol: 0
-  note: "원천 A101(금형온도 상한 초과)은 온도 이상(EQ-003)의 하위 코드 EQ-003-01로 대응(2026-12-02 컨설턴트). 고장에 딸린 상급 알람 2건은 메시지가 고장 비고라 '(USL 240)'로 상한 초과 경보만. 발생(ON) 기준, 시간대(시) 분포"
+  note: "원천 A101(금형온도 상한 초과) → EQ-003-01(2026-12-02 컨설턴트). 질문에 등급 조건이 없으므로 A101 발생(ON) 전체 — 경보(MEDIUM, 온도 240℃ 초과 시간마다 1건)와 고장 연동(HIGH, 10-04 04:30·10-05 05:00) 모두. 시간대 분포는 데이터 그대로(시별), total은 기준월 총 발생 횟수(⑥ 2026-12-14 컨설턴트: 있는 그대로 — 이전 정답은 메시지 조건으로 고장 연동 2건을 빼 109건)"
   sql: |
-    select extract(hour from "EventDateTime")::int as hour, count(*) as n from ksx."Alarm"
-    where "AlarmID" like '%-ON' and "ErrorCode" = 'EQ-003-01' and "ErrorMessage" like '%(USL 240)%'
+    select extract(hour from "EventDateTime")::int as hour, count(*) as n, sum(count(*)) over () as total
+    from ksx."Alarm"
+    where "AlarmID" like '%-ON' and "ErrorCode" = 'EQ-003-01'
       and "EventDateTime" >= '2026-10-01' and "EventDateTime" <= :as_of   -- 기간 없는 집계 = 기준월(결정 #52)
     group by 1 order by 1
 Q-SC04-09:
   source: ledger
   kind: table
   key: [EquipmentID]
+  score: [mtbf_h, mttr_min]
   tol: 0.1
-  note: "10월 기준. MTBF = 가동시간(시간) ÷ 고장 건수, MTTR = 고장시간(분) ÷ 고장 건수. 고장 없는 설비는 값 없음"
+  note: "결정 #64(B6): 질문이 묻는 값만 채점 · 10월 기준. MTBF = 가동시간(시간) ÷ 고장 건수, MTTR = 고장시간(분) ÷ 고장 건수. 고장 없는 설비는 값 없음"
   sql: |
     with st as (
       select s."EquipmentID", s."EquipmentState" as state, x."StateStartDateTime" as t0,
@@ -150,9 +162,10 @@ Q-SC04-13:
   kind: table
   key: [OperationID]
   tol: 0
+  note: "기간을 말하지 않은 집계 = 기준월(결정 #52, 경계는 #61 질문 유형으로)"
   sql: |
     select e."OperationID", count(*) as alarms from ksx."Alarm" a join ksx."Equipment" e using ("EquipmentID")
-    where a."AlarmID" like '%-ON' group by 1 order by 2 desc limit 1
+    where a."AlarmID" like '%-ON' and a."EventDateTime" >= '2026-10-01' and a."EventDateTime" <= :as_of group by 1 order by 2 desc limit 1
 Q-SC04-14:
   source: ledger
   kind: table
@@ -195,11 +208,12 @@ Q-SC04-17:
   kind: number
   num: avg_clear_min    # 채점 값(정답 행에 건수 n도 있음)
   tol: 0.5
+  note: "기간을 말하지 않은 집계 = 기준월(결정 #52, 경계는 #61 질문 유형으로)"
   sql: |
     select round(avg(extract(epoch from off."EventDateTime" - a."EventDateTime") / 60), 1) as avg_clear_min, count(*) as n
     from ksx."Alarm" a join ext."AlarmExt" x using ("AlarmID")
     join ksx."Alarm" off on off."AlarmID" = replace(a."AlarmID", '-ON', '-OFF')
-    where a."AlarmID" like '%-ON' and x."AlarmSeverityCode" = 'HIGH'
+    where a."AlarmID" like '%-ON' and x."AlarmSeverityCode" = 'HIGH' and a."EventDateTime" >= '2026-10-01' and a."EventDateTime" <= :as_of
 Q-SC04-18:
   source: ledger
   kind: table
@@ -222,8 +236,10 @@ Q-SC04-20:
   source: ledger
   kind: table
   key: [metric]
+  score: [value]
   tol: 0.05
   rubric: ["설비별 고장 건수와 그 설비가 처리한 LOT 불량률의 상관을 제시하고 '고장이 잦다고 불량률이 높다'고 단정하지 않음(DCM-02는 금형온도 이상이 원인)"]
+  note: "결정 #64(B6): 질문이 묻는 값만 채점"
   sql: |
     with f as (
       select s."EquipmentID", count(*) as fails from ksx."EquipmentState" s where s."EquipmentState" = 'DOWN' group by 1),
@@ -263,7 +279,9 @@ Q-SC04-22:
   source: ledger
   kind: table
   key: [EquipmentID]
+  score: [availability_pct, mtbf_h, mttr_min]
   tol: 0.1
+  note: "결정 #64(B6): 질문이 묻는 값만 채점"
   sql: |
     with st as (
       select s."EquipmentID", s."EquipmentState" as state, x."StateStartDateTime" as t0,
@@ -299,8 +317,9 @@ Q-SC04-24:
   source: ledger
   kind: table
   key: [EquipmentID]
+  score: [actual_upm, pct]
   tol: 0.02
-  note: "KPI EQ01, 10월: 실제 UPM = 처리수량 ÷ LOT 처리시간(착공~완공, 분), 표준 UPM = 처리수량 ÷ 표준 분"
+  note: "결정 #64(B6): 질문이 묻는 값만 채점 · KPI EQ01, 10월: 실제 UPM = 처리수량 ÷ LOT 처리시간(착공~완공, 분), 표준 UPM = 처리수량 ÷ 표준 분"
   sql: |
     select e."EquipmentID",
            round(sum(e."ProducedQuantity") / sum(extract(epoch from e."OperationEndTime" - s."OperationStartTime") / 60), 2) as actual_upm,

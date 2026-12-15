@@ -4,6 +4,7 @@
   python -m ksxchat ask "10월 공정별 PPM은?" --plants P1     명령줄 질문 한 건(로그인 없이 시험용 클레임, 같은 프로세스 도구)
   python -m ksxchat eval --set dev [--limit 30]             평가 세트 실행(evalrun) → out/eval/
   python -m ksxchat models                                   측정 후보 모델 목록(s9_plan chat.llm.models)
+  python -m ksxchat recheck out/chat/2026-12-10.jsonl        기록의 답을 지금 검사기로 다시 검사(결정 #70)
 
 LLM: KSX_LLM_URL(기본 chat.llm.url) · KSX_LLM_MODEL(기본 chat.llm.model). GPU 서버는 infra/gpu/runpod/gpu.sh llm …
 """
@@ -18,8 +19,8 @@ import sys
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="ksxchat")
-    ap.add_argument("cmd", choices=["serve", "ask", "eval", "models"])
-    ap.add_argument("text", nargs="?")
+    ap.add_argument("cmd", choices=["serve", "ask", "eval", "models", "recheck"])
+    ap.add_argument("text", nargs="*")
     ap.add_argument("--plan", default=os.environ.get("S5_PLAN") or "mapping/impix/s9_plan.yaml")
     ap.add_argument("--repo", default=os.getcwd())
     ap.add_argument("--port", type=int, default=int(os.environ.get("KSX_CHAT_PORT", "8090")))
@@ -36,6 +37,12 @@ def main(argv=None) -> int:
     if a.model:
         os.environ["KSX_LLM_MODEL"] = a.model
     from .config import load
+    if a.cmd == "recheck":
+        from .recheck import run as recheck
+        s = asyncio.run(recheck(a.plan, a.repo, a.text))
+        print(json.dumps(s, ensure_ascii=False))
+        return 0
+    a.text = " ".join(a.text) if a.text else None
     if a.cmd == "models":
         cc = load(a.plan, a.repo)
         for k, v in ((cc.raw.get("chat") or {}).get("llm", {}).get("models") or {}).items():

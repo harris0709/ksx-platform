@@ -152,13 +152,23 @@ specs:
       MoveTime: { from: move_min, transform: minutes(move_min) }
   - noun: Operation
     source: mes.tm_proc
-    structure: "N→1(MES 공정 + ERP 작업장)"
-    join: [ { table: erp.tb_pp_wc, as: w, on: "erp_wc_cd = w.wc_cd" } ]
+    structure: "1:1(MES 공정 = ERP 작업장 — 공정으로 흡수)"
+    join:
+      - table: erp.tb_pp_wc
+        as: w
+        on: "erp_wc_cd = w.wc_cd"
+        exclude:
+          wc_nm: "작업장명 — 공정명과 같은 뜻(1:1, 결정 #54 2026-12-14)"
+          wc_tp: "작업장유형 — 공정유형(proc_tp)과 중복"
+          plant_cd: "ERP 공장 — 공장은 MES fac_id(xref)로"
+          use_yn: "사용여부 — 공정 use_flag로"
     base: { PlantID: "xref(plant, fac_id)" }
     map:
       OperationType: { from: proc_tp, code: PROC_TP }
       OperationLargeClass: { from: proc_tp, code: "PROC_TP:CLASS", note: "공정 분류는 공정대분류 하나로 — 주조·가공·세척·조립(2026-12-02 컨설턴트)" }
-    exclude: { seq_no: "화면 표시 순서 — 공정 순서는 RoutingLine.OperationSequence" }
+    exclude:
+      seq_no: "화면 표시 순서 — 공정 순서는 RoutingLine.OperationSequence"
+      erp_wc_cd: "ERP 작업장 코드 — 공정과 1:1이고 업무(시나리오·KPI·SOP)에서 쓰지 않아 원장에 두지 않음. 라우팅·원가 변환의 조인 키로만 사용(결정 #54 2026-12-14)"
   - noun: Line
     source: erp.tb_pp_line
     base: { PlantID: "xref(plant, plant_cd)" }
@@ -731,7 +741,7 @@ tables:
   qms.qm_code:    { disposition: 코드 원천, note: "QMS 코드 — 코드 대응표(codes.csv)로 흡수" }
   mes.tm_factory: { disposition: 식별 대응, note: "MES 공장 ↔ ERP 플랜트(erp_plant_cd) — 식별 대응표 plant" }
   mes.tm_line:    { disposition: 식별 대응, note: "MES 라인 ↔ ERP 라인(erp_line_cd) — 라인 원장은 ERP(Line)" }
-  mes.tm_item:    { disposition: 제외, note: "품목 원장은 ERP(tb_mm_item) — MES는 동기화 사본(Q001 중복 원인)" }
+  mes.tm_item:    { disposition: 제외, note: "품목 원장은 ERP(tb_mm_item) — MES는 동기화 사본(Q001 중복은 ERP 품목 안의 대소문자·공백 차이 — S3 R01, 2026-12-14 정정)" }
   mes.tb_prod_rslt: { disposition: 제외, note: "일 집계(파생) — 생산실적은 LOT 착·완공(trk_in/out)에서 매핑, S6 검증 기준값으로만 사용" }
   qms.qm_scrap:   { disposition: 제외, note: "공정 불량 폐기(S9 D-7) — 자재불출(GoodsIssue)이 아님. 불량 수량은 생산품질실적(ProductionPerformanceQuality), 불량금액은 공정 단계 표준원가(StandardCost_stage)로 원장에서 산출. QMS 폐기 단가·금액은 원천(stg) 비교용" }
   erp.tb_pp_wc:   { disposition: 조인 원천, note: "ERP 작업장 — Operation(MES 공정)에 흡수, 작업장유형은 공정유형과 중복" }

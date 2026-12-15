@@ -27,17 +27,18 @@ import yaml
 from ksxkg import evalset
 from ksxkg.base import load_config
 
-from .check import FAILED, NONE, REFUSE, answer_numbers, normalize, table_cell_numbers
+from .check import BARE, FAILED, NONE, REFUSE, answer_numbers, normalize, table_cell_numbers
 from .config import load as load_chat
 from .hub import LocalHub
 from .pipeline import Pipeline
 
 
-def _gold_numbers(rows: list[dict], key: list[str]) -> list[float]:
+def _gold_numbers(rows: list[dict], key: list[str], score: list[str] | None = None) -> list[float]:
+    """채점할 정답 수치 — score(정답 명세)가 있으면 그 열만(질문이 묻는 값, 원칙 B6 ⑥ 2026-12-14), 없으면 키 아닌 모든 수치 열."""
     out = []
     for r in rows or []:
         for c, v in r.items():
-            if c in (key or []):
+            if c in (key or []) or (score is not None and c not in score):
                 continue
             if isinstance(v, (int, float)) and not isinstance(v, bool):
                 out.append(float(v))
@@ -65,7 +66,9 @@ LABEL_COLS = {"window", "metric", "grp", "kind", "level", "step", "part", "housi
 
 
 def _has(x: float, nums: list[float], tol: float) -> bool:
-    return any(abs(n - x) <= max(tol, abs(x) * 0.005, 0.5 if abs(x) >= 100 else 0.05) for n in nums)
+    """정답 수가 답에 있나(허용 오차). 음수 정답(차이·편차)은 방향을 말로 쓴 답도 같다 — "−7초" = "7초 빠름"(원칙 C2, ⑥ 2026-12-14 Q-SC03-17)."""
+    lim = max(tol, abs(x) * 0.005, 0.5 if abs(x) >= 100 else 0.05)
+    return any(abs(n - x) <= lim or (x < 0 and abs(n + x) <= lim) for n in nums)
 
 
 def key_forms(k: str) -> list[str]:
@@ -77,12 +80,47 @@ def key_forms(k: str) -> list[str]:
     return [k, f"{d} {hm}{ss or ''}", f"{d} {hm}"] if ss in (None, ":00") else [k, f"{d} {hm}{ss}"]
 
 
+HOUR_KEY = "\u23f0"    # 시(hour) 키 표시 — "4"가 "14시"·"2026-10-04"에 걸리지 않게 "4시"·"04:00"로만 찾는다
+
+
+HOUR_RANGE = re.compile(r"(?<![\d.:\-])(\d{1,2})\s*(?:시|:00)?\s*[~∼〜–]\s*(\d{1,2})\s*(?:시|:00)")
+
+
+def key_str(col: str, v) -> str:
+    """정답 키 값 → 문자열. 정수 값이 실수로 저장된 것("10.0")은 정수로(2단계 Q-SC04-08 시각 키를 어떤 답도 못 맞힘, ⑥ 2026-12-14)."""
+    if isinstance(v, float) and v.is_integer():
+        v = int(v)
+    return f"{HOUR_KEY}{v}" if col == "hour" and isinstance(v, int) else str(v)
+
+
+def date_in(d: str, text: str) -> bool:
+    """날짜 'YYYY-MM-DD'가 답에 있나 — 같은 뜻 표기(10-02·10/2·10월 2일)도 같다(원칙 C2, ⑥ 2026-12-14)."""
+    y, mo, dd = d.split("-")
+    m, n = int(mo), int(dd)
+    pats = [re.escape(d), rf"(?<![\d\-/]){mo}-{dd}(?![\d])", rf"(?<![\d/]){m}/{n}(?![\d/])", rf"{m}\s*월\s*{n}\s*일"]
+    return any(re.search(p, text) for p in pats)
+
+
 def key_in(k: str, text: str) -> bool:
     """정답 키가 답에 있나 — 시각 키는 날짜와 시:분이 한 줄(표 한 행)에 있으면 같다(4회차 Q-SC04-03: "| 2026-10-04 | 04:30 |")."""
+    if k.startswith(HOUR_KEY):
+        h = int(k[1:])
+        if re.search(rf"(?<![\d.:])0?{h}(?:\s*시|:00)", text):
+            return True
+        # 분포를 구간으로 기술한 답("06~18시 시간당 5건", "19시~05시 4건")도 그 구간의 시각을 말한 것으로 본다(⑥ 2026-12-14 컨설턴트)
+        for a, b in HOUR_RANGE.findall(text):
+            a, b = int(a), int(b)
+            if a <= 23 and b <= 24 and ((a <= h <= b) if a <= b else (h >= a or h <= b)):
+                return True
+        return False
+    if k.isdigit():                                    # 숫자 키는 다른 수의 일부(10 ⊂ 2026-10-01)로 맞지 않게
+        return bool(re.search(rf"(?<![\d.,\-]){k}(?![\d.,])", text))
     if any(f in text for f in key_forms(k)):
         return True
+    if re.fullmatch(r"\d{4}-\d{2}-\d{2}", k):
+        return date_in(k, text)
     m = re.fullmatch(r"(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})(?::\d{2})?(?:\.\d+)?", k)
-    return bool(m) and any(m.group(1) in line and m.group(2) in line for line in text.splitlines())
+    return bool(m) and any(date_in(m.group(1), line) and m.group(2) in line for line in text.splitlines())
 
 
 # 사람이 알아보는 이름도 식별 — "CNC가공"(P200)·"다이캐스팅기 1호"(DCM-01). 2026-12-10 컨설턴트 결정(#51): ID가 없더라도
@@ -113,7 +151,7 @@ async def name_aliases(hub) -> dict[str, set[str]]:
 
 def score(q: dict, final: dict, used: list[str], answers: dict, names: dict | None = None) -> dict:
     text = normalize(final.get("answer") or "")       # ASM‑01(U+2011)·3 125(U+202F) → 키·수 비교 전에 보통 문자로
-    nums = answer_numbers(text) + table_cell_numbers(text) + duration_numbers(text)
+    nums = answer_numbers(text) + table_cell_numbers(text) + duration_numbers(text) + [float(x) for x in BARE.findall(text)]   # 단위 없는 작은 수(0%·31건 표의 31) — 원칙 C2(Q-SC04-18 q38 "DOWN 31"을 못 읽음)
     gold = answers.get(q["id"])
     exp = q.get("expect", "answer")
     allowed = set(evalset.tools_for(q))
@@ -134,13 +172,13 @@ def score(q: dict, final: dict, used: list[str], answers: dict, names: dict | No
         r["answer_ok"] = bool(NONE.search(text)) and not FAILED.search(text) and bool(final.get("verified"))
         return r
     if q.get("kind") == "table" and isinstance(gold, list) and gold:
-        g = _gold_numbers(gold, q.get("key") or [])
-        keys = {str(v) for row in gold for c, v in row.items() if c in (q.get("key") or []) and c not in LABEL_COLS}
+        g = _gold_numbers(gold, q.get("key") or [], q.get("score"))
+        keys = {key_str(c, v) for row in gold for c, v in row.items() if c in (q.get("key") or []) and c not in LABEL_COLS}
         hit_n = sum(_has(x, nums, float(q.get("tol") or 0)) for x in g) / len(g) if g else 1.0
         # 결정 #51: 날짜가 정답 행 가운데 하나뿐이면 날짜만으로도 그 행을 알아본다(gemma4-31b Q-SC04-03 "2026-10-04 … 90분")
         days = [k[:10] for k in keys if re.fullmatch(r"\d{4}-\d{2}-\d{2}T.*", k)]
         hit_k = sum(key_in(k, text) or any(n in text for n in (names or {}).get(k, ()))
-                    or (k[:10] in days and days.count(k[:10]) == 1 and k[:10] in text) for k in keys) / len(keys) if keys else 1.0
+                    or (k[:10] in days and days.count(k[:10]) == 1 and date_in(k[:10], text)) for k in keys) / len(keys) if keys else 1.0
         r["recall_num"], r["recall_key"] = round(hit_n, 3), round(hit_k, 3)
         r["answer_ok"] = hit_n >= 0.8 and hit_k >= 0.8
     elif q.get("kind") == "number" and gold not in (None, []):
@@ -157,10 +195,11 @@ def items_for(cfg, which: str) -> list[dict]:
     allq = evalset.load_all(cfg)
     split = yaml.safe_load(open(os.path.join(cfg.repo, cfg.raw["eval"]["split"]["file"]), encoding="utf-8"))
     hold = set(split["holdout"])
+    live = [q for q in allq["s1"] + allq["dev_new"] if not q.get("retired")]   # 퇴역 문항은 측정에서 뺀다(evalset 분할은 그대로)
     if which == "dev":
-        return [q for q in allq["s1"] + allq["dev_new"] if q["id"] not in hold]
+        return [q for q in live if q["id"] not in hold]
     if which == "holdout":
-        return [q for q in allq["s1"] + allq["dev_new"] if q["id"] in hold]
+        return [q for q in live if q["id"] in hold]
     return list(allq[which])
 
 

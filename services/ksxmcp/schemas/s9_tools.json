@@ -8,7 +8,7 @@
     "inputSchema": {
      "type": "object",
      "properties": {
-      "start": {"type": "object", "description": "시작 노드: {label: 클래스 이름, 식별 속성: 값} 예) {label: Lot, lotID: H261003A1}", "properties": {"label": {"type": "string"}}, "required": ["label"], "minProperties": 2, "maxProperties": 4},
+      "start": {"type": "object", "description": "시작 노드: {label: 클래스 이름, 식별 속성: 값} 예) {label: Lot, lotID: <LOT ID>}", "properties": {"label": {"type": "string"}}, "required": ["label"], "minProperties": 2, "maxProperties": 4},
       "rel": {"type": "array", "items": {"type": "string", "pattern": "^[A-Za-z][A-Za-z0-9]*$"}, "minItems": 1, "maxItems": 6, "description": "따라갈 관계 이름(예: consumedLot, derivedFrom, component, processedOn)"},
       "direction": {"type": "string", "enum": ["out", "in", "both"], "default": "out"},
       "max_hops": {"type": "integer", "minimum": 1, "maximum": 6, "default": 3},
@@ -17,7 +17,8 @@
      "required": ["start", "rel"],
      "additionalProperties": false
     }
-   }
+   },
+   {"name": "find_inferred_events", "description": "추론 사건 목록 — S7 규칙이 SOP 기준으로 판단한 사건을 규칙 ID나 사건 종류로 찾는다: 스펙아웃 LOT(R-020)·스펙아웃 반복(R-021)·누설 불량 보류 대상(R-022)·보류 LOT의 출하·수기 입고(R-031)·납기 리스크(R-100). 행마다 대상(LOT·설비·파라미터·공정·거래·생산지시·수주)과 판단 값, provenance에 규칙별 근거 SOP 조항. 대상을 모를 때(진단·SOP 위반·이상 대상 찾기) 먼저 쓴다 — 대상을 알면 subject로 좁힌다. 출력은 {rows, provenance(rules·counts·basis), scope, truncated}. 회사·사업장·공장은 입력으로 받지 않고 토큰 클레임에서 주입한다(구현안내서 12.2).", "inputSchema": {"type": "object", "properties": {"rule": {"type": "string", "pattern": "^R-\\d{3}$", "description": "규칙 ID(예: R-022)"}, "kind": {"type": "string", "description": "사건 종류 — 영문(LeakHoldEvent) 또는 한국어(누설 불량 보류 대상)"}, "subject": {"type": "string", "description": "대상 식별자로 좁히기 — LOT·설비·생산지시·거래 ID"}, "limit": {"type": "integer", "minimum": 1, "maximum": 1000, "default": 100}}, "additionalProperties": false}}
   ],
   "ksx-ledger": [
    {
@@ -67,7 +68,7 @@
     "inputSchema": {
      "type": "object",
      "properties": {
-      "operationID": {"type": "string", "description": "공정 ID(예: A200)"},
+      "operationID": {"type": "string", "description": "공정 ID(예: P200)"},
       "itemID": {"type": "string", "description": "품목 ID"},
       "lotID": {"type": "string", "description": "LOT ID"},
       "from": {"type": "string", "description": "시작일 YYYY-MM-DD(포함, 완공 시각 기준)"},
@@ -126,7 +127,7 @@
     "inputSchema": {
      "type": "object",
      "properties": {
-      "parameterID": {"type": "string", "description": "파라미터 — 설비 ID + 항목 이름(예: \"DCM-02 금형온도\") 또는 원장 ID(DCM-02_MOLD_TEMP). 도구가 원장 ID로 해석한다"},
+      "parameterID": {"type": "string", "description": "파라미터 — 설비 ID + 항목 이름(예: \"<설비 ID> 금형온도\") 또는 원장 ID(<설비 ID>_MOLD_TEMP). 도구가 원장 ID로 해석한다"},
       "from": {"type": "string", "description": "시작(포함) YYYY-MM-DD[THH:MM]"},
       "to": {"type": "string", "description": "끝 — 날짜만 쓰면 그날 포함(YYYY-MM-DD), 시각을 쓰면 그 시각 전까지(YYYY-MM-DDTHH:MM)"}
      },
@@ -140,7 +141,7 @@
     "inputSchema": {
      "type": "object",
      "properties": {
-      "parameterID": {"type": "string", "description": "파라미터 — 설비 ID + 항목 이름(예: \"DCM-02 금형온도\") 또는 원장 ID. 도구가 원장 ID로 해석한다"},
+      "parameterID": {"type": "string", "description": "파라미터 — 설비 ID + 항목 이름(예: \"<설비 ID> 금형온도\") 또는 원장 ID. 도구가 원장 ID로 해석한다"},
       "limit": {"type": "string", "enum": ["spec", "control"], "default": "spec"},
       "merge_gap_minutes": {"type": "integer", "minimum": 1, "maximum": 10080, "default": 60},
       "with_lots": {"type": "boolean", "default": false, "description": "true면 이탈 구간 대신, 이탈 측정이 그 설비의 LOT 착공~완공 사이에 있던 LOT 목록을 행으로(구간은 provenance.windows)"},
@@ -158,8 +159,8 @@
      "type": "object",
      "properties": {
       "equipmentID": {"type": "string", "description": "설비 ID"},
-      "errorCode": {"type": "string", "description": "알람 오류 코드 — 원장 표준 코드(예: EQ-003-01 금형온도 상한 초과). 원천 코드(A101)·상위 코드(EQ-003 온도 이상 → 하위 포함)도 받음. 설비 없이 코드로도 조회"},
-      "severity": {"type": "string", "enum": ["HIGH", "MEDIUM", "LOW"], "description": "알람 등급 — HIGH=고장 연동(장비 정지), MEDIUM·LOW=경보. 고장을 알람 기준으로 셀 때는 HIGH"},
+      "errorCode": {"type": "string", "description": "알람 오류 코드 — 원장 표준 코드(예: EQ-002-01 과부하). 원천 코드(A201)·상위 코드(EQ-002 → 하위 포함)도 받음. 설비 없이 코드로도 조회"},
+      "severity": {"type": "string", "enum": ["HIGH", "MEDIUM", "LOW"], "description": "알람 등급 — HIGH=고장 연동(장비 정지), MEDIUM·LOW=경보. 질문에 등급 조건이 없으면 넣지 않는다(알람 횟수는 모든 등급). 고장 건수·정지시간은 equipment_faults"},
       "open_only": {"type": "boolean", "default": false},
       "as_of": {"type": "string", "description": "기준 시각(기본: 현재)"},
       "from": {"type": "string"},
