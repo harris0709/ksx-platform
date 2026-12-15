@@ -555,3 +555,10 @@ def test_decision75_ground_27_review_rules():
     assert ground.link_cleansing(ctx, ground.terms(q), set(), {"Equipment", "Operation"}, ground.phrases(q)) == []
     q = "LOT 관리 대상 품목은?"                                      # '품목'·'품목은'을 둘로 세지 않음
     assert ground.link_cleansing(ctx, ground.terms(q), set(), {"BOMLine", "ItemMaster"}, ground.phrases(q)) == []
+
+
+def test_decision75_ground_particles_and_generic_phrases():
+    from ksxmcp import ground
+    assert "포장" in ground.terms("최종 포장까지 가는")              # '까지' 조사
+    assert all(not p.startswith("사용") for p in ground.phrases("사용 중인 다이캐스팅기 목록"))
+    assert "ERP에 없" in ground.phrases("ERP에 없는 제조오더 번호")
