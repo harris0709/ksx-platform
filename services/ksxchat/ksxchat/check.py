@@ -95,6 +95,8 @@ def evidence_numbers(sources: list[dict]) -> set[float]:
             _doc_numbers(s.get("rows"), out)
         _numbers_in(s.get("rows"), out)
         _numbers_in(s.get("provenance"), out)
+        # 도구가 결과에 단 설명 글의 작은 수("±10분 짝짓기")도 도구 출력 — 결정 #71 F-4(⑥ 2026-12-15 gpt-oss Q-SC04-03: 맞는 답이 '10'으로 막힘)
+        _doc_numbers({k: v for k, v in (s.get("provenance") or {}).items() if k != "sql"}, out)
         _numbers_in(s.get("args"), out)
         if not s.get("truncated") or s.get("tool") in RANKED_TOOLS:
             # 잘린 결과의 행 수·열 합계·구성비는 전체 값이 아니다 — ⑥ 2026-12-08 gemma4-12b Q-SC02-13: limit 200에 잘린
@@ -147,9 +149,21 @@ def derived_numbers(rows) -> set[float]:
     return out
 
 
+def _id_strings(sources: list[dict]) -> set[str]:
+    out: set[str] = set()
+    for s in sources:
+        if s.get("error"):
+            continue
+        for r in (s.get("rows") or [])[:500]:
+            if isinstance(r, dict):
+                out |= {v for v in r.values() if isinstance(v, str) and len(v) <= 40}
+    return out
+
+
 def _supported(x: float, pool: set[float]) -> bool:
     for v in pool:
-        for cand in (v, v * 100, v / 100, v / 1000, v / 10000, v / 1e6, v * 1e6 / 1e6):
+        # 시간 단위 환산(초 ↔ 분 ↔ 시간: ÷60·÷3600·×60)도 같은 값 — 결정 #71 F-4(⑥ 2026-12-15 Q-SC04-14: 초 합계를 분으로 쓴 답이 막힘)
+        for cand in (v, v * 100, v / 100, v / 1000, v / 10000, v / 1e6, v / 60, v / 3600, v * 60):
             if cand == 0:
                 continue
             if abs(cand - x) <= max(0.5, abs(cand) * 0.005):       # 반올림·소수 자리 정리 허용(0.5%)
@@ -505,13 +519,56 @@ def attach_citations(text: str, sources: list[dict], question: str = "") -> tupl
     return text, attached
 
 
-NOTE_ONLY = re.compile(r"한 줄이 없음|표시가 없음")    # 보완 한 줄·기준 표시 — 형식(알림), 사실 오류가 아니다(E1)
+NOTE_ONLY = re.compile(r"한 줄이 없음|표시가 없음|원천 이름")    # 보완 한 줄·기준 표시·원천 이름 — 형식(알림), 사실 오류가 아니다(E1)
+
+# 식별자(결정 #72): 언어모델은 ID를 조각(토큰)으로 다시 만들어 띄어 쓰거나(MO 260999001) 한 글자를 바꾼다(E261003A2).
+# ① 공백·하이픈·대소문자만 다른 ID는 근거의 ID로 고친다(형식, E1) ② 고친 뒤에도 근거·질문에 없는 ID는 막는다(사실, F1 확장).
+# 대상은 개체 ID 모양(영문 + 숫자 3개 이상, 5자 이상) — 설비(DCM-02)·공정(A200)·짧은 코드는 제외
+ENTITY_ID = re.compile(r"(?<![0-9A-Za-z_\-])([A-Z]{1,4}(?:[-_]?[A-Z]{0,3})?(?:[ \-_]?\d){3,}[0-9A-Z\-_]*)(?![0-9A-Za-z_])")
+SRC_NAME = re.compile(r"\b(?:erp|mes|qms|stg)\.?tb_\w+|\btb_[a-z]+_\w+")
+
+
+def _canon(x: str) -> str:
+    return re.sub(r"[\s\-_]", "", x).upper()
+
+
+def _evidence_ids(sources: list[dict], question: str) -> dict[str, str]:
+    """근거(성공한 결과의 값·설명·인자)와 질문에 나온 ID 모양 글자 → {정규형: 원래 표기}."""
+    blob = question + " " + json.dumps([{k: s.get(k) for k in ("rows", "provenance", "args")} for s in sources if not s.get("error")],
+                                       ensure_ascii=False, default=str)
+    return {_canon(m.group(1)): m.group(1) for m in ENTITY_ID.finditer(blob) if sum(c.isdigit() for c in m.group(1)) >= 3}
+
+
+def fix_ids(text: str, sources: list[dict], question: str = "") -> tuple[str, list[str], list[str]]:
+    """→ (ID를 근거 표기로 고친 답, 고친 것, 근거·질문에 없는 ID)."""
+    ev = _evidence_ids(sources, question)
+    fixed, missing = [], []
+    def one(m):
+        tok = m.group(1)
+        if sum(c.isdigit() for c in tok) < 3 or len(_canon(tok)) < 5 or DATEISH.fullmatch(tok.strip()):
+            return m.group(0)
+        c = _canon(tok)
+        if c in ev:
+            if ev[c] != tok:
+                fixed.append(f"{tok} → {ev[c]}")
+            return m.group(0).replace(tok, ev[c])
+        if re.search(r"[A-Z]", tok) and re.search(r"\d{5,}", tok):
+            # 사실 검사는 기록 ID(LOT·오더·전표 — 숫자 5자리 이상 연속)만. 코드·문서 번호(EQ-003-01·SOP-QA-006)는 데이터 사전의 지식이라 제외
+            missing.append(tok)
+        return m.group(0)
+    return ENTITY_ID.sub(one, text), fixed, sorted(set(missing))
 
 
 def check(text: str, sources: list[dict], question: str = "") -> dict:
     """→ {ok, problems[](막음 — 사실 오류), notes[](알림 — 형식), text(근거 번호를 붙인 답), attached[], numbers, unsupported[], cited[]}."""
     text, attached = attach_citations(text, sources, question) if (text or "").strip() else (text, [])
+    text, id_fixed, id_missing = fix_ids(text, sources, question) if sources and (text or "").strip() else (text, [], [])
     r = _check(text, sources, question)
+    if id_missing and any(not s.get("error") for s in sources):
+        r["problems"].append("근거에 없는 식별자: " + ", ".join(id_missing[:6]))      # 근거 없는 수치와 같은 사실 오류(F1)
+    if SRC_NAME.search(text or ""):
+        r["problems"].append("원천 이름이 답에 있음(업무 용어로 — 원칙 D5)")
+    r["id_fixed"] = id_fixed
     notes = [p for p in r["problems"] if NOTE_ONLY.search(p)]
     r["problems"] = [p for p in r["problems"] if not NOTE_ONLY.search(p)]
     r.update(ok=not r["problems"], notes=notes, text=text, attached=attached)
@@ -539,6 +596,11 @@ def _check(text: str, sources: list[dict], question: str = "") -> dict:
     srcs = [sources[c - 1] for c in cited if 1 <= c <= len(sources)]
     pool = pool | verified_arithmetic(text, pool, srcs)        # 결정 #49: 검산되는 계산(차이·비율·곱·합계·시각 간격)
     unsupported = sorted({n for n in nums if not _supported(n, pool)})
+    if unsupported:
+        # 근거에 있는 식별자의 숫자 부분("MO260999001"을 "MO 260999001"로 띄어 씀)은 수량이 아니라 ID — 결정 #71 F-4
+        # (⑥ 2026-12-15 gpt-oss Q-SC02-13: 맞는 LOT 목록이 '260999001'로 막힘). 5자리 이상 정수만
+        ids = " ".join(v for v in _id_strings(sources) if re.search(r"[A-Za-z]", v))
+        unsupported = [n for n in unsupported if not (n == int(n) and n >= 10000 and str(int(n)) in ids)]
     if unsupported:
         problems.append("인용한 근거에 없는 수치: " + ", ".join(f"{n:g}" for n in unsupported[:8]))
     bad = [c for c in cited if c < 1 or c > len(sources)]

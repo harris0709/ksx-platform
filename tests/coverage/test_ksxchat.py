@@ -28,7 +28,9 @@ def test_check_numbers_and_citations():
     assert not check.check("불량은 1,234건입니다[R1].", [{"rows": []}])["ok"]          # 결과 없이 단정
     # 날짜·시각·ID는 수치로 보지 않는다
     assert check.answer_numbers("2026-10-20 17:00 기준 E261005A1·SO260928001·DCM-02 설비, 2026년 10월") == []
-    assert check.check("기준 2026-10-20, LOT E261005A1은 H261005A1을 투입했습니다[R1].", SRC)["ok"]
+    lots = SRC + [{"rows": [{"LotID": "E261005A1", "ConsumedLotID": "H261005A1"}]}]
+    assert check.check("기준 2026-10-20, LOT E261005A1은 H261005A1을 투입했습니다[R3].", lots)["ok"]       # 날짜·ID는 수치가 아님
+    assert "근거에 없는 식별자: H261005A2" in check.check("LOT E261005A1은 H261005A2를 투입했습니다[R3].", lots)["problems"]   # 결정 #72
 
 
 def test_check_group_separators():
@@ -275,7 +277,7 @@ def test_dictionary_link_and_render():
     assert 'ksx."Lot": LotID(로트식별자)' in txt and "LotState(로트상태){HOLD 보류 [원천 MES LOT_STAT H] | RELEASE 해제 [원천 MES LOT_STAT W]}" in txt
     assert "LotSequenceNo" not in txt and "ProductionOrderID, ProductionOrderSequence → ProductionOrder" in txt
     lot = d.render("Lot", {"sql_tables": {'ksx."Lot"': ["ProducedQuantity", "DefectQuantity"]}})
-    assert "ProducedQuantity(생산수량)[MES cur_qty,ng_qty: 생산수량 = 양품(cur_qty) + 불량(ng_qty)" in lot   # S2 명세의 열 뜻(결정 #48: 표준 정의)
+    assert "ProducedQuantity(생산수량)[MES: 생산수량 = 양품 + 불량" in lot and "cur_qty" not in lot and "tb_" not in lot   # S2 명세의 열 뜻(결정 #48: 표준 정의) — 원천 열·테이블 이름은 빼고(원칙 D5, 결정 #72)
 
 
 def test_pipeline_puts_dictionary_in_system():
@@ -838,10 +840,11 @@ def test_s9_6_q_sc04_08_hour_keys_and_all_grades():
     assert r["answer_ok"] and r["recall_key"] == 1.0                                   # 구간으로 기술한 분포도 인정(자정 넘는 구간 포함)
     assert not ER.key_in(ER.HOUR_KEY + "3", "06~18시 5건") and not ER.key_in(ER.HOUR_KEY + "3", "2026-10-02~05 발생")
     sch = json.load(open(os.path.join(ROOT, "services/ksxmcp/schemas/s9_tools.json"), encoding="utf-8"))
-    assert "등급 조건이 없으면 넣지 않는다" in json.dumps(sch, ensure_ascii=False)
+    al = [t for t in sch["servers"]["ksx-timeseries"] if t["name"] == "alarm_history"][0]
+    assert "severity" not in al["inputSchema"]["properties"] and "by_severity" in al["description"]   # 원칙 D6(결정 #72): 등급 인자 없음
     from ksxchat import pipeline as PL
     src = open(PL.__file__, encoding="utf-8").read()
-    assert "고장 연동만이면 severity=HIGH" not in src and "등급 조건 없이 모두 센다" in src   # AI 지시가 HIGH 필터를 유도하지 않게(gpt-oss 3회 모두 HIGH)
+    assert "고장 연동만이면 severity=HIGH" not in src and "항상 전 등급을 돌려준다" in src   # AI 지시가 HIGH 필터를 유도하지 않게(gpt-oss 3회 모두 HIGH)
 
 
 def test_s9_6_q_sc03_20_event_anchored_window():
@@ -931,8 +934,10 @@ def test_decision68_model_facing_text_has_no_question_hints():
     texts = [PL.SYSTEM, PL.NUDGE, PL.FIX, PL.RETRY, PL.FALLBACK]
     for f in ["services/ksxmcp/schemas/s9_tools.json"] + glob.glob(os.path.join(ROOT, "ontologies/catalog/tools/*.json")):
         texts.append(open(os.path.join(ROOT, f), encoding="utf-8").read())
-    spec = re.compile(r"\b[EH]26\d{4}[A-Z]\d\b|\bMO26\d{7}\b|\bSO26\d{7}\b|\bCL26\d\d-\d{3}\b|\b(DCM|CNC|LKT|ASM|WSH)-0\d\b|\d{1,3}(,\d{3})+원|결정 #\d+|사이클타임·제어모드")
-    bad = [m.group(0) for t in texts for m in spec.finditer(t) if m.group(0) != "1,234,567원"]   # 형식 예시(가짜 값)는 허용
+    spec = re.compile(r"\b[EH]26\d{4}[A-Z]\d\b|\bMO26\d{7}\b|\bSO26\d{7}\b|\bCL26\d\d-\d{3}\b|\b(DCM|CNC|LKT|ASM|WSH)-0\d\b|\d{1,3}(,\d{3})+원|결정 #\d+|사이클타임·제어모드|<설비 ID>|<LOT ID>")
+    # 형식 예시(가짜 값)와 결정 #71 F-1의 고정 예시 설비(LKT-01 시험압력 — 이상·정답 대상이 아닌 측정 항목)는 허용. 자리표시(<설비 ID>)는
+    # 모델이 글자 그대로 인자로 보냈다(⑥ 2026-12-15 gpt-oss Q-SC03-19)
+    bad = [m.group(0) for t in texts for m in spec.finditer(t) if m.group(0) not in ("1,234,567원", "LKT-01")]
     assert not bad, bad
 
 if __name__ == "__main__":     # 맨 끝에 둔다 — 중간에 두면 그 아래 시험은 스크립트 실행(CI)에서 빠진다
@@ -1079,3 +1084,90 @@ def test_decision70_recheck_latest_and_question_key(tmp_path):
     got = recheck.latest([str(log)])
     assert len(got) == 1 and got[0]["answer"] == "new"
     assert recheck._key("MES에서는 보류(H)인데 ERP에서 입고·출하된 LOT은?") == recheck._key("MES에서는 보류인데 ERP에서 입고·출하된 LOT은?")
+
+
+def test_decision71_checker_and_scorer_read_values():
+    """결정 #71 F-4·F-5: ID 속 숫자는 수량이 아님, 도구 설명 글의 수(±10분), 초↔분 환산은 근거. 채점은 시:분:초 기간을 분으로 읽는다."""
+    lots = [{"tool": "get_cleansing_history", "rows": [{"lotID": "E261008B1", "src_value": "MO260999001"}]}, {"tool": "x", "rows": [{"a": 1}]}]
+    assert check.check("ERP MO 260999001에 묶인 LOT은 E261008B1입니다[R1].", lots, "q")["ok"]
+    assert not check.check("오더 수량은 260999002개입니다[R1].", lots, "q")["ok"]           # ID와 다른 수는 그대로 막음
+    ef = [{"tool": "equipment_faults", "rows": [{"등록_정지분": 90}], "provenance": {"store": "같은 장비·정지 시작 ±10분 짝짓기"}},
+          {"tool": "x", "rows": [{"a": 1}]}]
+    assert check.check("정지 시작 ±10분 안의 알람과 짝지어 90분 정지를 확인했습니다[R1].", ef, "q")["ok"]
+    sec = [{"tool": "sql_query", "rows": [{"mode": "LOCAL", "seconds": 445740}]}, {"tool": "x", "rows": [{"a": 1}]}]
+    assert check.check("LOCAL 운전은 7,429분입니다[R1].", sec, "q")["ok"]
+    from ksxchat.evalrun import duration_numbers
+    got = duration_numbers("| A200 | 01:46:14 | 2026-10-04 04:30:00 |")
+    assert any(abs(x - 106.23) < 0.05 for x in got) and not any(abs(x - 270) < 0.5 for x in got)   # 시각(04:30)은 기간이 아님
+
+
+def test_decision72_query_time_is_after_all_records():
+    """결정 #72(원칙 B4 개정): 질의 시점은 원장 마지막 기록 이후 — 기록은 모두 과거. 기간 없는 집계만 가장 최근 월, 사건·이상·진단은
+    원장 전부(기간 인자를 넣지 않음). S1 KPI 기준값 비교만 S1 기준 일시."""
+    import yaml
+    sys.path.insert(0, os.path.join(ROOT, "tools", "ksxkg"))
+    from ksxkg import evalset as EV
+    from ksxkg.base import load_config
+    from ksxchat import pipeline as PL
+    src = open(PL.__file__, encoding="utf-8").read()
+    assert "원장의 마지막 기록 시각" in src and "기간 인자(from·to)를 넣지 말고" in src and "가장 최근 월" in src
+    live = {q["id"]: q for q in EV.load_all(load_config("mapping/impix/s9_plan.yaml", ROOT))["s1"]}
+    assert "'2026-10-01'" not in live["Q-SC03-06"]["sql"]                           # 이상 찾기 — 원장 전부
+    plan = yaml.safe_load(open(os.path.join(ROOT, "mapping", "impix", "s9_plan.yaml"), encoding="utf-8"))
+    assert plan["eval"]["as_of"] == plan["mcp"]["as_of"] and plan["eval"]["as_of"] != "2026-10-20 17:00"   # 질의 시점 = 원장 마지막 기록
+    assert 'as_of=sp["_catalog"]["as_of"]' in open(os.path.join(ROOT, "services", "ksxmcp", "ksxmcp", "kpicheck.py"), encoding="utf-8").read()
+
+
+def test_decision72_business_terms_and_ids():
+    """결정 #72(원칙 D5): 모델에게 가는 글에서 원천 테이블·열 이름을 빼고, 답의 ID는 근거 표기로 고치거나(형식) 근거에 없으면 막는다(사실)."""
+    sys.path.insert(0, os.path.join(ROOT, "services", "ksxmcp"))
+    from ksxmcp.core import business_text, result
+    assert business_text("ERP 생산오더(erp.tb_pp_mo)") == "ERP 생산오더"
+    assert "stat_cd" not in business_text("MES 설비 상태 이력(mes.tb_eqp_stat, stat_cd=3) — 현장")
+    assert business_text("MES IMP1 → P1") == "MES IMP1 → P1"                                   # 원천 코드 대응은 그대로
+    assert "tb_alarm" not in json.dumps(result([], {"store": "MES 알람 이력(mes.tb_alarm)"}, {}), ensure_ascii=False)
+    src = [{"tool": "get_cleansing_history", "rows": [{"lotID": "E261008B1", "src_value": "MO260999001"}]}, {"tool": "x", "rows": [{"a": 1}]}]
+    r = check.check("ERP MO 260999001에 묶인 LOT은 E261008B1입니다[R1].", src, "q")
+    assert r["ok"] and "MO260999001" in r["text"] and r["id_fixed"]
+    r = check.check("LOT은 E261008B1이며 원천은 erp.tb_pp_mo입니다[R1].", src, "q")
+    assert r["ok"] and any("원천 이름" in n for n in r["notes"])                            # 원천 이름은 알림(형식)
+
+
+def test_decision73_empty_after_only_errors_keeps_tools_and_logs_steps():
+    # 원칙 G-2: 6회차 Q-SC03-19 — not_found 뒤 빈 답에 도구를 빼서 회복할 길이 막혔다(빈 답 세 번 → 확정 못함)
+    from ksxchat import pipeline as pl
+
+    class ErrHub(_Hub):
+        async def call(self, srv, tool, args):
+            self.calls.append((srv, tool, args))
+            if args.get("query") == "bad":
+                return {"error": {"code": "not_found", "message": "없음", "suggest": ["good"]}}
+            return await super().call(srv, tool, args)
+
+    import asyncio
+    llm, hub = _LLM([("ksx_docs__search_docs", {"query": "bad"}), "", ("ksx_docs__search_docs", {"query": "good"}),
+                     "문서 SOP-DC-001이 있습니다[R2]."]), ErrHub()
+    p = pl.Pipeline(llm, hub, {"enterprise": "IMPIX", "site": "HQ", "plants": ["P1"]}, "2026-10-20 17:00",
+                    pl.Settings(hints=False, log_dir="/tmp/ksxchat-test"), ROOT)
+
+    async def go():
+        return [ev async for ev in p.run("질문")]
+    fin = asyncio.run(go())[-1]
+    assert fin["verified"] and [c[2]["query"] for c in hub.calls][0] == "bad" and hub.calls[-1][2] == {"query": "good"}
+    assert llm.seen[2][1] is True                                          # 빈 답 뒤에도 도구를 준다
+    assert "아직 성공한 조회가 없습니다" in llm.seen[2][0][-1]["content"] and "not_found" in llm.seen[2][0][-1]["content"]
+    # 성공한 결과가 있으면 지금처럼 도구 없이 답하게 한다
+    fin, llm, _ = _run([("ksx_docs__search_docs", {"query": "a"}), "", "문서 SOP-DC-001이 있습니다[R1]."])
+    assert fin["verified"] and llm.seen[2][1] is False
+    # G-2b: 단계별 종료 사유·추론 길이·호출 수 기록
+    log = fin["metrics"]["step_log"]
+    assert [e["calls"] for e in log[:2]] == [1, 0] and {"finish", "reasoning_chars", "content_chars", "tools"} <= set(log[0])
+
+
+def test_decision73_quantity_is_not_an_identifier_rule_in_prompt():
+    from ksxchat.pipeline import Pipeline
+
+    class H:
+        schemas = {}
+    s = Pipeline(None, H(), {"site": "HQ", "plants": ["P1"]}, "2026-10-20 23:50", ent="IMPIX").system([])
+    assert "숫자+단위" in s and "수량이지 식별자가 아니다" in s

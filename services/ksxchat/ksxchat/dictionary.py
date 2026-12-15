@@ -93,7 +93,7 @@ class Dictionary:
                 if noun and note:
                     sysname = src.split(".")[0].upper()
                     self.notes.setdefault(noun, {}).setdefault(attr, [])
-                    txt = f"{sysname} {col}: {note}" if col else f"{sysname}: {note}"
+                    txt = f"{sysname}: {note}"                       # 원천 열 이름은 빼고 시스템만(원칙 D5, 결정 #72)
                     if txt not in self.notes[noun][attr]:
                         self.notes[noun][attr].append(txt)
         try:
@@ -269,7 +269,8 @@ class Dictionary:
             sysn = sorted({x.split(" ")[0] for x in self.xref[noun] if not x.startswith("창고")} | ({"창고"} if any(x.startswith("창고") for x in self.xref[noun]) else set()))
             lines.append(f"  원천 ID 대응({'·'.join(sysn)} 코드 → 표준 ID): 원장에는 표준 ID만 있다 — ksx_ontology__get_noun_card(noun={noun})의 "
                          "provenance.id_map(S2 대응표, 사용자 범위의 공장만)을 조회해 인용")
-        return "\n".join(lines)
+        from ksxmcp.core import dictionary_text         # 원칙 D5: 원천 테이블·열 이름은 모델에게 보이지 않는다(결정 #72)
+        return "\n".join(dictionary_text(l) for l in lines)
 
     def rules(self, nouns: list[str]) -> list[str]:
         """사전에 함께 보일 판단 규칙(source_views의 _규칙) — 관련 명사가 있을 때만."""
@@ -287,7 +288,8 @@ class Dictionary:
         joins = self.views.get("_joins") or {}
         for n in nouns:                                  # 연결 경로(1회차 2026-12-06) — 다른 표·Extension에 있는 열
             out += [x for x in joins.get(n) or [] if x not in out]
-        return out
+        from ksxmcp.core import dictionary_text
+        return [dictionary_text(x) for x in out]
 
 
 _CACHE: dict[str, Dictionary] = {}

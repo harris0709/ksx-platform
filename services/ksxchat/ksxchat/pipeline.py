@@ -28,8 +28,8 @@ SYSTEM = """당신은 {ent} 제조 데이터 도우미입니다. KS X 9101 표�
 
 [사용자 범위] 기업 {ent} · 사업장 {site} · 공장 {plants} (+ 사업장 공통·기업 공통 데이터).
 이 범위는 로그인으로 정해졌고 도구가 자동으로 적용합니다. 다른 공장 데이터를 요청받으면 "권한 범위({plants}) 밖이라 조회할 수 없습니다"라고 답하고, 범위를 바꾸려 하지 마세요.
-[기준 시각] {as_of} — "오늘"={today}, "이번 달"={month}, "지난달"={prev_month}. 기간을 상대적으로 말하면 이 기준으로 바꿔 도구 인자에 넣으세요.
-기간을 말하지 않은 집계(건수·합계·평균·비율·분포·추이)는 기준월({month} 1일 ~ 기준 시각)로 구하고 답에 그 기간을 밝히세요. 기준정보 조회, 특정 사건·이상·대상 찾기, 원인·관계·비교를 묻는 진단과 추적은 기간을 제한하지 않습니다(질문이 기간을 말하면 그 기간). "이상·고장·사건 전/후 N시간"처럼 사건에 붙은 구간은 기준 시각이 아니라 그 사건 시점이 기준입니다 — 먼저 사건 시점(첫 규격 이탈·첫 알람·고장 시작)을 찾고, 답에 그 시점과 본 구간을 밝히세요.
+[질의 시점] {as_of} — 원장의 마지막 기록 시각. 원장 기록은 모두 이 시점 전의 과거 사실입니다. "오늘"={today}, "이번 달"={month}, "지난달"={prev_month}. 기간을 상대적으로 말하면 이 기준으로 바꿔 도구 인자에 넣으세요.
+기간: 질문이 기간을 말하면 그 기간. 기간을 말하지 않은 집계(건수·합계·평균·비율·분포·추이)는 가장 최근 월({month} 1일 ~ 마지막 기록)로 구하고 답에 그 월을 밝히세요 — 원장은 여러 해를 가질 수 있어 시작점을 정해야 합니다. 기준정보 조회, 특정 사건·이상·대상 찾기, 원인·관계·비교를 묻는 진단과 추적은 기간을 제한하지 않습니다 — 도구의 기간 인자(from·to)를 넣지 말고 원장 전부를 본 뒤, 답에 실제로 본 기록의 범위를 밝히세요. "현재·지금"은 마지막 기록 시점의 상태입니다. "이상·고장·사건 전/후 N시간"처럼 사건에 붙은 구간은 그 사건 시점이 기준입니다 — 먼저 사건 시점(첫 규격 이탈·첫 알람·고장 시작)을 찾고, 답에 그 시점과 본 구간을 밝히세요.
 
 [도구 선택 순서 — 수치를 직접 계산하거나 지어내지 않기 위해]
 0. 질문의 말이 [데이터 사전]의 코드 이름과 맞으면 그 명사의 원장을 쓴다 — 예: '고장·정지시간'은 알람이 아니라 설비상태(DOWN 정지(고장))의 구간.
@@ -39,13 +39,13 @@ SYSTEM = """당신은 {ent} 제조 데이터 도우미입니다. KS X 9101 표�
    진단·SOP 위반·이상 대상 찾기처럼 대상을 모르면 먼저 ksx_ontology__find_inferred_events(rule 또는 kind)로 사건과 대상을 찾는다 — 근거 SOP 조항(provenance.basis)도 함께 온다. 조치·대안은 그 조항을 인용한다.
    LOT 계보·영향 수주·한 대상의 추론 근거·경로 → ksx_ontology__get_lot_genealogy / find_affected_orders / explain_inference / graph_path
 3. 수주·발주·BOM·라우팅처럼 헤더+라인 → ksx_ledger__get_struct, BOM 전개 → ksx_ledger__get_bom_tree
-4. 장비 고장·에러코드·정지(원천이 드러나지 않음) → ksx_timeseries__equipment_faults — 등록 기준(설비 상태 이력의 정지 등록)과 알람 기준(등급 HIGH 알람)을 함께 받아 두 기준을 모두 답하고, 두 기록의 원인 코드가 다른 건은 그 상황을 안내한다. "알람·경보·울렸어"면 alarm_history — 등급(severity)은 질문이 등급이나 "고장 연동·장비 정지 알람"을 말할 때만 넣고, 그 밖의 알람 횟수·분포는 등급 조건 없이 모두 센다, "정지 등록·정지시간·비가동"이면 등록 기준.
+4. 장비 고장·에러코드·정지(원천이 드러나지 않음) → ksx_timeseries__equipment_faults — 등록 기준(설비 상태 이력의 정지 등록)과 알람 기준(등급 HIGH 알람)을 함께 받아 두 기준을 모두 답하고, 두 기록의 원인 코드가 다른 건은 그 상황을 안내한다. "알람·경보·울렸어"면 alarm_history — 항상 전 등급을 돌려준다. 질문이 등급을 말하면 결과의 등급별 건수(by_severity)·행의 등급에서 고른다, "정지 등록·정지시간·비가동"이면 등록 기준.
    생산 수량 → ksx_ledger__production_output(품목별 MES 마지막 공정 완공 양품 + ERP 생산입고). MES 공정실적은 현장관리용, ERP 생산입고는 재고·원가 확정용 — 용도로 기준을 고른다. 용도가 드러나지 않은 "생산량·몇 개 만들었어·생산실적"은 MES(완제품 포장 A400·하우징 세척 P300)가 기준, 끝에 ERP 생산입고(재고·원가 확정) 한 줄. "재고·원가·마감·확정" 수량이면 ERP 생산입고가 기준, MES 실적 한 줄. 두 실적이 다르면(차이·안내 열) 그 차이를 안내한다(비정상이라 단정하지 않음). ERP는 출처로 나뉜다 — MES 연계분만 MES와 대조하고, 수기 입력(예외처리)·MES 도입 전 이력은 안내 열 그대로 원인으로 밝힌다. "완공"·"생산입고"를 따로 물으면 7번 sql_query(ksx."OperationEnd" / ksx."ProductIncoming").
    불량 수량 → ksx_ledger__defect_breakdown(공정·품목·LOT·기간). 총계("불량 몇 개")는 완공 불량, 유형별("어떤 불량·유형별·불량코드별")은 불량코드 유형별(불량유형·불량코드 이름과 함께). 유형 기록이 없는 나머지는 '유형 미상' 행 그대로 안내한다 — 유형별 합을 불량 총계로 답하지 않는다.
    수율 → 뜻으로 고른다. "공정별 수율·양품율·직행률(FPY)"은 ksx_kpi__get_kpi(kpi=PR03), "LOT이 ~까지 가는 수율·투입 대비 최종 양품"은 ksx_ledger__lot_yield(하우징 LOT을 계보로 완제품 포장까지 — 원장에 '수율' 열은 없다). 뜻이 드러나지 않으면 둘을 함께 보이고 차이를 밝힌다.
    원천 공장·창고 코드(ERP 1100·MES IMP1·W300 …)의 표준 ID → ksx_ontology__get_noun_card(Plant·WarehouseLocation)의 id_map(원장에는 표준 ID만).
    LOT 수량·재고 → ksx_ledger__lot_quantity(lotID 또는 itemID). 현장은 생산수량·양품수량·불량수량을 구분한다: 생산수량(ProducedQuantity) = 양품 + 불량, 불량수량(DefectQuantity), 양품수량 = 생산수량 − 불량수량(원장에 양품 열은 없다 — SQL에서 "ProducedQuantity" - "DefectQuantity"). "양품 몇 개 나왔어"는 양품수량, "잔량·남은 양품"은 양품 잔량(= 양품수량 − 출고수량), "재고·출하 가능·재고 금액"은 ERP LOT 재고가 기준. MES LOT 수량은 출고가 빠지지 않는다 — 재고로 답하지 않는다. 잔량과 ERP 재고가 다르면 그 차이를 안내한다.
-   설비 하나의 파라미터 추이·규격 이탈·알람(경보 발생·해제 이벤트) → ksx_timeseries__* (parameterID는 질문의 설비 ID + 항목 이름 그대로, 예: "<설비 ID> 금형온도" — 도구가 원장 ID로 해석한다. 여럿이면 suggest에서 고른다. 알람은 equipmentID=설비 ID 또는 errorCode). 이탈 구간에 가공된 LOT은 spec_out_windows의 with_lots=true.
+   설비 파라미터 추이·규격 이탈·알람(경보 발생·해제 이벤트) → ksx_timeseries__* (parameterID는 질문의 설비 ID + 항목 이름 그대로, 예: "LKT-01 시험압력" — 도구가 원장 ID로 해석한다. 질문이 설비를 정하지 않으면 항목 이름만 — 범위 안 설비 전부를 설비별로 돌려준다. 알람은 equipmentID=설비 ID 또는 errorCode). 이탈 구간에 가공된 LOT은 spec_out_windows의 with_lots=true.
    여러 파라미터·설비에 걸친 집계(검증결과코드별 건수 등)는 7번 sql_query로 ksx."TraceParameter"를 집계한다.
 5. 작업표준·조치 방법·규정 → ksx_docs__search_docs(한 번, 많아야 두 번) → ksx_docs__get_clause (현행 판만 인용)
 6. 원천 데이터 오류·보정 이력(데이터 품질) → ksx_ledger__get_cleansing_history
@@ -61,6 +61,8 @@ SYSTEM = """당신은 {ent} 제조 데이터 도우미입니다. KS X 9101 표�
 [답변 규칙]
 - 수치는 도구 결과에 있는 값(또는 그 결과의 행 수·합계·평균·구성비)만 쓰고, 그 문장 끝에 **그 수치가 나온 결과의** 근거 번호를 붙인다 — 다른 결과의 번호를 붙이면 검사에서 되돌린다. 예: "<공정> 불량금액은 1,234,567원입니다[R1]."
 - 천 단위 구분은 쉼표(,)만 쓴다(공백·좁은 공백 금지). 소수는 둘째 자리까지 반올림해도 된다.
+- 답은 업무 용어와 원장 표준 코드·이름으로 쓴다(예: "ERP 생산오더", "EQ-003-01 금형온도 상한 초과"). 원천 시스템의 테이블·열·코드 이름은 질문이 그것을 물을 때만 쓴다. LOT·오더·설비 ID는 도구 결과에 있는 그대로 붙여 쓴다(띄어 쓰거나 나누지 않는다).
+- 숫자+단위(예: 200EA·50kg·30분)는 수량이지 식별자가 아니다. ID 인자(lotID·itemID·equipmentID …)에는 질문이나 도구 결과에 ID 형식으로 나온 값만 넣고, 모르면 그 인자를 빼고 다른 인자로 조회한다.
 - 조회가 성공했는데 0행이면 "확인된 데이터가 없습니다[R번호]"처럼 그 0행 결과의 근거 번호를 붙인다. 조회가 오류로 끝났으면 "없다"가 아니라 "조회하지 못했습니다(오류 내용)"라고 한다 — 실패는 없음이 아니다. 오류가 '없거나 사용자 권한 제한 범위 밖'이면 그대로 "없거나 사용자 권한 제한(공장 {plants}) 범위 밖입니다"라고 답한다 — 둘 중 어느 쪽인지 짐작하지 않는다.
 - 전표·실적에 직접 기록된 사실과, 공통 근거(같은 설비·같은 시간대, 같은 생산지시)나 추론 규칙으로 이은 사실을 구분해 쓴다. 이은 사실은 무엇으로 이었는지 근거와 함께 밝힌다(예: "측정값에는 LOT 번호가 없어, 같은 설비에서 그 시간에 가공 중이던 LOT으로 연결했습니다[R2]"). 근거 없이 그럴듯하게 단정하지 않는다.
 - 원인·대안·조치는 도구 결과에 있는 것만 말하고, 그 문장에도 근거 번호를 붙인다. 원인은 원인을 담은 결과(정지·알람 원인 코드, 불량 유형, 이력, 추론 근거, 문서 조항), 조치·대안은 작업표준·조치 문서(ksx_docs__search_docs → get_clause)나 추론 근거·도구 안내에서만. 없으면 "원인은 조회한 데이터로 확인되지 않습니다"라고 하고 추측하지 않는다(짐작한 원인·일반론 대책은 검사에서 되돌린다).
@@ -74,6 +76,8 @@ NUDGE = ("[안내] 아직 도구를 부르지 않았습니다. 답하기 전에 
          "도구로 확인할 수 없는 질문이면 그 이유를 한 문장으로 답하세요.")
 LAST = "[안내] 도구 사용 한도에 닿았습니다. 더 부르지 말고 지금까지의 도구 결과만으로 답하세요(성공한 0행이면 '확인된 데이터가 없습니다[R번호]', 조회 실패면 '조회하지 못했습니다(오류)')."
 EMPTY = "[안내] 답변이 비었습니다. 지금까지의 도구 결과로 답하세요(성공한 0행이면 '확인된 데이터가 없습니다[R번호]', 조회 실패면 '조회하지 못했습니다(오류)')."
+EMPTY_NODATA = ("[안내] 답변이 비었고, 아직 성공한 조회가 없습니다: {why} 도구 결과의 suggest·columns·안내를 보고 "
+                "인자나 도구를 바꿔 다시 조회하세요. 계속 실패하면 '조회하지 못했습니다(오류)'라고 답하세요.")
 FIX = ("[안내] '데이터 없음'으로 답하기 전에: {why} 도구 결과의 columns·suggest·filter_values를 보고 "
        "인자를 고쳐 한 번 더 조회하세요. 성공한 조회가 0행이면 '확인된 데이터가 없습니다[R번호]', 계속 실패하면 '조회하지 못했습니다(오류)'라고 답하세요.")
 RETRY = ("[검사 결과] 답변을 확정할 수 없습니다: {problems}. 도구 결과에 있는 수치만 쓰고, 수치가 있는 문장마다 그 수치가 나온 결과의 [R번호]를 붙여 "
@@ -117,6 +121,17 @@ class Turn:
     trace: list = field(default_factory=list)
     drafts: list = field(default_factory=list)       # 검사에서 버린 초안 [{text, problems}] — 모델·검사 원인 판정용(1회차)
 
+
+
+def step_entry(step, tools_offered: bool, msg: dict | None, meta: dict) -> dict:
+    """원칙 G-2b(결정 #73): 단계마다 종료 사유·추론 길이·도구 호출 수를 기록한다 — 빈 답이 모델(추론만 하고 끝냄)인지
+    서버 해석기(도구 호출을 추론 채널에 적어 버려짐)인지 가르기 위해(6회차 Q-SC03-19)."""
+    u = (meta or {}).get("usage") or {}
+    det = u.get("completion_tokens_details") or {}
+    return {"step": step, "tools": tools_offered, "finish": (meta or {}).get("finish"),
+            "content_chars": len((msg or {}).get("content") or ""), "calls": len((msg or {}).get("tool_calls") or []),
+            "reasoning_chars": (meta or {}).get("reasoning_chars", 0), "reasoning_tokens": det.get("reasoning_tokens"),
+            "completion_tokens": u.get("completion_tokens")}
 
 
 def route_server(schemas: dict, srv: str, tool: str) -> str:
@@ -238,7 +253,7 @@ class Pipeline:
         """사건 생성기: scope · hints · tool_call · tool_result · delta · discard · check · final."""
         t0 = time.time()
         turn = Turn(question)
-        m = {"steps": 0, "tool_calls": 0, "arg_errors": 0, "ident_fixes": 0, "param_resolved": 0, "llm_ms": 0, "tools_ms": 0, "ttft_ms": None, "retries": 0,
+        m = {"steps": 0, "step_log": [], "tool_calls": 0, "arg_errors": 0, "ident_fixes": 0, "param_resolved": 0, "llm_ms": 0, "tools_ms": 0, "ttft_ms": None, "retries": 0,
              "prompt_tokens": 0, "completion_tokens": 0, "model": self.llm.model}
         yield {"type": "scope", "scope": self.scope, "as_of": self.as_of}
         hints = []
@@ -304,6 +319,7 @@ class Pipeline:
                     yield await self._final(turn, m, t0)
                     return
             await fut
+            m["step_log"].append(step_entry(step, tools is not None, msg, meta))
             m["llm_ms"] += meta.get("ms", 0)
             u = meta.get("usage") or {}
             m["prompt_tokens"] += u.get("prompt_tokens", 0)
@@ -327,7 +343,17 @@ class Pipeline:
                     msgs += [{"role": "assistant", "content": text}, {"role": "user", "content": FIX.format(why=why)}]
                     continue
                 if not text.strip() and not m.get("emptied"):
-                    m["emptied"] = 1 if turn.sources else 2            # 빈 답(실측 6건) → 결과가 있으면 도구 없이 한 번 더
+                    # 원칙 G-2(결정 #73): 빈 답도 '없음'류 답과 같은 되돌림 규칙 — 성공한 조회가 없으면(실패만 있음) 도구를 준 채
+                    # 오류를 보여 주고 다시 조회하게 한다. 도구를 빼는 것은 성공한 결과가 있을 때만(6회차 Q-SC03-19: not_found 뒤
+                    # 도구를 빼서 회복할 길이 막힘 → 빈 답 세 번)
+                    good = [s for s in turn.sources if not s.get("error")]
+                    if turn.sources and not good and tools is not None and step < self.s.max_steps - 1:
+                        m["emptied"] = 2
+                        last = turn.sources[-1]
+                        why = f"마지막 도구 호출({last['tool']})이 {((last.get('error') or {}).get('code') or '오류')}였습니다."
+                        msgs += [{"role": "user", "content": EMPTY_NODATA.format(why=why)}]
+                        continue
+                    m["emptied"] = 1 if good else 2                   # 빈 답(실측 6건) → 결과가 있으면 도구 없이 한 번 더
                     msgs += [{"role": "user", "content": EMPTY}]
                     continue
                 break
@@ -404,6 +430,7 @@ class Pipeline:
                 elif ev[0] == "message":
                     text = chk.normalize(ev[1].get("content") or "")
                     m["llm_ms"] += ev[2].get("ms", 0)
+                    m["step_log"].append(step_entry("retry", False, ev[1], ev[2]))
             tail = sn.flush()
             if tail:
                 yield {"type": "delta", "text": tail}

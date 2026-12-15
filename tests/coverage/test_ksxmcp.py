@@ -286,6 +286,29 @@ def test_parameter_name_resolution():
 
 
 
+def test_decision71_item_only_parameter_covers_all_equipment():
+    """결정 #71 F-2: 설비 없이 항목 이름만("금형온도")이면 범위 안 설비의 같은 항목 전부 — 설비별 행. 설비 ID처럼 보이는 글자가
+    범위 밖이면 여전히 not_found, 항목이 하나로 정해지면 그 하나(F-1·F-3은 계약 시험 TC-TS-15~17)."""
+    from ksxmcp import timeseries as T
+    vis = [{"ParameterID": f"{e}_MOLD_TEMP", "ParameterName": "금형온도", "EquipmentID": e} for e in ("DCM-01", "DCM-02")] + \
+          [{"ParameterID": "LKT-01_TEST_PRESS", "ParameterName": "시험압력", "EquipmentID": "LKT-01"}]
+    o_rows, o_param = T._rows, T._param
+    T._rows = lambda ctx, sql: vis
+    T._param = lambda ctx, pid: {"ParameterID": pid, "EquipmentID": pid.rsplit("_", 2)[0] if "MOLD" in pid else "LKT-01"}
+    try:
+        ps, note = T._params_for(_ctx(["P1", "P2"]), "금형온도")
+        assert [p["ParameterID"] for p in ps] == ["DCM-01_MOLD_TEMP", "DCM-02_MOLD_TEMP"] and "2대" in note
+        ps, _ = T._params_for(_ctx(["P1", "P2"]), "DCM-02 금형온도")
+        assert [p["ParameterID"] for p in ps] == ["DCM-02_MOLD_TEMP"]
+        assert _code(T._params_for, _ctx(["P1", "P2"]), "ML01 금형온도") == "not_found"     # 설비 ID처럼 보이는 다른 ID는 바꾸지 않음
+        fake = lambda ctx, pid, **kw: {"rows": [{"n": 1}], "provenance": {"parameter": pid, "crossings": 3}, "truncated": False}
+        out = T._multi(_ctx(["P1", "P2"]), ps + [{"ParameterID": "DCM-01_MOLD_TEMP", "EquipmentID": "DCM-01"}], "x", fake)
+        assert [r["parameterID"] for r in out["rows"]] == ["DCM-02_MOLD_TEMP", "DCM-01_MOLD_TEMP"] and out["provenance"]["parameters"][0]["crossings"] == 3
+    finally:
+        T._rows, T._param = o_rows, o_param
+    sch = open(os.path.join(ROOT, "services", "ksxmcp", "schemas", "s9_tools.json"), encoding="utf-8").read()
+    assert "<설비 ID>" not in sch and "<LOT ID>" not in sch                        # F-1: 인자 예시에 자리표시를 두지 않는다(그대로 베껴 씀)
+
 def test_production_output_args():
     """생산량 도구(2026-12-03 컨설턴트 결정 (나)) — 기간은 날짜만(저장소 전에 거른다), 스키마는 ksx-ledger에."""
     ctx = _ctx(["P2"])
@@ -437,3 +460,24 @@ def test_s9_6_v17_date_only_end_is_inclusive():
     assert timeseries._ts("2026-10-01", "from") == "timestamp '2026-10-01'"
     assert ledger._day("2026-10-20", "to") == "(date '2026-10-20' + 1)"
     assert ledger._day("2026-10-01", "from") == "date '2026-10-01'"
+
+
+def test_decision73_null_optional_args_and_quantity_ids():
+    # 원칙 G-1: 고르지 않은 대안 인자를 null로 적는 모델(gpt-oss 로그 9건) — null은 '주지 않음'
+    from ksxmcp import registry
+    assert registry.drop_nulls({"equipmentID": "LKT-02", "errorCode": None, "open_only": False}) == {"equipmentID": "LKT-02", "open_only": False}
+    sch = {"type": "object", "properties": {"equipmentID": {"type": "string"}, "errorCode": {"type": "string"}},
+           "anyOf": [{"required": ["equipmentID"]}, {"required": ["errorCode"]}], "additionalProperties": False}
+    import jsonschema
+    jsonschema.validate(registry.drop_nulls({"equipmentID": "LKT-02", "errorCode": None}), sch)
+    try:                                                   # 필수(대안 모두) null이면 그대로 오류
+        jsonschema.validate(registry.drop_nulls({"equipmentID": None, "errorCode": None}), sch)
+        raise AssertionError("필수 인자 null이 통과함")
+    except jsonschema.ValidationError:
+        pass
+    # 원칙 G-1b: 숫자+단위는 식별자가 아니다(6회차 Q-SC02-18 lotID="200EA")
+    for v in ("200EA", "200 EA", "50kg", "30분", "1,200개"):
+        assert registry.quantity_as_id({"lotID": v}) == ("lotID", v)
+    for v in ("H261005A1", "EQ-003-01", "MO261005001", "LKT-01 시험압력", "A100", "1100"):
+        assert registry.quantity_as_id({"lotID": v, "parameterID": v}) is None
+    assert registry.quantity_as_id({"limit": "200EA"}) is None              # ID 인자만
