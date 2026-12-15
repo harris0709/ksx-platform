@@ -460,6 +460,7 @@ services:
       RERANK_URL: ${RERANK_URL:-http://rerank:80}
       KSX_LLM_URL: ${KSX_LLM_URL:-http://host.docker.internal:8000/v1}
       KSX_LLM_MODEL: ${KSX_LLM_MODEL:-gpt-oss-20b}
+      KSX_GROUND: ${KSX_GROUND:-0}          # 질문 연결(결정 #75 P1) — KSX_GROUND=1 docker compose … 로 켬
       KSX_KC_INTERNAL: http://keycloak:8080
     extra_hosts:
       - "host.docker.internal:host-gateway"
