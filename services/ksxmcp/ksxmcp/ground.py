@@ -22,7 +22,7 @@ import re
 
 from .core import Context, result
 
-PARTICLE = re.compile(r"(은|는|이|가|을|를|의|에|에서|으로|로|와|과|도|만|별|중|인데|이고|이며|된|한|하는|되는|했던|였던)$")
+PARTICLE = re.compile(r"(은|는|이|가|을|를|의|에|에서|으로|로|와|과|도|만|별|중|인데|이고|이며|된|한|하는|되는|했던|였던|까지|부터|마다|보다|처럼)$")
 IDTOK = re.compile(r"\b[A-Z][A-Z0-9]*(?:[-_][A-Z0-9]+)+\b|\b[A-Z]{1,4}\d{2,}[A-Z0-9]*\b")
 GENERIC_REL = {"refEnterprise", "refCreator", "refModifier", "refSite", "refPlant", "refCommonCodeMaster", "refDepartment",
                "refCalendar", "refParentEnterprise", "refPersonnel", "refPersonInCharge", "refDepartmentInCharge",
@@ -38,7 +38,7 @@ MAX_ENTITIES = 40
 
 
 STOP = {"에서", "에서는", "으로", "에게", "인데", "이고", "이며", "어떻게", "어느", "무엇", "무엇을", "가진", "다른", "다른가",
-        "있는", "없는", "하는", "되는", "대한", "관한", "얼마", "몇", "언제", "어디"}
+        "있는", "없는", "하는", "되는", "대한", "관한", "얼마", "몇", "언제", "어디", "사용", "관리", "대상"}
 ENDING = re.compile(r"(는|은|을|를|이|가|의|된|한|음|인데|이고|에서는|에서|으로|로|와|과)+$")
 ACRONYM = re.compile(r"^[A-Z]{2,5}$")              # ERP·MES·LOT·BOM — 시스템·명사 이름은 뜻 낱말로 세지 않는다(개체 연결이 맡음)
 
@@ -398,7 +398,10 @@ def ground_question(ctx: Context, question: str, values: list[str] | None = None
             ents.setdefault(i, {**n, "via": "SOP 연결표"})
     for n in ents.values():
         n["link"] = bool((noun_info(ctx).get(n["label"]) or {}).get("link"))
-    nodes, edges, counts = expand(ctx, ents, notes)
+    seeds = {i: n for i, n in ents.items() if n.get("via") != "SOP 연결표"}   # 문서 예시 개체는 넓히지 않는다(27문항 점검: BOM·라우팅 수십 개)
+    nodes, edges, counts = expand(ctx, seeds, notes)
+    for i, n in ents.items():
+        nodes.setdefault(i, n)
     keys = {_key(n) for n in nodes.values()}
     ids = {n["id"] for n in nodes.values()}
     direct = {n["id"] for n in ents.values() if n.get("via") != "SOP 연결표"}   # 질문이 직접 가리킨 개체(확장·문서 개체 제외)
