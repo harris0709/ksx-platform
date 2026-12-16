@@ -24,6 +24,15 @@ fi
 export PATH="/workspace/venv-vllm/bin:$PATH"
 /workspace/venv-vllm/bin/python -c "import vllm, torch; print('[llm] vllm', vllm.__version__, 'torch', torch.__version__, torch.cuda.get_device_name(0))"
 pkill -f "vllm serve" 2>/dev/null || true; sleep 3
+# 디스크 확인(결정 #81, 2026-12-16): /workspace가 컨테이너 디스크 50GB뿐이라 gpt-oss-120b(약 65GB)를 36GB까지 받고
+# "Engine core initialization failed"로만 멈췄다 — 받기 전에 모델 크기(models.tsv 4열, GB)와 남은 공간을 대조해 바로 알린다.
+need=$(echo "$line" | cut -f4); need=${need:-0}
+have_gb=$(df -BG --output=avail /workspace | tail -1 | tr -dc 0-9)
+got_gb=$(du -s -BG "$HF_HOME/hub/models--${hf//\//--}" 2>/dev/null | cut -f1 | tr -dc 0-9); got_gb=${got_gb:-0}
+if [ "$need" -gt 0 ] && [ $((have_gb + got_gb)) -lt $((need + 5)) ]; then
+  echo "[llm] ⚠ 디스크 부족: $hf 약 ${need}GB 필요, /workspace 남은 ${have_gb}GB(받은 것 ${got_gb}GB) — Pod 볼륨 디스크를 늘린 뒤 다시(Edit Pod → Volume Disk, 마운트 /workspace)"
+  df -h /workspace | tail -1; exit 3
+fi
 # 앞부분 캐시(결정 #78-4): 같은 조건 회차끼리 답이 같아지는지 끄고 켜서 본다 — PREFIX_CACHE=0이면 끈다(기본 켬)
 if [ "${PREFIX_CACHE:-1}" = "0" ]; then PC=--no-enable-prefix-caching; else PC=--enable-prefix-caching; fi
 MEM=${GPU_MEM:-0.80}      # 같은 GPU의 임베딩·재정렬(tei_compat, 약 3GB)을 위해 20% 남긴다
