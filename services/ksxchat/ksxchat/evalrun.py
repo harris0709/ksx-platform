@@ -309,8 +309,11 @@ def measure_env(cc, before: dict | None = None) -> dict:
     """측정 환경 — vLLM 버전(/version), 질문 연결 설정. 같은 조건끼리만 비교한다(원칙 F5, 결정 #76).
     before(server_counters, 회차 시작 때 읽은 값)가 있으면 결정 #78-4: 앞부분 캐시 사용 여부와 준비 회차(서버를 띄운 뒤 첫 회차)를 남긴다."""
     import urllib.request
+    from urllib.parse import urlparse
+    omit = tuple(getattr(cc.llm, "omit", ()) or ())
     env = {"ground": bool(getattr(cc.settings, "ground", False)), "prefetch": bool(getattr(cc.settings, "prefetch", False)),
-           "temperature": cc.llm.temperature}
+           "temperature": None if "temperature" in omit else cc.llm.temperature,   # 결정 #80: 보내지 않으면 공급사 기본값
+           "endpoint": urlparse(cc.llm.url).hostname, "served": getattr(cc.llm, "model", None)}
     base = re.sub(r"/v1/?$", "", cc.llm.url.rstrip("/"))
     try:
         with urllib.request.urlopen(base + "/version", timeout=5) as r:
@@ -388,8 +391,8 @@ def report(repo: str, cfg, s: dict, res: list[dict]):
     f = lambda v, pct=False: "—" if v is None else (f"{v * 100:.1f}%" if pct else f"{v / 1000:.1f}초")  # noqa: E731
     env = s.get("env") or {}
     L = [f"# 평가 실행 — {s['set']} · {s['model']}", "", f"- 항목 {s['n']} · 도구 호출 평균 {s['calls_per_q']}회",
-         f"- 측정 환경: vLLM {env.get('server') or '?'} · 질문 연결 {'켬' if env.get('ground') else '끔'} · 근거 먼저 조회 "
-         f"{'켬' if env.get('prefetch') else '끔'} · temperature {env.get('temperature')}"
+         f"- 측정 환경: {('vLLM ' + str(env.get('server'))) if env.get('server') else ('API ' + str(env.get('endpoint')) + ' ' + str(env.get('served')) if env.get('endpoint') and 'localhost' not in str(env.get('endpoint')) and 'host.docker.internal' not in str(env.get('endpoint')) else 'vLLM ?')} · 질문 연결 {'켬' if env.get('ground') else '끔'} · 근거 먼저 조회 "
+         f"{'켬' if env.get('prefetch') else '끔'} · temperature {env.get('temperature') if env.get('temperature') is not None else '공급사 기본값'}"
          + {True: " · 앞부분 캐시 켬", False: " · 앞부분 캐시 끔"}.get(env.get("prefix_cache"), "")
          + (" · ⚠ 준비 회차(서버를 띄운 뒤 첫 회차) — 비교에서 뺌" if env.get("warmup") else ""), "",
          "| 지표 | 값 | 기준 |", "|---|---:|---|",

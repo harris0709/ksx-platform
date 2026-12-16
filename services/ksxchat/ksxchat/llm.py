@@ -25,6 +25,10 @@ class LLM:
     max_tokens: int = 1500
     timeout: int = 120
     extra: dict = field(default_factory=dict)     # 모델별 추가 인자(예: chat_template_kwargs)
+    # 결정 #80(상용 API 상한 측정): 공급사마다 받지 않는 인자가 있다 — Claude 4.7 이후는 temperature<1이면 400,
+    # OpenAI 추론 모델은 max_tokens 대신 max_completion_tokens. 모델 표(chat.llm.models)의 omit·token_param으로 정한다.
+    omit: tuple = ()
+    token_param: str = "max_tokens"
 
     def _req(self, body: dict) -> urllib.request.Request:
         h = {"Content-Type": "application/json"}
@@ -35,7 +39,9 @@ class LLM:
 
     def _body(self, messages, tools=None, stream=False, **kw) -> dict:
         b = {"model": self.model, "messages": messages, "temperature": self.temperature,
-             "max_tokens": kw.get("max_tokens", self.max_tokens), "stream": stream, **self.extra}
+             self.token_param: kw.get("max_tokens", self.max_tokens), "stream": stream, **self.extra}
+        for k in self.omit:
+            b.pop(k, None)
         if tools:
             b["tools"] = tools
             b["tool_choice"] = kw.get("tool_choice", "auto")
@@ -107,3 +113,21 @@ class LLM:
                 c["id"] = c["id"] or f"call_{n}"
         yield "message", msg, {"usage": usage, "ttft_ms": ttft, "ms": int((time.time() - t0) * 1000), "finish": finish,
                          "reasoning_chars": reasoning}
+
+
+def probe(llm: LLM) -> dict:
+    """도구 호출이 되는지 한 번 찔러 본다(결정 #80) — 상용 API 모델이 Chat Completions에서 도구를 부르는지 측정 전에 확인.
+    날씨 같은 바깥 지식 없이 반드시 도구를 불러야 답할 수 있는 질문 하나와 도구 하나."""
+    tool = {"type": "function", "function": {"name": "lookup_equipment", "description": "설비 ID로 설비 이름을 찾는다",
+                                             "parameters": {"type": "object", "properties": {"equipment_id": {"type": "string"}},
+                                                            "required": ["equipment_id"]}}}
+    msgs = [{"role": "system", "content": "설비 정보는 반드시 도구로 조회한다."},
+            {"role": "user", "content": "설비 LKT-01의 이름은?"}]
+    try:
+        r = llm.complete(msgs, [tool], max_tokens=max(llm.max_tokens, 1024))
+    except LLMError as e:
+        return {"ok": False, "error": str(e)[:400]}
+    calls = r["message"].get("tool_calls") or []
+    args = calls[0]["function"].get("arguments") if calls else None
+    return {"ok": bool(calls) and "LKT-01" in (args or ""), "tool_calls": len(calls), "arguments": args,
+            "finish": r.get("finish"), "ms": r["ms"], "text": (r["message"].get("content") or "")[:200]}

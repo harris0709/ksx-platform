@@ -1190,7 +1190,8 @@ def test_decision76_measure_env_recorded():
     from types import SimpleNamespace
     from ksxchat.evalrun import measure_env
     cc = SimpleNamespace(settings=SimpleNamespace(ground=True, prefetch=False), llm=SimpleNamespace(url="http://127.0.0.1:9/v1", temperature=0.0))
-    assert measure_env(cc) == {"ground": True, "prefetch": False, "temperature": 0.0, "server": None}
+    assert measure_env(cc) == {"ground": True, "prefetch": False, "temperature": 0.0, "server": None,
+                               "endpoint": "127.0.0.1", "served": None}     # #80: 주소·모델 ID도 남김
     sh = open(os.path.join(ROOT, "infra/gpu/runpod/llm.sh"), encoding="utf-8").read()
     assert 'VLLM_VERSION=${VLLM_VERSION:-0.35.0}' in sh and '"vllm==$VLLM_VERSION"' in sh and 'install -q "vllm>=' not in sh
 
@@ -1376,6 +1377,37 @@ def test_decision79_listing_exemption_needs_row_value_in_each_none_sentence():
     assert C.none_clauses("가. 기록이 없습니다.\n나") == ["기록이 없습니다."]
     assert C.none_clauses("ERP에 존재하지 않는 제조오더를 가진 LOT은 다음과 같습니다[R2].") == []      # 꾸밈말은 단정이 아님
     assert C.none_clauses("기록이 존재하지 않으며, 제거된 것으로 보입니다.") != []
+
+
+def test_decision80_api_models_config_body_and_probe():
+    # 결정 #80: 상한 측정(상용 API) — Claude 4.7 이후 temperature<1이면 400, OpenAI 추론 모델은 max_completion_tokens
+    from ksxchat import config as CF
+    from ksxchat import llm as L
+    keep = {k: os.environ.get(k) for k in ("KSX_LLM_MODEL", "KSX_LLM_URL", "ANTHROPIC_API_KEY", "OPENAI_API_KEY", "KSX_LLM_SERVED")}
+    try:
+        os.environ.update({"KSX_LLM_MODEL": "claude-opus-5.5", "KSX_LLM_URL": "", "ANTHROPIC_API_KEY": "sk-test"})
+        os.environ.pop("KSX_LLM_SERVED", None)
+        cc = CF.load("mapping/impix/s9_plan.yaml", ROOT)
+        assert cc.llm.url == "https://api.anthropic.com/v1" and cc.llm.model == "claude-opus-5-5" and cc.llm.api_key == "sk-test"
+        b = cc.llm._body([{"role": "user", "content": "x"}], [{"type": "function"}])
+        assert "temperature" not in b and b["max_tokens"] == 8000 and b["tool_choice"] == "auto"
+        os.environ.update({"KSX_LLM_MODEL": "openai-top", "OPENAI_API_KEY": "sk-o", "KSX_LLM_SERVED": "gpt-6.2-sol"})
+        cc = CF.load("mapping/impix/s9_plan.yaml", ROOT)
+        b = cc.llm._body([{"role": "user", "content": "x"}])
+        assert cc.llm.model == "gpt-6.2-sol" and "max_tokens" not in b and b["max_completion_tokens"] == 8000 and "temperature" not in b
+        os.environ.update({"KSX_LLM_MODEL": "gpt-oss-20b"})
+        os.environ.pop("KSX_LLM_SERVED", None)
+        cc = CF.load("mapping/impix/s9_plan.yaml", ROOT)                  # vLLM 경로는 그대로
+        assert cc.llm.url == "http://host.docker.internal:8000/v1" and cc.llm._body([])["temperature"] == 0
+    finally:
+        for k, v in keep.items():
+            os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v)
+    x = L.LLM(url="http://x/v1", model="m")
+    x.complete = lambda *a, **k: {"message": {"tool_calls": [{"function": {"name": "lookup_equipment", "arguments": '{"equipment_id":"LKT-01"}'}}]},
+                                  "ms": 5, "finish": "tool_calls"}
+    assert L.probe(x)["ok"]
+    x.complete = lambda *a, **k: {"message": {"content": "LKT-01은 누설시험기입니다."}, "ms": 5, "finish": "stop"}
+    assert not L.probe(x)["ok"]
 
 
 if __name__ == "__main__":     # 맨 끝에 둔다 — 중간에 두면 그 아래 시험은 스크립트 실행(CI)에서 빠진다(2026-12-16: 아래 시험이 빠져 있었음)

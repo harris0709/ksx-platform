@@ -21,7 +21,7 @@ import sys
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="ksxchat")
-    ap.add_argument("cmd", choices=["serve", "ask", "eval", "models", "recheck", "ground", "evaldiff"])
+    ap.add_argument("cmd", choices=["serve", "ask", "eval", "models", "recheck", "ground", "evaldiff", "probe"])
     ap.add_argument("text", nargs="*")
     ap.add_argument("--plan", default=os.environ.get("S5_PLAN") or "mapping/impix/s9_plan.yaml")
     ap.add_argument("--repo", default=os.getcwd())
@@ -84,6 +84,14 @@ def main(argv=None) -> int:
             for n in prov.get("notes") or []:
                 print("※ " + n)
         return 0
+    if a.cmd == "probe":                            # 결정 #80: 도구 호출 확인(상용 API 상한 측정 전)
+        from .llm import probe
+        cc = load(a.plan, a.repo)
+        r = probe(cc.llm)
+        print(f"모델 {cc.llm.model} @ {cc.llm.url} — 키 {'있음' if cc.llm.api_key else '없음'}")
+        print(json.dumps(r, ensure_ascii=False))
+        print("도구 호출 OK" if r.get("ok") else "도구 호출 안 됨 — 이 모델은 측정할 수 없음(오류·문장 답 확인)")
+        return 0 if r.get("ok") else 1
     if a.cmd == "models":
         cc = load(a.plan, a.repo)
         for k, v in ((cc.raw.get("chat") or {}).get("llm", {}).get("models") or {}).items():

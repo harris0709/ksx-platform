@@ -36,10 +36,14 @@ def load(plan: str, repo: str) -> ChatConfig:
     models = lc.get("models") or {}
     name = os.environ.get("KSX_LLM_MODEL") or lc.get("model", "")
     mconf = models.get(name) or {}
-    llm = LLM(url=os.environ.get("KSX_LLM_URL") or lc.get("url", "http://localhost:8000/v1"),
-              model=mconf.get("served_name") or name, api_key=os.environ.get("KSX_LLM_API_KEY", ""),
-              temperature=float(lc.get("temperature", 0)), max_tokens=int(lc.get("max_tokens", 1500)),
-              timeout=int(lc.get("timeout", 120)), extra=dict(mconf.get("request") or {}))
+    # 결정 #80: 상용 API 모델은 모델 표에 url·key_env(키를 담은 환경변수 이름)·omit·token_param·max_tokens를 둔다.
+    # 주소는 KSX_LLM_URL(비어 있지 않을 때) > 모델 표 url > chat.llm.url. 키는 파일에 쓰지 않고 환경변수(.env)로만.
+    llm = LLM(url=os.environ.get("KSX_LLM_URL") or mconf.get("url") or lc.get("url", "http://localhost:8000/v1"),
+              model=os.environ.get("KSX_LLM_SERVED") or mconf.get("served_name") or name,
+              api_key=os.environ.get(mconf.get("key_env") or "KSX_LLM_API_KEY", "") or os.environ.get("KSX_LLM_API_KEY", ""),
+              temperature=float(lc.get("temperature", 0)), max_tokens=int(mconf.get("max_tokens") or lc.get("max_tokens", 1500)),
+              timeout=int(mconf.get("timeout") or lc.get("timeout", 120)), extra=dict(mconf.get("request") or {}),
+              omit=tuple(mconf.get("omit") or ()), token_param=mconf.get("token_param") or "max_tokens")
     kc = c.get("keycloak") or {}
     public = os.environ.get("KSX_KC_PUBLIC") or kc.get("public", "http://localhost:8180")
     realm = kc.get("realm", "ksx")
