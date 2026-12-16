@@ -471,7 +471,8 @@ def test_claims_need_reason_sources():
     r = c("DCM-02는 90분 정지했습니다[R1]. 금형 냉각수 부족 때문으로 보입니다.", [ef], q)
     assert not r["ok"] and any("근거 번호 없음" in p for p in r["problems"])            # 근거 없는 원인 짐작
     r = c("10월 PPM은 1,200입니다[R1]. 정기 점검 주기를 줄이는 것이 좋겠습니다[R1].", [kpi], "10월 PPM은?")
-    assert not r["ok"] and any("조치·대안" in p for p in r["problems"])                 # KPI 값으로 대책을 말함
+    # 결정 #82-1: KPI 값으로 말한 대책(근거 없는 조치 권고)은 답 전체를 막지 않고 그 문장만 빼고 알림
+    assert r["ok"] and "점검 주기" not in r["text"] and any("조치·권고 문장을 뺌" in n for n in r["notes"])
     assert c("10월 PPM은 1,200입니다[R1]. 작업표준상 금형온도 상한 초과 시 냉각수 유량 점검이 필요합니다[R2].", [kpi, doc], "10월 PPM은?")["ok"]
     assert c("10월 PPM은 1,200입니다[R1]. 원인은 조회한 데이터로 확인되지 않습니다.", [kpi], "10월 PPM이 왜 올랐어?")["ok"]
 
@@ -1060,8 +1061,9 @@ def test_decision70_checker_blocks_facts_fixes_format():
     r = check.check("CNC-03은 10월에 4건 고장났습니다[R1].\n\n작업자 숙련도 부족 때문입니다.", src, q)
     assert not r["ok"] and any("원인" in p for p in r["problems"])                   # 근거 없는 원인(F4)
     assert not check.claim_problems("구체적인 조치 절차는 이번 조회 범위에 포함되지 않아 확인된 데이터가 없습니다.", src)   # 확인 못 함('없음'은 F3)
-    for t in ("센서 이상 때문일 수 있습니다.", "센서 교정 점검이 필요할 수 있습니다."):         # 가능성으로 쓴 원인·조치도 짐작(B7) — 막음
-        assert not check.check("CNC-03은 10월에 4건 고장났습니다[R1].\n\n" + t, src, q)["ok"], t
+    assert not check.check("CNC-03은 10월에 4건 고장났습니다[R1].\n\n센서 이상 때문일 수 있습니다.", src, q)["ok"]   # 가능성으로 쓴 원인도 짐작(B7) — 막음
+    r = check.check("CNC-03은 10월에 4건 고장났습니다[R1].\n\n센서 교정 점검이 필요할 수 있습니다.", src, q)
+    assert r["ok"] and "센서 교정" not in r["text"] and r["notes"]               # 근거 없는 조치 권고는 빼고 알림(결정 #82-1)
     for t in ("원인을 확인하려면 설비 상태·알람 이력을 함께 조회해 보시겠어요?", "상세 원인은 별도 문서 검색이 필요합니다.",
               "금형온도 이상으로 인한 고장이나 규격 이탈은 없었습니다.",
               "원인에 대한 추가 정보가 필요하면 정제 이력 도구를 호출해 확인해 보시기 바랍니다."):
@@ -1408,6 +1410,37 @@ def test_decision80_api_models_config_body_and_probe():
     assert L.probe(x)["ok"]
     x.complete = lambda *a, **k: {"message": {"content": "LKT-01은 누설시험기입니다."}, "ms": 5, "finish": "stop"}
     assert not L.probe(x)["ok"]
+
+
+def test_decision82_checker_e1_reinforced():
+    # 결정 #82(E1 보강): 2026-12-16 gpt-oss-120b — 맞는 답을 형식·계산 문제로 막던 네 경우
+    from ksxchat import check as C
+    # ① 근거 없는 조치 권고 문장은 빼고 알림(Q-SC03-07: 원인까지 맞힌 답)
+    cl = {"tool": "get_cleansing_history", "rows": [{"rule_id": "R05", "action": "quarantine", "note": "규격 상한의 10배를 넘는 수집값 — 단위 오류 의심"}] * 7}
+    t = ("LKT-02 누설량 스파이크는 2026-10-11 09:00 ~ 10:00의 7건으로, R05 규칙(단위 오류 의심)으로 격리됐습니다[R1].\n\n"
+         "위 조치를 수행하면 향후 동일한 스파이크 발생을 예방할 수 있으니 센서 점검을 권장합니다.")
+    r = C.check(t, [cl], "LKT-02 누설량의 비정상 스파이크와 원인은?")
+    assert r["ok"] and "권장" not in r["text"] and "R05" in r["text"] and r["notes"]
+    # 원인 단정은 여전히 막는다
+    assert not C.check("스파이크는 7건입니다[R1].\n\n작업자 실수 때문입니다.", [cl], "q")["ok"]
+    # ② 인용 없는 표는 바로 앞 문단의 인용을 이어받는다(Q-SC04-03)
+    ef = {"tool": "equipment_faults", "rows": [{"정지시작": "2026-10-04 04:30", "정지분": 90, "등록_원인코드": "EQ-003", "비고": "냉각수 점검"}]}
+    t = ("DCM-02의 고장 1건을 확인했습니다[R1].\n\n| 정지 시작 | 정지 분 | 등록 원인코드 | 비고 |\n|---|---|---|---|\n"
+         "| 2026-10-04 04:30 | 90 | EQ-003 (온도이상) | 금형온도 상승, 냉각수 점검 필요 |")
+    assert not C.claim_problems(t, [ef]), C.claim_problems(t, [ef])
+    # ③ 요약 결과의 건수 0은 '없음'의 근거(Q-SC03-20)
+    sm = {"tool": "trace_parameter_summary", "rows": [{"parameterID": "DCM-01_MOLD_TEMP", "n": 288, "max": 225.48, "out_of_spec": 0, "out_of_control": 0}]}
+    assert C.absence_problems("규격·관리한계를 벗어난 측정 기록이 없습니다[R1].", [sm]) == []
+    assert C.absence_problems("규격을 벗어난 측정 기록이 없습니다[R1].", [{"tool": "trace_parameter_summary", "rows": [{"n": 288, "out_of_spec": 3}]}])   # 0건이 아니면 근거 아님
+    # ④ 표의 합계 행(Q-SC02-22): 수량 × 단가 = 금액, 그 합계
+    lots = {"tool": "sql_query", "rows": [{"LotID": "E261003A1", "q": 192}, {"LotID": "E261020B1", "q": 196}]}
+    cost = {"tool": "sql_query", "rows": [{"ItemID": "EWP-A100", "c": 52000}, {"ItemID": "EWP-B200", "c": 78000}]}
+    t = ("재공 LOT 2건입니다[R1][R2].\n\n| LOT | 수량 | 표준원가 | 금액 |\n|---|---|---|---|\n"
+         "| E261003A1 | 192 | 52,000 | 9,984,000 |\n| E261020B1 | 196 | 78,000 | 15,288,000 |\n| 합계 | 388 | – | 25,272,000 |")
+    r = C.check(t, [lots, cost], "재공 LOT과 수량·금액은?")
+    assert r["ok"], r["problems"]
+    bad = t.replace("25,272,000", "25,999,000")
+    assert not C.check(bad, [lots, cost], "재공 LOT과 수량·금액은?")["ok"]                # 틀린 합계는 막음
 
 
 if __name__ == "__main__":     # 맨 끝에 둔다 — 중간에 두면 그 아래 시험은 스크립트 실행(CI)에서 빠진다(2026-12-16: 아래 시험이 빠져 있었음)
