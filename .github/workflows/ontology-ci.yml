@@ -44,7 +44,7 @@ jobs:
       - name: ksxkg 회귀 시험(S5 사업장 그래프 배정·N-Quads 분할·Ontop 합본)
         run: python tests/coverage/test_ksxkg.py
       - name: ksxmcp 회귀 시험(S9 ③ 범위·생성 질의 검사·KPI 규칙·도구 스키마)
-        run: python tests/coverage/test_ksxmcp.py
+        run: pip install "jsonschema>=4.20" && python tests/coverage/test_ksxmcp.py   # #78: 실행 블록을 끝으로 옮겨 드러난 #73 시험(registry)이 jsonschema를 쓴다
       - name: ksxchat 회귀 시험(S9 ④ 답변 검사·토큰 검증·도구 이름·시스템 지시)
         run: pip install "PyJWT[crypto]>=2.8" "mcp>=1.9,<3" "jsonschema>=4.20" && python tests/coverage/test_ksxchat.py
       - name: 산업 표준 SOP·기업 적용본 (sopkit check — 원본 유효성·적용본 최신·S1 차이 보고서)
