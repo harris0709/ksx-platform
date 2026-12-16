@@ -69,6 +69,7 @@ chat:                                # ④ 대화 서버(services/ksxchat, D-10 
     timeout: 120
     models:                          # D-2 후보 — 키는 infra/gpu/runpod/models.tsv와 같다. request: 요청마다 붙는 모델별 인자
       gpt-oss-20b:     { stage: 개발, gpu: 24GB, hf: openai/gpt-oss-20b, license: Apache-2.0, request: { reasoning_effort: low } }
+      gpt-oss-120b:    { stage: 최상급, gpu: 80GB, hf: openai/gpt-oss-120b, license: Apache-2.0, request: { reasoning_effort: low } }   # 결정 #81 — 20b와 같은 계열·같은 인자(크기만 바꾼 효과)
       qwen3.5-9b:      { stage: 개발, gpu: 24GB, hf: Qwen/Qwen3.5-9B, license: Apache-2.0, request: { chat_template_kwargs: { enable_thinking: false } } }
       gemma4-12b:      { stage: 개발, gpu: 24GB, hf: google/gemma-4-12B-it, license: Apache-2.0, request: { chat_template_kwargs: { enable_thinking: false } } }
       qwen3.8-27b:     { stage: 검증, gpu: 48GB, hf: Qwen/Qwen3.8-27B, license: Apache-2.0, request: { chat_template_kwargs: { enable_thinking: false } } }
