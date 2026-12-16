@@ -10,6 +10,10 @@ line=$(awk -F'\t' -v k="$key" '$1==k' "$W/models.tsv")
 hf=$(echo "$line" | cut -f2); args=$(echo "$line" | cut -f3)
 # 측정 환경 고정(원칙 F5, 결정 #76): vLLM 버전을 고정한다 — 전에는 "vllm>=0.27.1"이라 새 Pod마다 그날의 최신이 깔려
 # 같은 코드·같은 문항에서 결과가 바뀌었다(2026-12-15 Q-SC04-06: 프롬프트·사전 동일, 08:32까지 4/4 → 09:10부터 0/4).
+# 설치·내려받기 동안 유휴 자동 정지가 Pod를 멈추지 않게(결정 #81, 2026-12-16): gpu.sh up이 켠 유휴 정지(기본 30분)는
+# 임베딩 요청만 세어, 네트워크 볼륨에서 30분 넘게 걸린 vLLM 설치 도중 Pod를 멈췄다("closed by remote host").
+# 이 스크립트가 도는 동안 1분마다 last_request를 갱신한다(스크립트가 끝나면 함께 끝남 — 이후는 llm_activity·idle_stop이 맡음).
+( while kill -0 $$ 2>/dev/null; do touch "$W/last_request"; sleep 60; done ) >/dev/null 2>&1 &
 VLLM_VERSION=${VLLM_VERSION:-0.35.0}
 # 가상환경 위치(결정 #81): /workspace가 네트워크 저장소(RunPod network volume, mfs)면 작은 파일 수만 개를 쓰는 pip 설치가 매우 느리다
 # → VLLM_VENV=/root/venv-vllm(컨테이너 로컬 디스크 — Pod를 멈추면 지워져 다음에 다시 설치)로 바꿀 수 있다. 모델(HF_HOME)은 볼륨 그대로.
