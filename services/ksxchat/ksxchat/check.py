@@ -686,6 +686,23 @@ def requery_problems(problems: list[str]) -> list[str]:
     return [p for p in problems if any(k in p for k in REQUERY_MARKS)]
 
 
+ROW_ID = re.compile(r"(?<![A-Za-z0-9])[A-Z][A-Z0-9_-]*\d[A-Z0-9_-]*(?![A-Za-z0-9])")   # 숫자가 섞인 식별자(MO260999001·E261003A1)
+
+
+def row_ids(srcs: list[dict]) -> set[str]:
+    """인용 결과 행에 나오는 식별자 — 정제 기록의 원천 행(row_data)처럼 행 안쪽에 든 값까지."""
+    return set(ROW_ID.findall(json.dumps([s.get("rows") for s in srcs], ensure_ascii=False, default=str)))
+
+
+def none_clauses(text: str) -> list[str]:
+    """'없음'을 말하는 문장(줄·마침표 단위). 결정 #79(E1 보강): 행을 보이는 답의 예외는 '없음' 문장마다 인용 결과의 행 값이 있을 때만 —
+    2026-12-16 Q-SC02-23: 추론 결과 [R1]·정제 기록 [R3]의 행 값(E261003A1·nullify_orphan)을 목록으로 보이며 행 값 없는
+    "입고·출하 기록이 없습니다"를 단정해 '없음' 검사를 건너뜀. "ERP에 존재하지 않는 오더(MO260999001)를 참조한 LOT"(Q-SC02-13)는 행 값이 있어 그대로."""
+    parts = re.split(r"(?<=[.!?。])\s+|\n+", text or "")
+    # 꾸밈말 '없는·존재하지 않는 X'(뒤에 '는')는 행을 가리키는 말이지 '없음' 단정이 아니다 — 4회차 "ERP에 존재하지 않는 제조오더를 가진 LOT은 다음과 같습니다"
+    return [p for p in parts if p.strip() and any(not p[m.end():].startswith("는") for m in NONE.finditer(p))]
+
+
 def absence_problems(text: str, sources: list[dict]) -> list[str]:
     """'없음' 답의 근거 — 성공한 데이터 조회가 0행을 돌려줬고 그 근거 번호가 있어야 한다. 실패만 있었으면 '조회하지 못함'으로.
     범위 밖 거절(SCOPE_REFUSE)은 대상이 아니다. 질문에 맞는 조회였는지는 여기서 보지 않는다(2-3 질의-근거 일치 검사)."""
@@ -697,7 +714,8 @@ def absence_problems(text: str, sources: list[dict]) -> list[str]:
     shown = {str(v) for s in cdata for r in (s.get("rows") or []) if isinstance(r, dict)
              for v in r.values() if isinstance(v, str) and len(v) >= 3}
     if (cdata and all(not s.get("error") and s.get("rows") for s in cdata) and LISTING.search(text or "")
-            and sum(1 for v in shown if v in (text or "")) >= 2):
+            and sum(1 for v in shown | row_ids(cdata) if v in (text or "")) >= 2      # #79: 행 안쪽(원천 행) 식별자도 보인 값
+            and all(row_ids(cdata) & set(ROW_ID.findall(c)) for c in none_clauses(text))):
         # 5회차 Q-SC02-23: 건수(COUNT 1행)를 인용한 '없음' 답이 글머리 목록이라는 이유로 통과 — 결과 행의 값을 실제로 보일 때만
         # 결과 행을 표·목록으로 보여 주는 답의 "ERP에 존재하지 않는 오더"는 '없음' 주장이 아니라 행의 설명 — 4회차 Q-SC02-13(R04 격리 LOT 3건)
         return []

@@ -1349,6 +1349,35 @@ def test_decision78_llm_sh_prefix_cache_switch():
     assert "PREFIX_CACHE=${PREFIX_CACHE:-1} bash /workspace/ksx-gpu/llm.sh" in g
 
 
+def test_decision79_listing_exemption_needs_row_value_in_each_none_sentence():
+    # 결정 #79(E1 보강): 2026-12-16 Q-SC02-23 — 행 값을 목록으로 보이며 행 값 없는 '없음' 문장을 단정한 답이 '없음' 검사를 건너뜀
+    from ksxchat import check as C
+    ev = {"tool": "find_inferred_events", "rows": [{"subject": "E261003A1", "rule": "R-031", "event": "보류 LOT의 출하·수기 입고"}]}
+    zero = {"tool": "sql_query", "rows": [], "provenance": {"unmatched_values": {"LotID": ["E261003A1"]}}}
+    cl = {"tool": "get_cleansing_history", "rows": [{"rule_id": "R03", "action": "nullify_orphan", "noun": "ProductIncoming"},
+                                                   {"rule_id": "R03", "action": "nullify_orphan", "noun": "ProductIncoming"}]}
+    bad = ("보류 LOT E261003A1은 '보류 LOT의 출하·수기 입고' 사건이 추론됐습니다[R1].\n\n"
+           "ERP 원장에는 해당 LOT의 입고·출하 기록이 없습니다.\n\n"
+           "- 정제 규칙 R03 nullify_orphan 처리[R3]\n- ProductIncoming 2행[R3]")
+    assert C.absence_problems(bad, [ev, zero, cl])                          # 막힘(0행 [R2]는 원장에 없는 조건 값)
+    # 같은 모양이라도 '없음' 문장에 인용 결과의 행 값이 있으면 행 설명 — Q-SC02-13
+    lots = {"tool": "get_cleansing_history", "rows": [{"rule_id": "R04", "LotID": "H260925A2", "order": "MO260999001"},
+                                                     {"rule_id": "R04", "LotID": "E260925A2", "order": "MO260999001"}]}
+    ok = ("ERP에 존재하지 않는 오더(MO260999001)를 참조한 LOT[R1]:\n- H260925A2[R1]\n- E260925A2[R1]")
+    assert C.absence_problems(ok, [lots]) == []
+    # 실제 Q-SC02-13(2026-12-16 04:11): '없음' 문장의 MO260999001은 정제 기록 원천 행(row_data) 안쪽 값
+    cl13 = {"tool": "get_cleansing_history", "rows": [{"rule_id": "R04", "action": "nullify_orphan", "noun": "Lot",
+                                                       "row_data": {"LotID": "H260925A2", "ProductionOrderID": "MO260999001"}},
+                                                      {"rule_id": "R04", "action": "nullify_orphan", "noun": "Lot",
+                                                       "row_data": {"LotID": "E261008B1", "ProductionOrderID": "MO260999001"}}]}
+    t13 = ("| LOT ID | 생산지시 |\n|---|---|\n| H260925A2 | MO260999001 |\n| E261008B1 | MO260999001 |\n\n"
+           "- 해당 LOT들은 모두 MO260999001이며, ERP 시스템에 해당 제조오더가 존재하지 않음이 기록되었습니다[R1].")
+    assert C.absence_problems(t13, [cl13]) == []
+    assert C.none_clauses("가. 기록이 없습니다.\n나") == ["기록이 없습니다."]
+    assert C.none_clauses("ERP에 존재하지 않는 제조오더를 가진 LOT은 다음과 같습니다[R2].") == []      # 꾸밈말은 단정이 아님
+    assert C.none_clauses("기록이 존재하지 않으며, 제거된 것으로 보입니다.") != []
+
+
 if __name__ == "__main__":     # 맨 끝에 둔다 — 중간에 두면 그 아래 시험은 스크립트 실행(CI)에서 빠진다(2026-12-16: 아래 시험이 빠져 있었음)
     import inspect
     import pathlib
