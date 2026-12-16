@@ -24,11 +24,13 @@ fi
 export PATH="/workspace/venv-vllm/bin:$PATH"
 /workspace/venv-vllm/bin/python -c "import vllm, torch; print('[llm] vllm', vllm.__version__, 'torch', torch.__version__, torch.cuda.get_device_name(0))"
 pkill -f "vllm serve" 2>/dev/null || true; sleep 3
+# 앞부분 캐시(결정 #78-4): 같은 조건 회차끼리 답이 같아지는지 끄고 켜서 본다 — PREFIX_CACHE=0이면 끈다(기본 켬)
+if [ "${PREFIX_CACHE:-1}" = "0" ]; then PC=--no-enable-prefix-caching; else PC=--enable-prefix-caching; fi
 MEM=${GPU_MEM:-0.80}      # 같은 GPU의 임베딩·재정렬(tei_compat, 약 3GB)을 위해 20% 남긴다
 # 문맥 32k(④ 실측 2026-12-01: 16k에서 문서 검색 5회로 초과). 큰 모델·작은 GPU에서 KV가 모자라면 MAX_LEN=16384로
-echo "[llm] $key = $hf  ($args)"
+echo "[llm] $key = $hf  ($args) · 앞부분 캐시 $([ "$PC" = --enable-prefix-caching ] && echo 켬 || echo 끔)"
 nohup env HF_HOME="$HF_HOME" /workspace/venv-vllm/bin/vllm serve "$hf" --served-model-name "$key" --host 127.0.0.1 --port 8000 \
-  --max-model-len "${MAX_LEN:-32768}" --gpu-memory-utilization "$MEM" --enable-auto-tool-choice --enable-prefix-caching \
+  --max-model-len "${MAX_LEN:-32768}" --gpu-memory-utilization "$MEM" --enable-auto-tool-choice $PC \
   --max-num-seqs "${MAX_SEQS:-16}" $args > "$W/llm.log" 2>&1 &
 # 유휴 자동 정지와 함께: LLM 요청이 있으면 last_request를 갱신한다(임베딩 요청만 보던 것을 보완)
 pkill -f "^bash .*/llm_activity[.]sh" 2>/dev/null || true   # 실행 형태로만 — 명령줄에 파일 이름이 든 ssh 셸 자신을 끄지 않게(2026-12-07)

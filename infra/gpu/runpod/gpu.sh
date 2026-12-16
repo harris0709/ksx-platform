@@ -8,6 +8,7 @@
 #   bash infra/gpu/runpod/gpu.sh llmcheck              # 터널로 /v1/models·도구 호출 한 번
 #   bash infra/gpu/runpod/gpu.sh idle   <IP> <PORT> <분>  # 켜져 있는 Pod의 유휴 자동 정지 시간만 바꾸기(10~240, 기본 30)
 #   회차를 이어 돌리는 날: IDLE_MIN=120 bash infra/gpu/runpod/gpu.sh llm <IP> <PORT> gpt-oss-20b — 다음 회차는 up·llm 없이 평가만
+#   측정 결정성 확인(결정 #78-4): PREFIX_CACHE=0 IDLE_MIN=120 bash infra/gpu/runpod/gpu.sh llm … — 앞부분 캐시를 끄고 올린다
 # IP·PORT: RunPod 콘솔 → Pod → Connect → "SSH over exposed TCP"의 root@<IP> -p <PORT>
 set -euo pipefail
 OSSH=/c/Windows/System32/OpenSSH
@@ -44,7 +45,7 @@ case "$cmd" in
   llm)
     need; key="${4:?모델 키 — infra/gpu/runpod/models.tsv}"; im=$(idle_min) || exit 2
     push "$ip" "$port" llm.sh llm_activity.sh idle_stop.sh models.tsv
-    "$SSH" "${opts[@]}" -p "$port" "root@$ip" "IDLE_MIN=$im GPU_MEM=${GPU_MEM:-0.80} MAX_LEN=${MAX_LEN:-32768} bash /workspace/ksx-gpu/llm.sh $key";;   # 큰 모델: GPU_MEM=0.88 gpu.sh llm …(⑥ 2단계)
+    "$SSH" "${opts[@]}" -p "$port" "root@$ip" "IDLE_MIN=$im GPU_MEM=${GPU_MEM:-0.80} MAX_LEN=${MAX_LEN:-32768} PREFIX_CACHE=${PREFIX_CACHE:-1} bash /workspace/ksx-gpu/llm.sh $key";;   # 큰 모델: GPU_MEM=0.88 gpu.sh llm …(⑥ 2단계)
   idle)    # 켜져 있는 Pod의 유휴 정지 시간만 바꾼다: gpu.sh idle <IP> <PORT> <분>
     need; m=$(idle_min "${4:-}") || exit 2
     push "$ip" "$port" idle_stop.sh idle_set.sh

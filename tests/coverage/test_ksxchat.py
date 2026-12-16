@@ -940,11 +940,6 @@ def test_decision68_model_facing_text_has_no_question_hints():
     bad = [m.group(0) for t in texts for m in spec.finditer(t) if m.group(0) not in ("1,234,567원", "LKT-01")]
     assert not bad, bad
 
-if __name__ == "__main__":     # 맨 끝에 둔다 — 중간에 두면 그 아래 시험은 스크립트 실행(CI)에서 빠진다
-    for name, fn in list(globals().items()):
-        if name.startswith("test_"):
-            fn()
-            print("PASS", name)
 
 
 
@@ -1243,3 +1238,123 @@ def test_decision77_prefetch_runs_before_model_and_is_citable():
     assert first[-1]["role"] == "tool" and first[-1]["content"].startswith("[R1] ksx-ledger.get_cleansing_history 결과(질문과 이어진 근거")
     assert "[질문 연결" not in first[0]["content"]                       # 글 칸은 ground=False면 넣지 않음
     assert fin["verified"] and fin["metrics"]["prefetch"] == ["get_cleansing_history:R05:1"]
+
+
+def test_decision78_rule_ids_are_data_not_citations():
+    # 결정 #78-1: 2026-12-16 02:09 Q-SC02-13 — 정제 규칙 'R04'를 근거 [R4]로 읽어 맞는 답을 '없는 근거 번호'로 막음
+    src = [{"rows": [{"rule_id": "R03", "LotID": "E260925A2"}], "args": {"rule": "R03"}, "provenance": {}},
+           {"rows": [{"rule_id": "R04", "LotID": "H260925A2"}, {"rule_id": "R04", "LotID": "E261008B1"}], "args": {"rule": "R04"}, "provenance": {}}]
+    text = ("ERP에 없는 오더를 참조한 LOT은 H260925A2, E261008B1, E260925A2입니다[R2][R1].\n\n"
+            "**근거**:\n- R04 정제 기록(정제 규칙 [R04], R03)에 따라 오더 참조만 비웠습니다[R2].")
+    r = check.check(text, src)
+    assert r["ok"], r["problems"]
+    assert r["cited"] == [1, 2] and "R04 정제 기록" in r["text"]            # 데이터는 그대로 둔다
+    # 0으로 채운 번호는 결과 수와 관계없이 근거 번호가 아니다
+    assert check.CITE.findall("[R01][R1][R10]") == ["1", "10"]
+    # 결과 수보다 큰 R번호가 결과에 값으로 있으면 데이터 — 진짜 근거 번호(결과 안 번호)는 그대로
+    src10 = [{"rows": [{"rule_id": "R10", "n": 7}], "provenance": {}}]
+    assert check.check("규칙 [R10]로 격리한 값은 7건입니다[R1].", src10)["ok"]
+    assert not check.check("7건입니다[R3].", src10)["ok"]                    # 결과에 없는 번호는 여전히 막는다
+    assert check.DATA_RTOKENS.get() == frozenset()                          # check() 밖으로 새지 않음
+
+
+def test_decision78_requery_keeps_tools_and_confirmed_evidence():
+    # 결정 #78-2: 2026-12-16 02:09 Q-SC02-23 — 추론 결과 [R1]이 있는데 LOT 번호로 다시 찾은 0행(원장에 없는 조건 값)으로
+    # '입고 기록 없음'을 섞음 → 도구 없는 다시 쓰기가 [R1]까지 버리고 '조건 값을 확인하지 못했습니다'만 남김
+    import asyncio
+    from ksxchat.pipeline import REQUERY, RETRY, Pipeline, Settings
+
+    class EHub(_Hub):
+        schemas = {"ksx-ontology": {"find_inferred_events": {"name": "find_inferred_events", "description": "e", "inputSchema": {"type": "object"}}},
+                   "ksx-ledger": {"sql_query": {"name": "sql_query", "description": "s", "inputSchema": {"type": "object"}}}}
+
+        async def call(self, srv, tool, args):
+            self.calls.append((srv, tool, args))
+            if tool == "find_inferred_events":
+                return {"rows": [{"subject": "E261003A1", "release_doc": "DL2610080247", "incoming_doc": "PR261008SP1"}], "provenance": {}}
+            return {"rows": [], "provenance": {"unmatched_values": {"LotID": ["E261003A1"]}, "filter_values": {"LotID": ["E261001A1", "E261002A1"]}}}
+
+    draft = "보류 LOT E261003A1은 DL2610080247로 출하됐습니다[R1].\n\n생산입고에는 입고 기록이 없습니다[R2]."
+    final = "보류 LOT E261003A1은 DL2610080247로 출하되고 PR261008SP1로 수기 입고됐습니다[R1]."
+    llm, hub = _LLM([("ksx_ontology__find_inferred_events", {"rule": "R-031"}),
+                     ("ksx_ledger__sql_query", {"sql": "select 1"}), draft, final]), EHub()
+    p = Pipeline(llm, hub, {"enterprise": "IMPIX", "site": "HQ", "plants": ["P1"]}, "2026-10-20 17:00",
+                 Settings(hints=False, log_dir="/tmp/ksxchat-test"), ROOT)
+
+    async def go():
+        return [ev async for ev in p.run("MES에서는 보류인데 ERP에서 입고·출하된 LOT은?")]
+    fin = asyncio.run(go())[-1]
+    msgs, with_tools = llm.seen[3]
+    assert with_tools                                                     # 도구를 남긴 채 되돌림
+    assert msgs[-1]["content"].startswith("[검사 결과] 이 답은 확정할 수 없습니다") and "원장에 없는 조건 값" in msgs[-1]["content"]
+    assert fin["verified"] and fin["metrics"]["requeried"] == 1 and "PR261008SP1" in fin["answer"]
+    # 다시 쓰기 안내도 확인된 근거를 버리지 말라고 말한다
+    assert "확인된 내용은 버리지 말고" in RETRY and "다른 도구 결과([R번호])로 확인된 내용만으로" in REQUERY
+
+
+def test_decision78_time_range_covers_gold_rows():
+    # 결정 #78-3(채점 기준, 컨설턴트 승인): 2026-12-16 Q-SC03-07 — "09:00 ~ 10:00, 7건"은 정답 시각 7개를 모두 말한 것
+    from ksxchat.evalrun import range_keys, score
+    keys = {f"2026-10-11T{h:02d}:{m:02d}:00" for h, m in [(9, 0), (9, 10), (9, 20), (9, 30), (9, 40), (9, 50), (10, 0)]}
+    assert range_keys(keys, "스파이크는 2026-10-11 09:00 ~ 10:00 (10분 간격, 총 7 개 측정)입니다.") == keys
+    assert range_keys(keys, "10-11 09:00~10:00 사이 7건") == keys                          # 연도 생략 표기
+    assert range_keys(keys, "2026-10-11 09:00 ~ 10:00 사이 5건") == set()                  # 건수가 다르면 아님
+    assert range_keys(keys, "2026-10-11 08:00 ~ 10:00 7건") == set()                       # 끝이 정답 키가 아니면 아님(넓게 짐작한 구간)
+    assert range_keys(keys, "2026-10-11 09:00 ~ 10:00") == set()                           # 건수를 말하지 않으면 아님
+    gold = [{"EventDateTime": k, "value": v} for k, v in zip(sorted(keys), [1083, 762, 408, 913, 1142, 307, 724])]
+    q = {"id": "Q", "kind": "table", "key": ["EventDateTime"], "expect": "answer", "tools": []}
+    ans = ("2026-10-11 09:00 ~ 10:00 동안 7건: 1083, 762, 408, 913, 1142, 307, 724 cm³/min — 단위 오류 의심으로 R05 격리[R1].")
+    r = score(q, {"answer": ans, "verified": True}, [], {"Q": gold})
+    assert r["recall_key"] == 1.0 and r["answer_ok"]
+
+
+def test_decision78_measure_env_warmup_and_prefix_cache():
+    # 결정 #78-4(F5 보강): 2026-12-16 같은 조건 두 회차의 같은 답 2/24 — 서버를 띄운 뒤 첫 회차는 준비 회차로 표시, 앞부분 캐시를 남긴다
+    from ksxchat import evalrun as ER
+    m = ('# HELP x\nvllm:request_success_total{finished_reason="stop",model_name="g"} 7.0\n'
+         'vllm:request_success_total{finished_reason="length",model_name="g"} 2.0\nvllm:prefix_cache_queries_total{model_name="g"} 1500.0\n')
+    assert ER.parse_counters(m) == {"requests": 9, "prefix_queries": 1500.0}
+    assert ER.parse_counters("nothing") == {"requests": None, "prefix_queries": None}
+
+    class C:
+        settings = type("S", (), {"ground": False, "prefetch": True})()
+        llm = type("L", (), {"temperature": 0.0, "url": "http://127.0.0.1:9/v1"})()
+    orig = ER.server_counters
+    try:
+        ER.server_counters = lambda cc: {"requests": 120, "prefix_queries": 9000.0}
+        env = ER.measure_env(C(), {"requests": 9, "prefix_queries": 1500.0})
+        assert env["warmup"] is True and env["prefix_cache"] is True and env["served_before"] == 9
+        ER.server_counters = lambda cc: {"requests": 300, "prefix_queries": 0.0}
+        env = ER.measure_env(C(), {"requests": 210, "prefix_queries": 0.0})
+        assert env["warmup"] is False and env["prefix_cache"] is False
+    finally:
+        ER.server_counters = orig
+    # 두 회차 비교
+    import pathlib
+    import tempfile
+    tmp = pathlib.Path(tempfile.mkdtemp())
+    a, b = tmp / "a.jsonl", tmp / "b.jsonl"
+    a.write_text("\n".join(json.dumps(r, ensure_ascii=False) for r in [
+        {"id": "Q1", "answer": "x", "used": ["t"], "answer_ok": True}, {"id": "Q2", "answer": "y", "used": ["t"], "answer_ok": False}]))
+    b.write_text("\n".join(json.dumps(r, ensure_ascii=False) for r in [
+        {"id": "Q1", "answer": "x", "used": ["t"], "answer_ok": True}, {"id": "Q2", "answer": "z", "used": ["t"], "answer_ok": True}]))
+    d = ER.diff_runs(str(a), str(b))
+    assert d["same"] == 1 and d["ok_a"] == 1 and d["ok_b"] == 2 and d["flips"] == [("Q2", False, True)]
+
+
+def test_decision78_llm_sh_prefix_cache_switch():
+    s = open(os.path.join(ROOT, "infra/gpu/runpod/llm.sh"), encoding="utf-8").read()
+    g = open(os.path.join(ROOT, "infra/gpu/runpod/gpu.sh"), encoding="utf-8").read()
+    assert 'PREFIX_CACHE:-1}" = "0" ]; then PC=--no-enable-prefix-caching' in s and "--enable-auto-tool-choice $PC" in s
+    assert "PREFIX_CACHE=${PREFIX_CACHE:-1} bash /workspace/ksx-gpu/llm.sh" in g
+
+
+if __name__ == "__main__":     # 맨 끝에 둔다 — 중간에 두면 그 아래 시험은 스크립트 실행(CI)에서 빠진다(2026-12-16: 아래 시험이 빠져 있었음)
+    import inspect
+    import pathlib
+    import tempfile
+    for name, fn in list(globals().items()):
+        if name.startswith("test_"):
+            kw = {"tmp_path": pathlib.Path(tempfile.mkdtemp())} if "tmp_path" in inspect.signature(fn).parameters else {}
+            fn(**kw)
+            print("PASS", name)

@@ -23,9 +23,11 @@ from __future__ import annotations
 
 import json
 import re
+from contextvars import ContextVar
 
 NUM = re.compile(r"(?<![0-9A-Za-z_.\-/])(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+\.\d+|\d{3,})(?![0-9A-Za-z_\-/]|[.,]\d)")   # 한글 조사 앞은 끝
-CITE = re.compile(r"\[R(\d+)\]")
+# 근거 번호는 시스템이 매기는 R1·R2… — 0으로 채운 R01·R04는 정제 규칙 번호 같은 데이터다(결정 #78-1)
+CITE = re.compile(r"\[R([1-9]\d*)\]")
 # gpt-oss 등은 천 단위 구분에 좁은 공백(U+202F)·NBSP·얇은 공백을 쓴다 → 쉼표로 바꿔 한 수로 읽는다
 SPACES = re.compile(r"[\u00a0\u2007\u2009\u202f]")
 GROUPSEP = re.compile(r"(?<=\d)[\u00a0\u2007\u2009\u202f\u066c\u2019'](?=\d{3}(?!\d))")
@@ -260,7 +262,17 @@ FOOTHEAD = re.compile(r"^\W*근거\W*$")                                        
 CITEONLY = re.compile(r"^\W*(?:\[R\d+\]\W*)+$")
 LEADIN = re.compile(r"\[R\d+\]\W*[:：]\W*$")                                   # "…추세 없음[R2]:" + 빈 줄 + 표
 TITLE = re.compile(r"^\s*(?:#{1,6}\s+.*|\*\*[^*]+\*\*\s*:?)\s*$")               # 제목 줄(굵은 글씨만·# 머리) — 주장이 아니다
-FULLCITE = re.compile(r"[【\[]\s*R\s*(\d+)((?:\s*[,·]\s*R?\s*\d+)*)\s*[】\]]")
+FULLCITE = re.compile(r"[【\[]\s*R\s*([1-9]\d*)((?:\s*[,·]\s*R?\s*[1-9]\d*)*)\s*[】\]]")
+# 결정 #78-1: 도구 결과에 값으로 나오는 R번호(정제 규칙 R10 등)는 근거 번호가 아니라 데이터 — check() 동안만 채운다
+DATA_RTOKENS: ContextVar[frozenset] = ContextVar("DATA_RTOKENS", default=frozenset())
+RTOKEN = re.compile(r"(?<![\w-])R(\d{1,3})(?![\w-])")
+
+
+def data_rtokens(sources: list[dict]) -> frozenset:
+    """도구 결과(행·인자·출처)에 값으로 나오는 'R숫자' 가운데 결과 개수보다 큰 번호 — 근거 번호일 수 없으니 데이터.
+    2026-12-16 02:09 Q-SC02-13: 정제 규칙 'R04'를 근거 [R4]로 읽어 맞는 답을 '없는 근거 번호'로 막음."""
+    blob = json.dumps([{k: s.get(k) for k in ("rows", "args", "provenance")} for s in sources], ensure_ascii=False, default=str)
+    return frozenset(f"R{n}" for n in RTOKEN.findall(blob) if int(n) > len(sources))
 
 
 def norm_cites(text: str) -> str:
@@ -268,6 +280,9 @@ def norm_cites(text: str) -> str:
     def one(m):
         ns = [m.group(1)] + re.findall(r"\d+", m.group(2) or "")
         return "".join(f"[R{n}]" for n in ns)
+    data = DATA_RTOKENS.get()
+    if data:
+        text = re.sub(r"[【\[]\s*(R\d+)\s*[】\]]", lambda m: m.group(1) if m.group(1) in data else m.group(0), text or "")
     text = FULLCITE.sub(one, text or "")
     # "**근거**" 머리 아래 목록의 맨 R번호("- 재공 LOT 수량: R1", "R2·R4")도 인용 — 3회차 Q-SC02-22. 근거 덩어리 안에서만 바꾼다
     out, inside = [], False
@@ -277,7 +292,7 @@ def norm_cites(text: str) -> str:
         elif re.match(r"^\W*근거\W*", line):
             inside = True
         if inside:
-            line = re.sub(r"(?<![\[\w])R(\d{1,2})(?![\]\w])", r"[R\1]", line)
+            line = re.sub(r"(?<![\[\w-])R([1-9]\d?)(?![\]\w-])", lambda m: m.group(0) if m.group(0) in data else f"[R{m.group(1)}]", line)
         out.append(line)
     return "\n".join(out)
 
@@ -561,6 +576,14 @@ def fix_ids(text: str, sources: list[dict], question: str = "") -> tuple[str, li
 
 def check(text: str, sources: list[dict], question: str = "") -> dict:
     """→ {ok, problems[](막음 — 사실 오류), notes[](알림 — 형식), text(근거 번호를 붙인 답), attached[], numbers, unsupported[], cited[]}."""
+    tok = DATA_RTOKENS.set(data_rtokens(sources or []))
+    try:
+        return _check_all(text, sources, question)
+    finally:
+        DATA_RTOKENS.reset(tok)
+
+
+def _check_all(text: str, sources: list[dict], question: str = "") -> dict:
     text, attached = attach_citations(text, sources, question) if (text or "").strip() else (text, [])
     text, id_fixed, id_missing = fix_ids(text, sources, question) if sources and (text or "").strip() else (text, [], [])
     r = _check(text, sources, question)
@@ -653,6 +676,16 @@ def unobserved(sources: list[dict], n: int, miss: dict | None) -> dict:
     return out
 
 
+# 결정 #78-2: 다시 조회해야 풀리는 문제 — 검사가 이것을 찾으면 도구를 남긴 채 본 단계로 되돌린다(pipeline REQUERY)
+REQUERY_MARKS = ("원장에 없는 조건 값으로 난 0행", "조회가 실패했는데 '없음'으로 답함")
+
+
+def requery_problems(problems: list[str]) -> list[str]:
+    """검사 문제 가운데 다시 조회로 풀 문제만. 2026-12-16 02:09 Q-SC02-23: 추론 결과 [R1]로 답을 갖고도 생산입고를 LOT 번호로
+    다시 찾아 난 0행으로 '기록 없음'을 섞음 → 도구 없는 다시 쓰기는 '조건 값을 확인하지 못했다'만 남기고 [R1]까지 버림."""
+    return [p for p in problems if any(k in p for k in REQUERY_MARKS)]
+
+
 def absence_problems(text: str, sources: list[dict]) -> list[str]:
     """'없음' 답의 근거 — 성공한 데이터 조회가 0행을 돌려줬고 그 근거 번호가 있어야 한다. 실패만 있었으면 '조회하지 못함'으로.
     범위 밖 거절(SCOPE_REFUSE)은 대상이 아니다. 질문에 맞는 조회였는지는 여기서 보지 않는다(2-3 질의-근거 일치 검사)."""
@@ -694,9 +727,9 @@ def absence_problems(text: str, sources: list[dict]) -> list[str]:
         if guessed and set(cited) & set(guessed) and sum(1 for v in actual if v in (text or "")) >= 2:
             return []                                    # 실제 값을 들어 "그 값은 없다"고 밝힘(2회차 Q-SC04-18: SETUP 없음 — 상태는 IDLE·PM …)                                    # "품목 'HOU'는 원장에 없는 값" — 조건 값이 없다는 사실을 밝힘(정직한 답)
         if guessed:
-            return [f"'없음'의 근거 [R{guessed[-1]}]는 원장에 없는 조건 값으로 난 0행 — 실제 값으로 다시 조회하거나 '조건 값을 확인하지 못했다'고 답해야 함"]
+            return [f"'없음'의 근거 [R{guessed[-1]}]는 {REQUERY_MARKS[0]} — 실제 값으로 다시 조회하거나 '조건 값을 확인하지 못했다'고 답해야 함"]
         if errors:
-            return ["조회가 실패했는데 '없음'으로 답함 — '조회하지 못했다'와 오류를 밝혀야 함"]
+            return [f"{REQUERY_MARKS[1]} — '조회하지 못했다'와 오류를 밝혀야 함"]
         return ["'없음'의 근거인 0행 조회가 없음"]
     if not cited & set(ok_empty):
         return [f"'없음'에 근거 번호 없음 — 0행 조회 [R{ok_empty[-1]}]를 붙여야 함"]

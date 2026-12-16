@@ -80,8 +80,12 @@ EMPTY_NODATA = ("[안내] 답변이 비었고, 아직 성공한 조회가 없습
                 "인자나 도구를 바꿔 다시 조회하세요. 계속 실패하면 '조회하지 못했습니다(오류)'라고 답하세요.")
 FIX = ("[안내] '데이터 없음'으로 답하기 전에: {why} 도구 결과의 columns·suggest·filter_values를 보고 "
        "인자를 고쳐 한 번 더 조회하세요. 성공한 조회가 0행이면 '확인된 데이터가 없습니다[R번호]', 계속 실패하면 '조회하지 못했습니다(오류)'라고 답하세요.")
-RETRY = ("[검사 결과] 답변을 확정할 수 없습니다: {problems}. 도구 결과에 있는 수치만 쓰고, 수치가 있는 문장마다 그 수치가 나온 결과의 [R번호]를 붙여 "
+RETRY = ("[검사 결과] 답변을 확정할 수 없습니다: {problems}. 문제가 된 문장만 고치고, 다른 도구 결과([R번호])로 확인된 내용은 버리지 말고 그대로 답하세요. "
+         "도구 결과에 있는 수치만 쓰고, 수치가 있는 문장마다 그 수치가 나온 결과의 [R번호]를 붙여 "
          "다시 답하세요. 성공한 0행 조회가 근거면 '확인된 데이터가 없습니다[R번호]', 조회가 실패했으면 '조회하지 못했습니다(오류)'라고 답하세요.")
+# 결정 #78-2: 검사가 '다시 조회해야 풀리는 문제'를 찾으면 도구를 남긴 채 한 번 되돌린다(D9의 빈 답 되돌림과 같은 방식)
+REQUERY = ("[검사 결과] 이 답은 확정할 수 없습니다: {problems}. 도구 결과의 columns·suggest·filter_values와 앞선 결과의 실제 값을 보고 "
+           "조건을 고쳐 다시 조회하거나, 다시 조회할 필요가 없으면 그 0행 결과를 근거로 쓰지 말고 다른 도구 결과([R번호])로 확인된 내용만으로 답하세요.")
 FALLBACK = ("확인된 근거로 답변을 확정하지 못했습니다({problems}). 데이터가 없다는 뜻이 아닙니다.{errors} "
             "아래 도구 결과를 직접 확인해 주세요.")
 
@@ -433,6 +437,16 @@ class Pipeline:
                     m["emptied"] = 1 if good else 2                   # 빈 답(실측 6건) → 결과가 있으면 도구 없이 한 번 더
                     msgs += [{"role": "user", "content": EMPTY}]
                     continue
+                if text.strip() and tools is not None and not m.get("requeried") and step < self.s.max_steps - 1:
+                    rq = chk.requery_problems(chk.check(text, turn.sources, question)["problems"])
+                    if rq:
+                        m["requeried"] = 1                         # 결정 #78-2(측정) — 다시 조회로 되돌린 수
+                        turn.drafts.append({"text": text, "problems": rq})
+                        if streamed:
+                            yield {"type": "discard"}
+                            m["ttft_ms"] = None
+                        msgs += [{"role": "assistant", "content": text}, {"role": "user", "content": REQUERY.format(problems="; ".join(rq))}]
+                        continue
                 break
             if streamed:
                 yield {"type": "discard"}                      # 도구 호출 앞의 말은 답변이 아니다

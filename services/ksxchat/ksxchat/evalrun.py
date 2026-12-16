@@ -131,6 +131,41 @@ def key_in(k: str, text: str) -> bool:
     return bool(m) and any(date_in(m.group(1), line) and m.group(2) in line for line in text.splitlines())
 
 
+TIME_RANGE = re.compile(r"(?<![\d\-])((?:\d{4}-)?\d{1,2}-\d{1,2})\s+(\d{1,2}:\d{2})(?::\d{2})?\s*[~∼〜–]\s*"
+                        r"(?:((?:\d{4}-)?\d{1,2}-\d{1,2})\s+)?(\d{1,2}:\d{2})")
+
+
+def range_keys(keys: set[str], text: str) -> set[str]:
+    """결정 #78-3(채점 기준, 컨설턴트 승인 2026-12-16): 시각 키를 구간으로 쓴 답("2026-10-11 09:00 ~ 10:00, 7건")은 그 안의 정답 행을
+    모두 말한 것으로 본다 — 양 끝이 정답 키이고, 구간 안 정답 행 수가 답에 'N건·N개·N회'로 있을 때만(짐작한 넓은 구간은 안 됨).
+    2026-12-16 Q-SC03-07: 원인(R05 단위 오류 격리)까지 맞힌 답이 시각 7개를 하나씩 쓰지 않아 2/7로 오답."""
+    import datetime as dt
+    ts = {}
+    for k in keys:
+        m = re.fullmatch(r"(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::\d{2})?(?:\.\d+)?", k)
+        if m:
+            ts[k] = dt.datetime(*map(int, m.groups()))
+    if not ts:
+        return set()
+    year = min(ts.values()).year
+    out: set[str] = set()
+
+    def at(d: str, hm: str):
+        parts = [int(x) for x in d.split("-")]
+        y, mo, dd = parts if len(parts) == 3 else [year] + parts
+        h, mi = map(int, hm.split(":"))
+        return dt.datetime(y, mo, dd, h, mi)
+    for d1, t1, d2, t2 in TIME_RANGE.findall(text):
+        try:
+            a, b = at(d1, t1), at(d2 or d1, t2)
+        except ValueError:
+            continue
+        inside = [k for k, t in ts.items() if a <= t <= b]
+        if a in ts.values() and b in ts.values() and re.search(rf"(?<![\d.,]){len(inside)}\s*(?:건|개|회|번)", text):
+            out |= set(inside)
+    return out
+
+
 # 사람이 알아보는 이름도 식별 — "CNC가공"(P200)·"다이캐스팅기 1호"(DCM-01). 2026-12-10 컨설턴트 결정(#51): ID가 없더라도
 # 사람이 인지할 수 있는 식별이고 맞는 답이면 정답. 이름은 원장 마스터에서 측정 시작 때 읽는다(name_aliases).
 NAME_SQL = {
@@ -185,7 +220,8 @@ def score(q: dict, final: dict, used: list[str], answers: dict, names: dict | No
         hit_n = sum(_has(x, nums, float(q.get("tol") or 0)) for x in g) / len(g) if g else 1.0
         # 결정 #51: 날짜가 정답 행 가운데 하나뿐이면 날짜만으로도 그 행을 알아본다(gemma4-31b Q-SC04-03 "2026-10-04 … 90분")
         days = [k[:10] for k in keys if re.fullmatch(r"\d{4}-\d{2}-\d{2}T.*", k)]
-        hit_k = sum(key_in(k, text) or any(n in text for n in (names or {}).get(k, ()))
+        spans = range_keys(keys, text)
+        hit_k = sum(k in spans or key_in(k, text) or any(n in text for n in (names or {}).get(k, ()))
                     or (k[:10] in days and days.count(k[:10]) == 1 and date_in(k[:10], text)) for k in keys) / len(keys) if keys else 1.0
         r["recall_num"], r["recall_key"] = round(hit_n, 3), round(hit_k, 3)
         r["answer_ok"] = hit_n >= 0.8 and hit_k >= 0.8
@@ -222,6 +258,7 @@ async def run(plan: str, repo: str, which: str, limit: int | None = None, only: 
         qs = qs[:limit]
     hubs, res = {}, []
     names: dict | None = None
+    before = server_counters(cc)                     # 결정 #78-4: 회차 시작 때의 서버 요청 수·앞부분 캐시 조회 수
     try:
         from .config import hint_fn
         hints = hint_fn(plan, repo)
@@ -254,7 +291,7 @@ async def run(plan: str, repo: str, which: str, limit: int | None = None, only: 
         out(f"  {'OK ' if rec.get('answer_ok') else ('-- ' if rec.get('answer_ok') is None else 'NG ')} {q['id']:<12} "
             f"도구 {'O' if s.get('tool_ok') else 'X'} 검사 {'O' if s['verified'] else 'X'} {rec['total_ms'] / 1000:5.1f}s {' → '.join(used)[:80]}")
     summary = summarize(res, cc.llm.model, which)
-    summary["env"] = measure_env(cc)                  # 원칙 F5: 측정 환경(LLM 서버 버전·지식 연결 설정)을 결과에 남긴다
+    summary["env"] = measure_env(cc, before)          # 원칙 F5: 측정 환경(LLM 서버 버전·지식 연결 설정)을 결과에 남긴다
     report(repo, cfg, summary, res)
     for h in hubs.values():
         await h.close()
@@ -268,8 +305,9 @@ def _pct(xs, p):
     return xs[min(len(xs) - 1, int(round(p / 100 * (len(xs) - 1))))]
 
 
-def measure_env(cc) -> dict:
-    """측정 환경 — vLLM 버전(/version), 질문 연결 설정. 같은 조건끼리만 비교한다(원칙 F5, 결정 #76)."""
+def measure_env(cc, before: dict | None = None) -> dict:
+    """측정 환경 — vLLM 버전(/version), 질문 연결 설정. 같은 조건끼리만 비교한다(원칙 F5, 결정 #76).
+    before(server_counters, 회차 시작 때 읽은 값)가 있으면 결정 #78-4: 앞부분 캐시 사용 여부와 준비 회차(서버를 띄운 뒤 첫 회차)를 남긴다."""
     import urllib.request
     env = {"ground": bool(getattr(cc.settings, "ground", False)), "prefetch": bool(getattr(cc.settings, "prefetch", False)),
            "temperature": cc.llm.temperature}
@@ -279,7 +317,51 @@ def measure_env(cc) -> dict:
             env["server"] = json.load(r).get("version")
     except Exception:  # noqa: BLE001
         env["server"] = None
+    if before is not None:
+        after = server_counters(cc)
+        served, q0, q1 = before.get("requests"), before.get("prefix_queries"), after.get("prefix_queries")
+        env["served_before"] = served
+        env["warmup"] = None if served is None else served < WARMUP_REQUESTS
+        env["prefix_cache"] = None if q0 is None or q1 is None else q1 > q0
     return env
+
+
+# 결정 #78-4(원칙 F5 보강): temperature 0이어도 서버를 띄운 뒤 첫 회차는 답이 크게 다르다 — 2026-12-16 같은 조건 두 회차에서
+# 같은 답 2/24, 그다음 회차끼리는 14/24·21/24(앞부분 캐시가 채워지며 계산 경로가 바뀐 것으로 짐작). 첫 회차는 준비 회차로 표시해 비교에서 뺀다.
+WARMUP_REQUESTS = 20     # 확인용 요청(llmcheck 등) 몇 개만 받은 서버 — 한 회차(27문항)는 요청 80~100개
+
+
+def server_counters(cc) -> dict:
+    """vLLM /metrics에서 처리한 요청 수와 앞부분 캐시 조회 수(버전마다 이름이 달라 이름 일부로 찾는다). 못 읽으면 None."""
+    import urllib.request
+    base = re.sub(r"/v1/?$", "", cc.llm.url.rstrip("/"))
+    try:
+        with urllib.request.urlopen(base + "/metrics", timeout=5) as r:
+            txt = r.read().decode("utf-8", "replace")
+    except Exception:  # noqa: BLE001
+        return {"requests": None, "prefix_queries": None}
+    return parse_counters(txt)
+
+
+def parse_counters(txt: str) -> dict:
+    def total(pat):
+        vals = [float(m.group(1)) for m in re.finditer(rf"^vllm:{pat}(?:{{[^}}]*}})?\s+([0-9.eE+-]+)\s*$", txt, re.M)]
+        return sum(vals) if vals else None
+    req = total(r"request_success_total")
+    pq = total(r"(?:gpu_)?prefix_cache_queries(?:_total)?")
+    return {"requests": None if req is None else int(req), "prefix_queries": pq}
+
+
+def diff_runs(a_path: str, b_path: str) -> dict:
+    """두 평가 결과(jsonl)의 문항별 비교 — 같은 답(답 글·도구 순서가 같음) 수와 정오가 바뀐 문항(원칙 F3·F5, 결정 #78-4)."""
+    def load(p):
+        return {r["id"]: r for r in (json.loads(x) for x in open(p, encoding="utf-8") if x.strip())}
+    a, b = load(a_path), load(b_path)
+    ids = [i for i in a if i in b]
+    same = [i for i in ids if a[i].get("answer") == b[i].get("answer") and a[i].get("used") == b[i].get("used")]
+    flips = [(i, bool(a[i].get("answer_ok")), bool(b[i].get("answer_ok"))) for i in ids if bool(a[i].get("answer_ok")) != bool(b[i].get("answer_ok"))]
+    return {"n": len(ids), "same": len(same), "ok_a": sum(bool(a[i].get("answer_ok")) for i in ids),
+            "ok_b": sum(bool(b[i].get("answer_ok")) for i in ids), "flips": flips}
 
 
 def summarize(res: list[dict], model: str, which: str) -> dict:
@@ -307,7 +389,9 @@ def report(repo: str, cfg, s: dict, res: list[dict]):
     env = s.get("env") or {}
     L = [f"# 평가 실행 — {s['set']} · {s['model']}", "", f"- 항목 {s['n']} · 도구 호출 평균 {s['calls_per_q']}회",
          f"- 측정 환경: vLLM {env.get('server') or '?'} · 질문 연결 {'켬' if env.get('ground') else '끔'} · 근거 먼저 조회 "
-         f"{'켬' if env.get('prefetch') else '끔'} · temperature {env.get('temperature')}", "",
+         f"{'켬' if env.get('prefetch') else '끔'} · temperature {env.get('temperature')}"
+         + {True: " · 앞부분 캐시 켬", False: " · 앞부분 캐시 끔"}.get(env.get("prefix_cache"), "")
+         + (" · ⚠ 준비 회차(서버를 띄운 뒤 첫 회차) — 비교에서 뺌" if env.get("warmup") else ""), "",
          "| 지표 | 값 | 기준 |", "|---|---:|---|",
          f"| 답 일치(자동 채점 가능 항목) | {f(s['answer_ok'], True)} | D-3 |",
          f"| 도구 선택 | {f(s['tool_ok'], True)} | ≥ 90% |",

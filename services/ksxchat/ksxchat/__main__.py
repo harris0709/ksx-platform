@@ -21,7 +21,7 @@ import sys
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="ksxchat")
-    ap.add_argument("cmd", choices=["serve", "ask", "eval", "models", "recheck", "ground"])
+    ap.add_argument("cmd", choices=["serve", "ask", "eval", "models", "recheck", "ground", "evaldiff"])
     ap.add_argument("text", nargs="*")
     ap.add_argument("--plan", default=os.environ.get("S5_PLAN") or "mapping/impix/s9_plan.yaml")
     ap.add_argument("--repo", default=os.getcwd())
@@ -44,6 +44,16 @@ def main(argv=None) -> int:
         from .recheck import run as recheck
         s = asyncio.run(recheck(a.plan, a.repo, a.text))
         print(json.dumps(s, ensure_ascii=False))
+        return 0
+    if a.cmd == "evaldiff":                         # 결정 #78-4: 두 회차의 같은 답 수·정오가 바뀐 문항
+        from .evalrun import diff_runs
+        if len(a.text) != 2:
+            print("evaldiff <결과A.jsonl> <결과B.jsonl>")
+            return 2
+        d = diff_runs(*a.text)
+        print(f"문항 {d['n']} · 같은 답 {d['same']} · 정답 {d['ok_a']} → {d['ok_b']}")
+        for i, x, y in d["flips"]:
+            print(f"  {i:<12} {'OK' if x else 'NG'} → {'OK' if y else 'NG'}")
         return 0
     a.text = " ".join(a.text) if a.text else None
     if a.cmd == "ground" and a.only:

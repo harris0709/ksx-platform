@@ -630,11 +630,6 @@ def test_decision66_questions_use_business_terms():
            for t in [q["question"]] + list(q.get("rubric") or []) for m in src.finditer(t)]
     assert not bad, bad
 
-if __name__ == "__main__":
-    for name, fn in list(globals().items()):
-        if name.startswith("test_"):
-            fn()
-            print("PASS", name)
 
 
 def test_all_eval_items_pass_structure_check():
@@ -645,3 +640,14 @@ def test_all_eval_items_pass_structure_check():
     bad = [(q["id"], m) for name in ("s1", "dev_new", "causal", "isolation", "contract") for q in sets[name]
            if not q.get("retired") for m in EV.check_item(q)]
     assert not bad, bad
+
+
+if __name__ == "__main__":     # 맨 끝에 둔다 — 중간에 두면 그 아래 시험은 스크립트 실행(CI)에서 빠진다(2026-12-16: 아래 시험이 빠져 있었음)
+    import inspect
+    import pathlib
+    import tempfile
+    for name, fn in list(globals().items()):
+        if name.startswith("test_"):
+            kw = {"tmp_path": pathlib.Path(tempfile.mkdtemp())} if "tmp_path" in inspect.signature(fn).parameters else {}
+            fn(**kw)
+            print("PASS", name)

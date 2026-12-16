@@ -444,11 +444,6 @@ def test_decision69_find_inferred_events():
     finally:
         ontology.run_scoped = orig
 
-if __name__ == "__main__":     # 맨 끝에 둔다 — 중간에 두면 그 아래 시험은 스크립트 실행(CI)에서 빠진다
-    for name, fn in list(globals().items()):
-        if name.startswith("test_"):
-            fn()
-            print("PASS", name)
 
 
 def test_s9_6_v17_date_only_end_is_inclusive():
@@ -562,3 +557,14 @@ def test_decision75_ground_particles_and_generic_phrases():
     assert "포장" in ground.terms("최종 포장까지 가는")              # '까지' 조사
     assert all(not p.startswith("사용") for p in ground.phrases("사용 중인 다이캐스팅기 목록"))
     assert "ERP에 없" in ground.phrases("ERP에 없는 제조오더 번호")
+
+
+if __name__ == "__main__":     # 맨 끝에 둔다 — 중간에 두면 그 아래 시험은 스크립트 실행(CI)에서 빠진다(2026-12-16: 아래 시험이 빠져 있었음)
+    import inspect
+    import pathlib
+    import tempfile
+    for name, fn in list(globals().items()):
+        if name.startswith("test_"):
+            kw = {"tmp_path": pathlib.Path(tempfile.mkdtemp())} if "tmp_path" in inspect.signature(fn).parameters else {}
+            fn(**kw)
+            print("PASS", name)
