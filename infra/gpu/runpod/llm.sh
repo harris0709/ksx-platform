@@ -11,18 +11,21 @@ hf=$(echo "$line" | cut -f2); args=$(echo "$line" | cut -f3)
 # 측정 환경 고정(원칙 F5, 결정 #76): vLLM 버전을 고정한다 — 전에는 "vllm>=0.27.1"이라 새 Pod마다 그날의 최신이 깔려
 # 같은 코드·같은 문항에서 결과가 바뀌었다(2026-12-15 Q-SC04-06: 프롬프트·사전 동일, 08:32까지 4/4 → 09:10부터 0/4).
 VLLM_VERSION=${VLLM_VERSION:-0.35.0}
-have=$([ -x /workspace/venv-vllm/bin/python ] && /workspace/venv-vllm/bin/python -c "import vllm; print(vllm.__version__)" 2>/dev/null || echo none)
+# 가상환경 위치(결정 #81): /workspace가 네트워크 저장소(RunPod network volume, mfs)면 작은 파일 수만 개를 쓰는 pip 설치가 매우 느리다
+# → VLLM_VENV=/root/venv-vllm(컨테이너 로컬 디스크 — Pod를 멈추면 지워져 다음에 다시 설치)로 바꿀 수 있다. 모델(HF_HOME)은 볼륨 그대로.
+V=${VLLM_VENV:-/workspace/venv-vllm}
+have=$([ -x $V/bin/python ] && $V/bin/python -c "import vllm; print(vllm.__version__)" 2>/dev/null || echo none)
 if [ "$have" != "$VLLM_VERSION" ]; then
   echo "[llm] vLLM $VLLM_VERSION 설치(현재: $have — 5~10분)"
-  [ -x /workspace/venv-vllm/bin/python ] || python3 -m venv /workspace/venv-vllm
-  /workspace/venv-vllm/bin/pip install -q -U pip
-  /workspace/venv-vllm/bin/pip install -q "vllm==$VLLM_VERSION"
+  [ -x $V/bin/python ] || python3 -m venv $V
+  $V/bin/pip install -q -U pip
+  $V/bin/pip install -q "vllm==$VLLM_VERSION"
 fi
 # FlashInfer는 KV 8비트 등 일부 조합의 커널을 처음 쓸 때 JIT로 빌드한다 — ninja가 PATH에 있어야 한다
 # (⑥ 2026-12-10 RTX 6000 Ada·vLLM 0.35.0 qwen3.8-27b: "No such file or directory: 'ninja'"로 KV 캐시 초기화 실패)
-[ -x /workspace/venv-vllm/bin/ninja ] || /workspace/venv-vllm/bin/pip install -q ninja
-export PATH="/workspace/venv-vllm/bin:$PATH"
-/workspace/venv-vllm/bin/python -c "import vllm, torch; print('[llm] vllm', vllm.__version__, 'torch', torch.__version__, torch.cuda.get_device_name(0))"
+[ -x $V/bin/ninja ] || $V/bin/pip install -q ninja
+export PATH="$V/bin:$PATH"
+$V/bin/python -c "import vllm, torch; print('[llm] vllm', vllm.__version__, 'torch', torch.__version__, torch.cuda.get_device_name(0))"
 pkill -f "vllm serve" 2>/dev/null || true; sleep 3
 # 디스크 확인(결정 #81, 2026-12-16): /workspace가 컨테이너 디스크 50GB뿐이라 gpt-oss-120b(약 65GB)를 36GB까지 받고
 # "Engine core initialization failed"로만 멈췄다 — 받기 전에 모델 크기(models.tsv 4열, GB)와 남은 공간을 대조해 바로 알린다.
@@ -38,7 +41,7 @@ if [ "${PREFIX_CACHE:-1}" = "0" ]; then PC=--no-enable-prefix-caching; else PC=-
 MEM=${GPU_MEM:-0.80}      # 같은 GPU의 임베딩·재정렬(tei_compat, 약 3GB)을 위해 20% 남긴다
 # 문맥 32k(④ 실측 2026-12-01: 16k에서 문서 검색 5회로 초과). 큰 모델·작은 GPU에서 KV가 모자라면 MAX_LEN=16384로
 echo "[llm] $key = $hf  ($args) · 앞부분 캐시 $([ "$PC" = --enable-prefix-caching ] && echo 켬 || echo 끔)"
-nohup env HF_HOME="$HF_HOME" /workspace/venv-vllm/bin/vllm serve "$hf" --served-model-name "$key" --host 127.0.0.1 --port 8000 \
+nohup env HF_HOME="$HF_HOME" $V/bin/vllm serve "$hf" --served-model-name "$key" --host 127.0.0.1 --port 8000 \
   --max-model-len "${MAX_LEN:-32768}" --gpu-memory-utilization "$MEM" --enable-auto-tool-choice $PC \
   --max-num-seqs "${MAX_SEQS:-16}" $args > "$W/llm.log" 2>&1 &
 # 유휴 자동 정지와 함께: LLM 요청이 있으면 last_request를 갱신한다(임베딩 요청만 보던 것을 보완)

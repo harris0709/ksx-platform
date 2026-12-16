@@ -1347,7 +1347,7 @@ def test_decision78_llm_sh_prefix_cache_switch():
     s = open(os.path.join(ROOT, "infra/gpu/runpod/llm.sh"), encoding="utf-8").read()
     g = open(os.path.join(ROOT, "infra/gpu/runpod/gpu.sh"), encoding="utf-8").read()
     assert 'PREFIX_CACHE:-1}" = "0" ]; then PC=--no-enable-prefix-caching' in s and "--enable-auto-tool-choice $PC" in s
-    assert "PREFIX_CACHE=${PREFIX_CACHE:-1} bash /workspace/ksx-gpu/llm.sh" in g
+    assert "PREFIX_CACHE=${PREFIX_CACHE:-1} VLLM_VENV=${VLLM_VENV:-/workspace/venv-vllm} bash /workspace/ksx-gpu/llm.sh" in g   # #81 가상환경 위치
 
 
 def test_decision79_listing_exemption_needs_row_value_in_each_none_sentence():
