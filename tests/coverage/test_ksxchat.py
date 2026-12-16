@@ -1194,7 +1194,52 @@ def test_decision76_measure_env_recorded():
     # 원칙 F5: 측정 환경(LLM 서버 버전·질문 연결)을 결과에 남긴다 — 서버가 없으면 None
     from types import SimpleNamespace
     from ksxchat.evalrun import measure_env
-    cc = SimpleNamespace(settings=SimpleNamespace(ground=True), llm=SimpleNamespace(url="http://127.0.0.1:9/v1", temperature=0.0))
-    assert measure_env(cc) == {"ground": True, "temperature": 0.0, "server": None}
+    cc = SimpleNamespace(settings=SimpleNamespace(ground=True, prefetch=False), llm=SimpleNamespace(url="http://127.0.0.1:9/v1", temperature=0.0))
+    assert measure_env(cc) == {"ground": True, "prefetch": False, "temperature": 0.0, "server": None}
     sh = open(os.path.join(ROOT, "infra/gpu/runpod/llm.sh"), encoding="utf-8").read()
     assert 'VLLM_VERSION=${VLLM_VERSION:-0.35.0}' in sh and '"vllm==$VLLM_VERSION"' in sh and 'install -q "vllm>=' not in sh
+
+
+def test_decision77_plan_prefetch_general_rules():
+    # 결정 #77: 원장에서 사라진 사실(격리·참조 비움·참조 바꿈)의 정제 결정만, 질문 개체·구절로 연결된 것만; 추론 사건은 사건 이름이 맞은 것만
+    from ksxchat.pipeline import plan_prefetch
+    schemas = {"ksx-ledger": {"get_cleansing_history": {}}, "ksx-ontology": {"find_inferred_events": {}}}
+    row = {"cleansing": [{"rule_id": "R05", "action": "quarantine", "why": "개체: LKT-02"},
+                         {"rule_id": "R04", "action": "nullify_orphan", "why": "구절: ERP에 없"},
+                         {"rule_id": "R07", "action": "correct", "why": "구절: 완공 양품"},       # 보정 — 원장에 고친 값이 있음
+                         {"rule_id": "R01", "action": "dedupe", "why": "개체: EWP-A100"},
+                         {"rule_id": "R02", "action": "quarantine", "why": "말: 품목, 자품목"}],   # 낱말 일치는 뺌
+           "inferred_events": [{"rule_id": "R-031", "why": "사건 이름: 보류, 출하, 입고"},
+                               {"rule_id": "R-020", "why": "연결된 개체가 대상"}]}
+    got = [(t, a["rule"]) for _, t, a, _ in plan_prefetch(row, schemas)]
+    assert got == [("get_cleansing_history", "R05"), ("get_cleansing_history", "R04"), ("find_inferred_events", "R-031")]
+    assert plan_prefetch(row, {}) == []                                   # 도구가 없으면 아무것도
+
+
+def test_decision77_prefetch_runs_before_model_and_is_citable():
+    import asyncio
+    from ksxchat.pipeline import Pipeline, Settings
+
+    class GHub(_Hub):
+        schemas = {**_Hub.schemas, "ksx-ontology": {"ground_question": {"inputSchema": {"type": "object", "x-internal": True}}},
+                   "ksx-ledger": {"get_cleansing_history": {"name": "get_cleansing_history", "description": "c", "inputSchema": {"type": "object"}}}}
+
+        async def call(self, srv, tool, args):
+            self.calls.append((srv, tool, args))
+            if tool == "ground_question":
+                return {"rows": [{"entities": [], "cleansing": [{"rule_id": "R05", "action": "quarantine", "why": "개체: LKT-02"}]}],
+                        "provenance": {"text": "· 정제 결정: R05"}}
+            return {"rows": [{"rule_id": "R05", "value": 1083}], "provenance": {}}
+
+    llm, hub = _LLM(["격리된 스파이크 값 1083이 있습니다[R1]."]), GHub()
+    p = Pipeline(llm, hub, {"enterprise": "IMPIX", "site": "HQ", "plants": ["P1"]}, "2026-10-20 23:50",
+                 Settings(hints=False, log_dir="/tmp/ksxchat-test", prefetch=True), ROOT)
+
+    async def go():
+        return [ev async for ev in p.run("LKT-02 누설량 스파이크")]
+    fin = asyncio.run(go())[-1]
+    assert ("ksx-ledger", "get_cleansing_history", {"rule": "R05"}) in hub.calls
+    first = llm.seen[0][0]
+    assert first[-1]["role"] == "tool" and first[-1]["content"].startswith("[R1] ksx-ledger.get_cleansing_history 결과(질문과 이어진 근거")
+    assert "[질문 연결" not in first[0]["content"]                       # 글 칸은 ground=False면 넣지 않음
+    assert fin["verified"] and fin["metrics"]["prefetch"] == ["get_cleansing_history:R05:1"]

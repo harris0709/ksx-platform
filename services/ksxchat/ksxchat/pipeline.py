@@ -20,7 +20,7 @@ from dataclasses import dataclass, field
 import yaml
 
 from . import check as chk
-from .hub import openai_tools, split_fn
+from .hub import fn_name, openai_tools, split_fn
 from .dictionary import get_dictionary
 from .llm import LLM, LLMError
 
@@ -105,6 +105,8 @@ class Settings:
     dict_chars: int = 7000
     ground: bool = False              # 질문 연결(결정 #75 P1) — 원장 개체·KS X 9101 관계·SOP·추론·정제를 지시에. KSX_GROUND=1로 켬
     ground_chars: int = 3000
+    prefetch: bool = False            # 근거 먼저 조회(결정 #77, P2 수정안) — 연결된 근거 출처를 시스템이 조회해 [R] 결과로. KSX_PREFETCH=1
+    prefetch_max: int = 3
 
     @classmethod
     def from_plan(cls, raw: dict) -> "Settings":
@@ -114,6 +116,10 @@ class Settings:
             s.ground = True
         elif os.environ.get("KSX_GROUND") in ("0", "false", "off"):
             s.ground = False
+        if os.environ.get("KSX_PREFETCH") in ("1", "true", "on"):
+            s.prefetch = True
+        elif os.environ.get("KSX_PREFETCH") in ("0", "false", "off"):
+            s.prefetch = False
         return s
 
 
@@ -139,6 +145,26 @@ def step_entry(step, tools_offered: bool, msg: dict | None, meta: dict) -> dict:
             "content_chars": len((msg or {}).get("content") or ""), "calls": len((msg or {}).get("tool_calls") or []),
             "reasoning_chars": (meta or {}).get("reasoning_chars", 0), "reasoning_tokens": det.get("reasoning_tokens"),
             "completion_tokens": u.get("completion_tokens")}
+
+
+PREFETCH_CLEANSING = {"quarantine", "nullify_orphan", "replace_orphan"}   # 원장에서 사라지거나 바뀐 원천 사실 — 정제 기록에만 있다
+
+
+def plan_prefetch(row: dict, schemas: dict) -> list[tuple]:
+    """질문 연결 결과 → 시스템이 먼저 조회할 근거(결정 #77). 일반 규칙:
+    - 정제 결정: 원장에서 사라진 사실(격리·참조 비움·삭제)만 — 그 사실은 정제 기록에만 있어 원장 조회로는 '없음'이 된다.
+      보정·중복 정리(correct·dedupe)는 원장에 고친 값이 남아 있으니 가져오지 않는다. 질문의 개체·구절로 연결된 것만(낱말 일치는 뺌).
+    - 추론 사건: 사건 이름이 질문 말과 맞은 규칙만 — 대상 개체만 겹친 사건(스펙아웃 등)은 질문과 무관할 수 있다."""
+    out = []
+    if "get_cleansing_history" in schemas.get("ksx-ledger", {}):
+        for c in row.get("cleansing") or []:
+            if c.get("action") in PREFETCH_CLEANSING and str(c.get("why", "")).startswith(("개체", "구절")):
+                out.append(("ksx-ledger", "get_cleansing_history", {"rule": c["rule_id"]}, f"정제 결정 {c['rule_id']}"))
+    if "find_inferred_events" in schemas.get("ksx-ontology", {}):
+        for e in row.get("inferred_events") or []:
+            if str(e.get("why", "")).startswith("사건 이름"):
+                out.append(("ksx-ontology", "find_inferred_events", {"rule": e["rule_id"]}, f"추론 사건 {e['rule_id']}"))
+    return out
 
 
 def route_server(schemas: dict, srv: str, tool: str) -> str:
@@ -281,14 +307,15 @@ class Pipeline:
             linked, dic = [], ""
             turn.trace.append({"dictionary_error": str(e)[:200]})
         m["dictionary"] = linked
-        grounded = ""
-        if self.s.ground and "ground_question" in self.hub.schemas.get("ksx-ontology", {}):
+        grounded, grow = "", None
+        if (self.s.ground or self.s.prefetch) and "ground_question" in self.hub.schemas.get("ksx-ontology", {}):
             try:                                               # 결정 #75 P1: 구축한 자산 전체로 질문 연결(실패해도 계속)
                 g = await self.hub.call("ksx-ontology", "ground_question",
                                         {"question": question, "values": [x[2:].split("(")[0] for x in hints if x.startswith("값 ")]})
                 if "error" not in g and g.get("rows"):
                     row, prov = g["rows"][0], g.get("provenance") or {}
-                    grounded = (prov.get("text") or "")[: self.s.ground_chars]
+                    grow = row
+                    grounded = (prov.get("text") or "")[: self.s.ground_chars] if self.s.ground else ""
                     m["ground"] = {"entities": [f"{e['label']}:{e['id']}" for e in row.get("entities") or []][:30],
                                    "documents": [d["doc_id"] for d in row.get("documents") or []],
                                    "events": [e["rule_id"] for e in row.get("inferred_events") or []],
@@ -299,6 +326,31 @@ class Pipeline:
         yield {"type": "hints", "nouns": hints, "dictionary": linked, "ground": m.get("ground")}
         msgs = [{"role": "system", "content": self.system(hints, dic, grounded)}] + (history or []) + [{"role": "user", "content": question}]
         text, final_meta, seen, ok = "", {}, {}, {}
+        if self.s.prefetch and grow:
+            # 결정 #77(P2 수정안, 원칙 H3): 연결된 근거 출처를 시스템이 먼저 조회해 도구 결과([R1]…)로 넣는다 — 지시문의 글로 준
+            # 지식은 20b가 행동으로 옮기지 않았다(P1 측정: 연결 켬 12·11 / 끔 12·12). 모델은 받은 결과로 답하고 더 조회할 수 있다.
+            calls = plan_prefetch(grow, self.hub.schemas)[: self.s.prefetch_max]
+            if calls:
+                tcs = [{"id": f"pre{i}", "type": "function", "function": {"name": fn_name(srv, tool), "arguments": json.dumps(args, ensure_ascii=False)}}
+                       for i, (srv, tool, args, _) in enumerate(calls)]
+                msgs.append({"role": "assistant", "content": None, "tool_calls": tcs})
+                m["prefetch"] = []
+                for tc, (srv, tool, args, why) in zip(tcs, calls):
+                    yield {"type": "tool_call", "n": len(turn.sources) + 1, "server": srv, "tool": tool, "args": args, "prefetch": why}
+                    t1 = time.time()
+                    out = await self.hub.call(srv, tool, args)
+                    m["tools_ms"] += int((time.time() - t1) * 1000)
+                    src = {"n": len(turn.sources) + 1, "server": srv, "tool": tool, "args": args, "rows": out.get("rows") or [],
+                           "provenance": out.get("provenance"), "error": out.get("error"), "truncated": out.get("truncated"),
+                           "ms": out.get("elapsed_ms"), "prefetch": why}
+                    turn.sources.append(src)
+                    seen[json.dumps([srv, tool, args], sort_keys=True, ensure_ascii=False)] = src["n"]
+                    m["prefetch"].append(f"{tool}:{args.get('rule')}:{len(src['rows'])}")
+                    yield {"type": "tool_result", **{k: src[k] for k in ("n", "server", "tool", "error", "truncated", "ms")},
+                           "row_count": len(src["rows"]), "rows": src["rows"][:SHOW_ROWS], "provenance": src["provenance"]}
+                    msgs.append({"role": "tool", "tool_call_id": tc["id"],
+                                 "content": f"[R{src['n']}] {srv}.{tool} 결과(질문과 이어진 근거 — {why}): "
+                                            + chk.compact(out, self.s.max_rows, self.s.max_chars)})
         for step in range(self.s.max_steps + 3):           # +2: 도구 없이 답함·빈 답 되돌림 각 한 번
             tools = self.tools if step < self.s.max_steps and m.get("emptied") != 1 else None   # 마지막 단계는 도구 없이
             if tools is None and step >= self.s.max_steps and turn.sources and not m.get("last"):

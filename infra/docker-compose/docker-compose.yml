@@ -461,6 +461,7 @@ services:
       KSX_LLM_URL: ${KSX_LLM_URL:-http://host.docker.internal:8000/v1}
       KSX_LLM_MODEL: ${KSX_LLM_MODEL:-gpt-oss-20b}
       KSX_GROUND: ${KSX_GROUND:-0}          # 질문 연결(결정 #75 P1) — KSX_GROUND=1 docker compose … 로 켬
+      KSX_PREFETCH: ${KSX_PREFETCH:-0}      # 근거 먼저 조회(결정 #77) — KSX_PREFETCH=1 docker compose … 로 켬
       KSX_KC_INTERNAL: http://keycloak:8080
     extra_hosts:
       - "host.docker.internal:host-gateway"
