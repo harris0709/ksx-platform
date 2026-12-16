@@ -8,11 +8,15 @@ key="${1:?모델 키(models.tsv)}"
 line=$(awk -F'\t' -v k="$key" '$1==k' "$W/models.tsv")
 [ -n "$line" ] || { echo "[llm] models.tsv에 $key 없음:"; grep -v '^#' "$W/models.tsv" | cut -f1; exit 2; }
 hf=$(echo "$line" | cut -f2); args=$(echo "$line" | cut -f3)
-if [ ! -x /workspace/venv-vllm/bin/vllm ]; then
-  echo "[llm] vLLM 가상환경 만들기(처음 1회, 5~10분)"
-  python3 -m venv /workspace/venv-vllm
+# 측정 환경 고정(원칙 F5, 결정 #76): vLLM 버전을 고정한다 — 전에는 "vllm>=0.27.1"이라 새 Pod마다 그날의 최신이 깔려
+# 같은 코드·같은 문항에서 결과가 바뀌었다(2026-12-15 Q-SC04-06: 프롬프트·사전 동일, 08:32까지 4/4 → 09:10부터 0/4).
+VLLM_VERSION=${VLLM_VERSION:-0.35.0}
+have=$([ -x /workspace/venv-vllm/bin/python ] && /workspace/venv-vllm/bin/python -c "import vllm; print(vllm.__version__)" 2>/dev/null || echo none)
+if [ "$have" != "$VLLM_VERSION" ]; then
+  echo "[llm] vLLM $VLLM_VERSION 설치(현재: $have — 5~10분)"
+  [ -x /workspace/venv-vllm/bin/python ] || python3 -m venv /workspace/venv-vllm
   /workspace/venv-vllm/bin/pip install -q -U pip
-  /workspace/venv-vllm/bin/pip install -q "vllm>=0.27.1"
+  /workspace/venv-vllm/bin/pip install -q "vllm==$VLLM_VERSION"
 fi
 # FlashInfer는 KV 8비트 등 일부 조합의 커널을 처음 쓸 때 JIT로 빌드한다 — ninja가 PATH에 있어야 한다
 # (⑥ 2026-12-10 RTX 6000 Ada·vLLM 0.35.0 qwen3.8-27b: "No such file or directory: 'ninja'"로 KV 캐시 초기화 실패)

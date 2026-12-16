@@ -1188,3 +1188,13 @@ def test_decision75_ground_block_in_system_prompt():
     finally:
         del os.environ["KSX_GROUND"]
     assert Settings.from_plan({}).ground is False
+
+
+def test_decision76_measure_env_recorded():
+    # 원칙 F5: 측정 환경(LLM 서버 버전·질문 연결)을 결과에 남긴다 — 서버가 없으면 None
+    from types import SimpleNamespace
+    from ksxchat.evalrun import measure_env
+    cc = SimpleNamespace(settings=SimpleNamespace(ground=True), llm=SimpleNamespace(url="http://127.0.0.1:9/v1", temperature=0.0))
+    assert measure_env(cc) == {"ground": True, "temperature": 0.0, "server": None}
+    sh = open(os.path.join(ROOT, "infra/gpu/runpod/llm.sh"), encoding="utf-8").read()
+    assert 'VLLM_VERSION=${VLLM_VERSION:-0.35.0}' in sh and '"vllm==$VLLM_VERSION"' in sh and 'install -q "vllm>=' not in sh
