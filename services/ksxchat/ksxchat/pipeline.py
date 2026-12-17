@@ -579,6 +579,8 @@ class Pipeline:
         turn.metrics = m
         self._log(turn)
         return {"type": "final", "answer": turn.answer, "verified": turn.verified, "check": turn.check, "metrics": m,
+                # 결정 #91: 버린 초안을 평가에도 — 없으면 '검사·흐름 오판'(E5) 계수가 늘 0이었다(대화 기록에만 있었음)
+                "drafts": [{"text": d["text"][:4000], "problems": d["problems"]} for d in turn.drafts],
                 "sources": [{k: s[k] for k in ("n", "server", "tool", "args", "error", "provenance")} | {"row_count": len(s["rows"])}
                             for s in turn.sources]}
 

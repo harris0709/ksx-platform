@@ -1632,6 +1632,23 @@ def test_decision89_period_rule_and_views():
     assert any("검사 실적" in x for x in d.rules(["ProductionPerformanceQuality"]))
 
 
+def test_decision91_scorer_and_flow_fixes():
+    """결정 #91(원칙 E5): 44건 재측정에서 찾은 시스템 결함 — 정답을 틀림으로 만든 채점·흐름."""
+    from ksxchat import evalrun as ev, check as chk
+    assert ev.NONE_LEAD.search(ev.lead("**2026년 11월 생산계획은 원장에 아직 없습니다.** 11월 계획을 찾았지만 결과가 없었습니다."))
+    assert not ev.NONE_LEAD.search(ev.lead("가격은 확인할 수 없습니다. 열이 없습니다."))       # '…할 수 없다'는 보류
+    assert ev.ABSTAIN_LEAD.search("금형 교체 주기는 조회한 문서와 원장에서 확인하지 못했습니다.")
+    src = [{"n": 1, "tool": "sql_query", "rows": [{"n": 8}], "provenance": {},
+            "args": {"sql": 'select count(*) from ksx."ProductionPerformance" p join ext."ProductionPerformanceExt" e using ("ProductionPerformanceID") '
+                            'join ksx."ProductionPerformanceQuality" q using ("ProductionPerformanceID") where e."InspectionQuantity" > 0'}}]
+    src[0]["server"] = "ksx-ledger"
+    assert chk.defect_view_problems("불량률 3%를 넘은 검사 건수는?", "검사 불량률이 3%를 넘은 검사는 8건입니다[R1].", src) == []
+    fin, _, _ = _run([("ksx_kpi__get_kpi", {"kpi": "QM05"}), "P100 PPM은 4,444입니다[R1].", "P100 PPM은 3,125입니다[R1]."])
+    assert "drafts" in fin and fin["drafts"] and "4,444" in fin["drafts"][0]["text"]     # 평가의 E5 계수가 초안을 본다
+    src = open(os.path.join(ROOT, "services/ksxchat/ksxchat/evalrun.py"), encoding="utf-8").read()
+    assert '"limit": 1000' in src and '"limit": 5000' not in src                          # 도구 최대 1000(이름 별칭)
+
+
 if __name__ == "__main__":     # 맨 끝에 둔다 — 중간에 두면 그 아래 시험은 스크립트 실행(CI)에서 빠진다(2026-12-16: 아래 시험이 빠져 있었음)
     import inspect
     import pathlib

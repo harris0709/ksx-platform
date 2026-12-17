@@ -1029,6 +1029,7 @@ def inventory_view_problems(question: str, text: str, sources: list[dict]) -> li
 DEFECT_Q = re.compile(r"불량")
 DEFECT_TYPE_Q = re.compile(r"유형|종류|코드별|어떤\s*불량|무슨\s*불량|원인별")
 DEFECT_CODE = re.compile(r"[A-Z]{2,4}-[A-Z]{3}\b")
+INSP_DEF = re.compile(r'"InspectionQuantity"')         # 검사 실적 = 검사수량이 기록된 생산실적(결정 #89 ⑥)
 TYPE_FILTER = re.compile(r'"DefectType\w*Code"\s*(?:=|IN\b|LIKE)', re.I)
 
 
@@ -1045,6 +1046,8 @@ def defect_view_problems(question: str, text: str, sources: list[dict]) -> list[
     # 결정 #85-S5: 특정 불량 유형을 묻는 질문(유형으로 거른 조회·코드를 든 질문)은 유형별 기록이 맞는 근거 — 총계 규칙 대상 아님
     # (2026-12-17 Claude D-SC05-09 기공 LOT·D-SC05-14 스크래치 날짜·D-SC05-16 FUNC-NOP LOT)
     typed = DEFECT_CODE.search(q) or any(TYPE_FILTER.search(str((s.get("args") or {}).get("sql") or "")) for s in srcs)
+    if any(INSP_DEF.search(str((s.get("args") or {}).get("sql") or "")) for s in srcs):
+        return []          # 결정 #91: '검사 실적' 정의(검사수량 대비 유형별 불량 합, #89 ⑥)를 쓴 답 — 회사 정의가 이 규칙보다 앞선다
     if not DEFECT_TYPE_Q.search(q) and not typed and used and "ProductionPerformanceQuality" in used and "OperationEnd" not in used:
         out.append("불량 총계를 유형별 기록 합으로 답함 — 총계는 완공 불량(OperationEnd)이 기준(defect_breakdown)")
     unknown = any(r.get("불량코드명") == "유형 미상" for s in srcs if s.get("tool") == "defect_breakdown" for r in s.get("rows") or [])

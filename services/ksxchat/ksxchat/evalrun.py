@@ -179,10 +179,12 @@ NAME_SQL = {
 
 # 결정 #85-C1(원칙 C3 보강): 답 보류는 결론(첫 문장)이 '확인·산출할 수 없다'고 밝힌 답 — 뒤에 참고 수치를 붙여도 보류다
 # (2026-12-17 Claude: D-SC01-19 "구매 가격은 조회한 데이터로 확인되지 않습니다" 등 5건이 참고 수치 때문에 오답 처리)
-ABSTAIN_LEAD = re.compile(r"확인되지\s*않|확인할\s*수\s*없|구할\s*수\s*없|알\s*수\s*없|산출할\s*수\s*없|조회하지\s*못|"
+ABSTAIN_LEAD = re.compile(r"확인되지\s*않|확인할\s*수\s*없|구할\s*수\s*없|알\s*수\s*없|산출할\s*수\s*없|조회하지\s*못|확인하지\s*못|찾지\s*못|"
                           r"(?:등록|기록|수집)되어\s*있지\s*않|(?:등록|기록|수집)되지\s*않|없어서[^.]{0,40}(?:확인|알|구할)|데이터가\s*없")
 # 결정 #85-C2: 정답이 '없음'인 질문에 결론부터 부정한 답("**아니요.** …", "**없습니다.**", "…LOT도 없습니다")
-NONE_LEAD = re.compile(r"^\W*(?:아니요|아니오|없습니다|없음|0\s*(?:건|개|회|대|명))|(?:LOT|로트|설비|오더|건|대상|이력|기록)도\s*없(?:습니다|음)")
+# 결정 #91: 결론 문장의 서술어가 '없다'인 답("11월 생산계획은 원장에 아직 없습니다.")도 '없음' — '…할 수 없습니다'(보류)는 아님
+NONE_LEAD = re.compile(r"^\W*(?:아니요|아니오|없습니다|없음|0\s*(?:건|개|회|대|명))|(?:LOT|로트|설비|오더|건|대상|이력|기록)도\s*없(?:습니다|음)"
+                       r"|(?<!수 )(?<!수)없(?:습니다|음)\W*$")
 
 
 def lead(text: str) -> str:
@@ -197,8 +199,11 @@ async def name_aliases(hub) -> dict[str, set[str]]:
     out: dict[str, set[str]] = {}
     for sql in NAME_SQL.values():
         try:
-            r = await hub.call("ksx-ledger", "sql_query", {"sql": sql, "limit": 5000})
+            r = await hub.call("ksx-ledger", "sql_query", {"sql": sql, "limit": 1000})   # 결정 #91: 도구 최대 1000 — 5000이면 인자 오류로 이름이 하나도 안 읽혔다(C1 미적용)
         except Exception:  # noqa: BLE001
+            continue
+        if (r or {}).get("error"):
+            print(f"  ⚠ 이름 별칭 조회 실패({(r['error'] or {}).get('message', '')[:80]}) — ID로만 채점")
             continue
         for row in (r or {}).get("rows") or []:
             i, n = str(row.get("id") or "").strip(), str(row.get("nm") or "").strip()
