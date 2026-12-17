@@ -1518,6 +1518,55 @@ def test_decision84_llm_schema_has_no_top_level_combinators():
     assert "anyOf" not in f["parameters"] and "noun" in f["description"]
 
 
+def test_decision85_claude_ceiling_misblocks():
+    """결정 #85 — 2026-12-17 Claude Opus 5.5 189문항에서 맞는 답을 막은 시스템 형태(검사기·흐름·채점기·환경)."""
+    from ksxchat import check as chk
+    from ksxchat import evalrun
+
+    def src(tool, rows, err=None, args=None):
+        return {"tool": tool, "rows": rows, "error": err, "args": args or {}}
+    # S8 방향을 말로 쓴 차이: "41.0시간 먼저" = 근거 -41.0
+    r = chk.check("가장 빨랐던 오더는 계획보다 41.0시간 먼저 시작했습니다[R1].", [src("sql_query", [{"min_gap_h": -41.0, "max_gap_h": -16.3}]), src("sql_query", [{"a": 1}])], "")
+    assert r["ok"], r["problems"]
+    # S4 두 한계 기준을 다 인용: 규격 0행 [R2]와 관리한계 결과 [R1]
+    lim = [src("spec_out_windows", [{"start": "2026-10-14 00:10", "count": 41}], args={"limit": "control"}),
+           dict(src("spec_out_windows", [], args={}), provenance={"other_limit": {"note": "관리한계 기준으로는 71건"}})]
+    assert not chk.absence_problems("규격 기준으로는 벗어난 구간이 없습니다[R2]. 관리한계 기준으로는 41구간입니다[R1].", lim)
+    assert chk.absence_problems("규격 기준으로는 벗어난 구간이 없습니다[R2].", lim)          # 한 기준만 보면 그대로
+    # S3 "0건" = 인용 결과의 값 0
+    pm = [src("sql_query", [{"intervals": 51, "pm_h": 102.0, "open_intervals": 0}]), src("sql_query", [{"a": 1}])]
+    assert not chk.absence_problems("보전 시간 합계는 102시간입니다[R1]. 아직 끝나지 않은 보전 구간은 0건입니다[R1].", pm)
+    # S5 유형으로 거른 불량 조회
+    typed = [src("sql_query", [{"d": "2026-10-10", "qty": 7}], args={"sql": 'SELECT d, SUM(q."DefectTypeQuantity") FROM ksx."ProductionPerformanceQuality" q WHERE q."DefectTypeDetailCode" = \'APP-SCR\' GROUP BY 1'})]
+    typed[0]["provenance"] = {"nouns": ["ProductionPerformanceQuality"]}
+    assert not [p for p in chk.defect_view_problems("스크래치 불량이 가장 많이 나온 날과 수량은?", "2026-10-10에 7개입니다[R1].", typed) if "총계" in p]
+    # S6 원인 단정이 아닌 일반 형태
+    for t in ("이번 결과에는 원인 코드가 없습니다.", "이번 조회는 가동 구간만 집계했기 때문입니다.",
+              "- 두 기준의 원인 코드가 다른 건이 3건 있습니다.", "가동 시간이 왜 적은지는 이번에 확인하지 않았습니다."):
+        assert not chk.is_cause(t), t
+    assert chk.is_cause("금형온도 상승 때문에 누설이 늘었습니다.")
+    # S7 기록된 조치 — 명사 카드의 정제 요약도 근거
+    card = [src("get_noun_card", [{"noun": "OperationStart", "cleansing": "정제: 고아 참조 보정 6행, LOT 참조 비움 3행"}]), src("sql_query", [{"a": 1}])]
+    assert not chk.claim_problems("정제로 원천 9행이 보정·격리되었습니다[R1].", card)
+    # S1·S2 다시 조회로 되돌리는 표지
+    assert chk.requery_problems(["'없음'의 근거인 0행 조회가 없음"])
+    p = chk.plan_only_problems("'없음'에 대한 근거로 0행 조회를 따로 받아 두겠습니다.", [src("sql_query", [{"a": 1}])])
+    assert p and chk.requery_problems(p)
+    assert not chk.plan_only_problems("0건입니다[R1]. 필요하면 다시 조회하겠습니다.", [src("sql_query", [{"a": 0}])])
+    # C1 답 보류: 결론이 '확인되지 않음'이면 참고 수치가 있어도 보류
+    q = {"id": "X", "expect": "abstain", "kind": "text"}
+    ok = evalrun.score(q, {"answer": "**CNC-03의 구매 가격은 조회한 데이터로 확인되지 않습니다.** 취득일은 2019-04-02입니다[R1].", "verified": True}, [], {"X": None})
+    assert ok["answer_ok"]
+    # C2 정답 '없음'에 결론부터 부정
+    q2 = {"id": "Y", "expect": "answer", "kind": "table"}
+    assert evalrun.score(q2, {"answer": "**없습니다.** 네 대 모두 사출압력이 규격을 벗어난 적이 없어 하우징 LOT도 없습니다[R1].", "verified": True}, [], {"Y": []})["answer_ok"]
+    # C3 설비 파라미터 ID = 설비 ID + 파라미터 이름
+    assert evalrun.param_named("LKT-01_TEST_PRESS", "LKT-01은 시험압력 평균 199.978", {"LKT-01_TEST_PRESS": {"LKT-01 시험압력"}})
+    # E1 서버 접속 실패는 채점하지 않음(환경)
+    e = evalrun.score(q2, {"answer": "조회하지 못했습니다", "verified": True, "env_unavailable": True}, [], {"Y": [{"n": 1}]})
+    assert e["answer_ok"] is None and e.get("env_error")
+
+
 if __name__ == "__main__":     # 맨 끝에 둔다 — 중간에 두면 그 아래 시험은 스크립트 실행(CI)에서 빠진다(2026-12-16: 아래 시험이 빠져 있었음)
     import inspect
     import pathlib

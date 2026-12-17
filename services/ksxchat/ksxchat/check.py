@@ -106,7 +106,8 @@ def evidence_numbers(sources: list[dict]) -> set[float]:
             # 잘린 결과의 행 수·열 합계·구성비는 전체 값이 아니다 — ⑥ 2026-12-08 gemma4-12b Q-SC02-13: limit 200에 잘린
             # 결과로 "ERP 미등록 LOT은 총 200건"이 '(일부)' 표기와 함께 통과(잘림 검사는 '일부'를 밝히면 면제)
             out |= derived_numbers(s.get("rows"))
-    return out
+    # 결정 #85-S8: 답은 차이의 방향을 말로 쓴다("41.0시간 먼저") — 근거의 -41.0과 같은 값(원칙 C2와 같은 뜻, 2026-12-17 Claude Q-SC02-19)
+    return out | {abs(v) for v in out if v < 0}
 
 
 def _num(v) -> float | None:
@@ -642,6 +643,7 @@ def _check(text: str, sources: list[dict], question: str = "") -> dict:
         return {"ok": False, "problems": ["빈 답변"], "numbers": 0, "unsupported": [], "cited": []}
     if not sources and not REFUSE.search(text):
         problems.append("도구를 부르지 않고 답함(근거 없음)")      # 실측: 도구 없이 표·테이블 이름을 지어낸 답이 통과하던 문제
+    problems += plan_only_problems(text, sources)
     text = norm_cites(text)
     default = sole_source(sources)
     only = {int(c) for c in CITE.findall(text)}
@@ -716,7 +718,21 @@ def unobserved(sources: list[dict], n: int, miss: dict | None) -> dict:
 # 결정 #78-2: 다시 조회해야 풀리는 문제 — 검사가 이것을 찾으면 도구를 남긴 채 본 단계로 되돌린다(pipeline REQUERY)
 # 결정 #83-G: '도구를 부르지 않고 답함'은 도구를 불러야만 풀린다 — 도구를 뺀 다시 쓰기는 모순(2026-12-17 gpt-oss-120b
 # "계획 시작일보다 첫 착공이 늦은 제조오더": 도구 없는 다시 쓰기에서 "We'll call ksx_ledger__sql_query"라는 계획문만 냄)
-REQUERY_MARKS = ("원장에 없는 조건 값으로 난 0행", "조회가 실패했는데 '없음'으로 답함", "도구를 부르지 않고 답함")
+# 결정 #85-S1·S2: '0행 조회 없이 없음'은 0행을 확인하는 조회로만 풀리고, '조회 예고만 한 답'은 그 조회를 해야 풀린다 — 도구를 뺀
+# 다시 쓰기에서 Claude는 "0행 조회를 받아 두겠습니다"(예고)나 빈 답을 냈다(2026-12-17 Claude 189문항 중 6건: Q-SC04-18·D-SC02-22·D-SC03-08·D-SC04-17 등)
+REQUERY_MARKS = ("원장에 없는 조건 값으로 난 0행", "조회가 실패했는데 '없음'으로 답함", "도구를 부르지 않고 답함",
+                 "'없음'의 근거인 0행 조회가 없음", "답 대신 다음 조회를 예고함")
+
+
+PLAN_ONLY = re.compile(r"(?:하겠습니다|두겠습니다|보겠습니다|드리겠습니다|확인하겠|조회하겠)\W*$")
+
+
+def plan_only_problems(text: str, sources: list[dict]) -> list[str]:
+    """결정 #85-S2: 사실 없이 다음 조회를 예고만 한 답("…0행 조회를 따로 받아 두겠습니다") — 도구를 남긴 채 다시 조회로."""
+    t = CITE.sub("", text or "").strip()
+    if sources and t and len(t) < 200 and not CITE.search(text or "") and PLAN_ONLY.search(t):
+        return [REQUERY_MARKS[4]]
+    return []
 
 
 def requery_problems(problems: list[str]) -> list[str]:
@@ -748,6 +764,7 @@ def none_clauses(text: str) -> list[str]:
 SAID_NONE = re.compile(r"(\S{2,})\s*(?:없(?:음|다|습니다|어|으며|고)|존재하지\s*않|누락)")
 # 결정 #83-H: 잘리지 않은 결과를 표·목록으로 다 보인 뒤의 "다른 …는 없습니다"는 나열이 전부라는 말 — 그 결과가 근거다.
 # 2026-12-17 gpt-oss-120b 검증결과코드 분류: 성공한 분류 조회 [R2](2행)를 다 보이고 "다른 코드는 존재하지 않습니다" → 실패한 [R1] 때문에 막힘
+ZERO_SAID = re.compile(r"(?<![\d,.])0\s*(?:건|개|회|번|대|명|행|EA|%)")
 COMPLETE = re.compile(r"(?:다른|그\s*외|이\s*외|그\s*밖|나머지)")
 
 
@@ -779,6 +796,10 @@ def absence_problems(text: str, sources: list[dict]) -> list[str]:
         return []
     cdata = [s for n, s in data if n in cited0]
     clauses = none_clauses(text)
+    # 결정 #85-S3: "0건"처럼 수로 말한 '없음'은 인용한 결과의 값 0이 근거다(집계 결과의 0 — 2026-12-17 Claude D-SC04-14 "끝나지 않은 보전 구간 0건")
+    if clauses and cdata and all(ZERO_SAID.search(c) for c in clauses) and any(
+            _num(v) == 0 for s in cdata if not s.get("error") for r in (s.get("rows") or [])[:500] if isinstance(r, dict) for v in r.values()):
+        return []
     if clauses and cdata and all(not s.get("error") and s.get("rows") for s in cdata):
         said = relayed_none(cdata)
         complete = not any(s.get("truncated") for s in cdata) and LISTING.search(text or "")
@@ -821,11 +842,15 @@ def absence_problems(text: str, sources: list[dict]) -> list[str]:
             return [f"'없음'의 근거 [R{guessed[-1]}]는 {REQUERY_MARKS[0]} — 실제 값으로 다시 조회하거나 '조건 값을 확인하지 못했다'고 답해야 함"]
         if errors:
             return [f"{REQUERY_MARKS[1]} — '조회하지 못했다'와 오류를 밝혀야 함"]
-        return ["'없음'의 근거인 0행 조회가 없음"]
+        return [REQUERY_MARKS[3]]
     if not cited & set(ok_empty):
         return [f"'없음'에 근거 번호 없음 — 0행 조회 [R{ok_empty[-1]}]를 붙여야 함"]
     other = [(n, (sources[n - 1].get("provenance") or {}).get("other_limit")) for n in sorted(cited & set(ok_empty))]
     other = [(n, o) for n, o in other if o]
+    # 결정 #85-S4: 다른 한계 기준으로 본 성공한 결과도 인용했으면 두 기준을 다 밝힌 답(2026-12-17 Claude Q-SC04-16: 규격 0구간 [R3]과 관리한계 41구간 [R2])
+    if other and any(sources[n - 1].get("tool") == sources[other[0][0] - 1].get("tool") and sources[n - 1].get("rows")
+                     and not sources[n - 1].get("error") for n in cited if n not in ok_empty and 0 < n <= len(sources)):
+        other = []
     if other:
         n, o = other[0]
         return [f"'없음'의 근거 [R{n}]는 한계 기준 하나로 본 0행 — {o.get('note', '')}"]   # 3회차 Q-SC03-06(관리상한을 규격으로 봄)
@@ -908,6 +933,8 @@ def inventory_view_problems(question: str, text: str, sources: list[dict]) -> li
 
 DEFECT_Q = re.compile(r"불량")
 DEFECT_TYPE_Q = re.compile(r"유형|종류|코드별|어떤\s*불량|무슨\s*불량|원인별")
+DEFECT_CODE = re.compile(r"[A-Z]{2,4}-[A-Z]{3}\b")
+TYPE_FILTER = re.compile(r'"DefectType\w*Code"\s*(?:=|IN\b|LIKE)', re.I)
 
 
 def defect_view_problems(question: str, text: str, sources: list[dict]) -> list[str]:
@@ -920,7 +947,10 @@ def defect_view_problems(question: str, text: str, sources: list[dict]) -> list[
     srcs = [s for i, s in enumerate(sources) if i + 1 in cited and not s.get("error")]
     used = set().union(*[source_nouns(s) for s in srcs] or [set()])
     out = []
-    if not DEFECT_TYPE_Q.search(q) and used and "ProductionPerformanceQuality" in used and "OperationEnd" not in used:
+    # 결정 #85-S5: 특정 불량 유형을 묻는 질문(유형으로 거른 조회·코드를 든 질문)은 유형별 기록이 맞는 근거 — 총계 규칙 대상 아님
+    # (2026-12-17 Claude D-SC05-09 기공 LOT·D-SC05-14 스크래치 날짜·D-SC05-16 FUNC-NOP LOT)
+    typed = DEFECT_CODE.search(q) or any(TYPE_FILTER.search(str((s.get("args") or {}).get("sql") or "")) for s in srcs)
+    if not DEFECT_TYPE_Q.search(q) and not typed and used and "ProductionPerformanceQuality" in used and "OperationEnd" not in used:
         out.append("불량 총계를 유형별 기록 합으로 답함 — 총계는 완공 불량(OperationEnd)이 기준(defect_breakdown)")
     unknown = any(r.get("불량코드명") == "유형 미상" for s in srcs if s.get("tool") == "defect_breakdown" for r in s.get("rows") or [])
     if DEFECT_TYPE_Q.search(q) and unknown and "미상" not in (text or ""):
@@ -952,9 +982,20 @@ RECORDED = re.compile(r"조치\S{0,2}\s*(?:를|가|는|이)?\s*(?:받았|받은|
                       r"|(?:조치|처리|격리|보정)(?:됐|되었|되어\s*있)")
 
 
+# 결정 #85-S6: 원인을 단정하지 않는 일반 형태 — (가) '원인 코드'라는 열 이름("두 기준의 원인 코드가 다른 건 3건"),
+# (나) 원인 정보가 결과에 없다는 말("이번 결과에는 원인 코드가 없습니다"·"원인은 이번 조회에 포함되지 않았"), (다) 답을 낸 조회·계산의
+# 방법 설명("이번 조회는 가동 구간만 집계했기 때문입니다"), (라) 의문형("왜 적은지는"). 2026-12-17 Claude D-SC03-02·D-SC04-06·D-SC04-20
+CAUSE_FIELD = re.compile(r"원인\s*코드")
+CAUSE_ABSENT = re.compile(r"원인[^.。]{0,30}(?:없습니다|없음|없고|없어|포함되지\s*않|나오지\s*않|들어\s*있지\s*않|기록되지\s*않|남아\s*있지\s*않)")
+METHOD = re.compile(r"^\W*(?:이번|이|위|해당|앞의)?\s*(?:조회|집계|계산|비교|표|답|수치|결과)(?:는|은|에서는?|가|이)\s")
+ASKING = re.compile(r"(?:왜|무엇\s*때문|어떤\s*원인)[^.。]*(?:인지|는지|ㄴ지|한지)")
+
+
 def is_cause(body: str) -> bool:
-    """원인을 단정하는 문장인가 — 원인 코드를 옮긴 말(CAUSE_CODE)과 원인을 찾는 행동(CAUSE_SEEK)은 빼고 본다."""
-    return bool(CAUSE.search(CAUSE_SEEK.sub(" ", CAUSE_CODE.sub(" ", body))))
+    """원인을 단정하는 문장인가 — 원인 코드를 옮긴 말(CAUSE_CODE)과 원인을 찾는 행동(CAUSE_SEEK), 원인이 아닌 일반 형태(#85-S6)는 빼고 본다."""
+    if CAUSE_ABSENT.search(body) or METHOD.search(body) or ASKING.search(body):
+        return False
+    return bool(CAUSE.search(CAUSE_FIELD.sub(" ", CAUSE_SEEK.sub(" ", CAUSE_CODE.sub(" ", body)))))
 
 
 def is_advice(body: str) -> bool:
@@ -990,7 +1031,7 @@ def claim_problems(text: str, sources: list[dict]) -> list[str]:
         if cites and TABLE_ROW.match(sent.strip()):
             continue        # 결정 #82-2: 인용한 표의 행은 결과를 옮긴 값(원인 코드·비고) — 주장이 아니다. 값은 수치·식별자 검사가 본다
         advice, cause = is_advice(body), is_cause(body)
-        recorded = bool(RECORDED.search(body)) and not advice
+        recorded = bool(RECORDED.search(body)) and not advice and not cause
         cause = cause or recorded           # #83-C: 기록된 조치는 사실 주장 — 원인처럼 조치·원인을 담은 결과를 근거로 들어야 한다
         if not (advice or cause):
             continue
@@ -1000,6 +1041,10 @@ def claim_problems(text: str, sources: list[dict]) -> list[str]:
             out.append(f"원인·조치 문장에 근거 번호 없음: \"{short}\"")
             continue
         srcs = [sources[c - 1] for c in cited]
+        # 결정 #85-S7: 기록된 조치는 그 처리를 적은 결과면 근거 — 명사 카드의 정제 요약("정제: 보정·격리 9행")도 정제 기록이다
+        # (2026-12-17 Claude D-SC02-14 "정제로 원천 9행이 보정·격리되었습니다"[R1 명사 카드])
+        if recorded and any(not s.get("error") and RECORD_WORDS.search(json.dumps(s.get("rows"), ensure_ascii=False, default=str)) for s in srcs):
+            continue
         if cause and not any(_reason_source(s, False) for s in srcs):
             out.append(f"원인 서술의 근거가 원인을 담은 결과가 아님: \"{short}\"")
         elif advice and not cause and not any(_reason_source(s, True) for s in srcs):
@@ -1007,6 +1052,7 @@ def claim_problems(text: str, sources: list[dict]) -> list[str]:
     return out
 
 
+RECORD_WORDS = re.compile(r"보정|격리|정제|cleans|quarantine|nullify|replace_orphan|조치")
 YIELD_Q = re.compile(r"수율")
 YIELD_LOT_Q = re.compile(r"(?i)\blot\b|로트|까지|투입\s*대비|최종\s*(?:포장|공정|양품)")
 YIELD_KPI_Q = re.compile(r"(?i)공정별|양품율|직행률|\bfpy\b")

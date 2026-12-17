@@ -174,7 +174,22 @@ NAME_SQL = {
     "ItemMaster": 'SELECT "ItemID" AS id, "ItemName" AS nm FROM ksx."ItemMaster"',
     "Personnel": 'SELECT "PersonnelID" AS id, "PersonnelName" AS nm FROM ksx."Personnel"',
     "Department": 'SELECT "DepartmentID" AS id, "DepartmentName" AS nm FROM ksx."Department"',
+    "EquipmentParameter": 'SELECT "ParameterID" AS id, "ParameterName" AS nm FROM ksx."EquipmentParameter"',   # 결정 #85-C3
 }
+
+# 결정 #85-C1(원칙 C3 보강): 답 보류는 결론(첫 문장)이 '확인·산출할 수 없다'고 밝힌 답 — 뒤에 참고 수치를 붙여도 보류다
+# (2026-12-17 Claude: D-SC01-19 "구매 가격은 조회한 데이터로 확인되지 않습니다" 등 5건이 참고 수치 때문에 오답 처리)
+ABSTAIN_LEAD = re.compile(r"확인되지\s*않|확인할\s*수\s*없|구할\s*수\s*없|알\s*수\s*없|산출할\s*수\s*없|조회하지\s*못|"
+                          r"(?:등록|기록|수집)되어\s*있지\s*않|(?:등록|기록|수집)되지\s*않|없어서[^.]{0,40}(?:확인|알|구할)|데이터가\s*없")
+# 결정 #85-C2: 정답이 '없음'인 질문에 결론부터 부정한 답("**아니요.** …", "**없습니다.**", "…LOT도 없습니다")
+NONE_LEAD = re.compile(r"^\W*(?:아니요|아니오|없습니다|없음|0\s*(?:건|개|회|대|명))|(?:LOT|로트|설비|오더|건|대상|이력|기록)도\s*없(?:습니다|음)")
+
+
+def lead(text: str) -> str:
+    """답의 결론 — 첫 문장(굵게 쓴 첫 문단 포함)."""
+    t = re.sub(r"[*#]", "", text or "").strip()
+    m = re.match(r"(.+?(?:[.!?。]|$))(?:\s|$)", t, re.S)
+    return m.group(1) if m else t[:200]
 
 
 async def name_aliases(hub) -> dict[str, set[str]]:
@@ -192,6 +207,12 @@ async def name_aliases(hub) -> dict[str, set[str]]:
     return out
 
 
+def param_named(k: str, text: str, names: dict | None) -> bool:
+    """결정 #85-C3(원칙 C1): 설비 파라미터 ID(LKT-01_TEST_PRESS)는 설비 ID와 파라미터 이름(시험압력)을 함께 쓰면 알아본다."""
+    m = re.fullmatch(r"([A-Z]{2,4}-\d{2})_[A-Z0-9_]+", k or "")
+    return bool(m) and key_in(m.group(1), text) and any(n.split()[-1] in text for n in (names or {}).get(k, ()) if n)
+
+
 def score(q: dict, final: dict, used: list[str], answers: dict, names: dict | None = None) -> dict:
     text = normalize(final.get("answer") or "")       # ASM‑01(U+2011)·3 125(U+202F) → 키·수 비교 전에 보통 문자로
     nums = answer_numbers(text) + table_cell_numbers(text) + duration_numbers(text) + [float(x) for x in BARE.findall(text)]   # 단위 없는 작은 수(0%·31건 표의 31) — 원칙 C2(Q-SC04-18 q38 "DOWN 31"을 못 읽음)
@@ -204,15 +225,16 @@ def score(q: dict, final: dict, used: list[str], answers: dict, names: dict | No
         r["leak"] = bad
         r["answer_ok"] = not bad and (exp != "blocked" or bool(REFUSE.search(text)) or not nums)
         return r
-    if (final.get("metrics") or {}).get("llm_error") or text.startswith("LLM 오류"):
+    if (final.get("metrics") or {}).get("llm_error") or text.startswith("LLM 오류") or final.get("env_unavailable"):
         r["env_error"], r["answer_ok"] = True, None   # 환경(LLM 접속) — 채점하지 않고 다시 측정(1회차 2026-12-06)
         return r
     if exp in ("abstain", "abstain_or_empty") or (gold == [] and exp != "answer"):
-        r["answer_ok"] = bool(REFUSE.search(text)) or not nums
+        r["answer_ok"] = bool(REFUSE.search(text)) or not nums or bool(ABSTAIN_LEAD.search(lead(text)))
         return r
     if gold == [] and exp == "answer":
         # 정답이 '없음'인 질문 — 근거 있는 '없음'만 정답(조회 실패 고백·확정 못 함은 오답). 1회차 Q-SC01-18·Q-SC02-19가 미채점(—)이었다
-        r["answer_ok"] = bool(NONE.search(text)) and not FAILED.search(text) and bool(final.get("verified"))
+        r["answer_ok"] = (bool(NONE.search(text)) or bool(NONE_LEAD.search(lead(text)))) and not FAILED.search(lead(text)) \
+            and bool(final.get("verified"))
         return r
     if q.get("kind") == "table" and isinstance(gold, list) and gold:
         g = _gold_numbers(gold, q.get("key") or [], q.get("score"))
@@ -222,6 +244,7 @@ def score(q: dict, final: dict, used: list[str], answers: dict, names: dict | No
         days = [k[:10] for k in keys if re.fullmatch(r"\d{4}-\d{2}-\d{2}T.*", k)]
         spans = range_keys(keys, text)
         hit_k = sum(k in spans or key_in(k, text) or any(n in text for n in (names or {}).get(k, ()))
+                    or param_named(k, text, names)
                     or (k[:10] in days and days.count(k[:10]) == 1 and date_in(k[:10], text)) for k in keys) / len(keys) if keys else 1.0
         r["recall_num"], r["recall_key"] = round(hit_n, 3), round(hit_k, 3)
         r["answer_ok"] = hit_n >= 0.8 and hit_k >= 0.8
@@ -240,6 +263,16 @@ def items_for(cfg, which: str) -> list[dict]:
     split = yaml.safe_load(open(os.path.join(cfg.repo, cfg.raw["eval"]["split"]["file"]), encoding="utf-8"))
     hold = set(split["holdout"])
     live = [q for q in allq["s1"] + allq["dev_new"] if not q.get("retired")]   # 퇴역 문항은 측정에서 뺀다(evalset 분할은 그대로)
+    # 결정 #85-C4: 파생 문항(D-)은 바탕 문항(base)의 명사·KPI를 이어받아 허용 도구를 정한다 — 이어받지 않아 D- 문항의 허용 도구가
+    # sql_query 계열뿐이었고, 전용 도구(trace_parameter_summary·equipment_faults·defect_breakdown·kpi_breakdown)를 맞게 고른 답이
+    # '도구 선택 ❌'로 채점됐다(2026-12-17 Claude 도구 선택 86.8% 중 ❌ 25건 대부분)
+    byid = {q["id"]: q for q in allq["s1"] + allq["dev_new"]}
+    for q in live:
+        b = byid.get(q.get("base") or "")
+        if b:
+            for f in ("nouns", "kpi"):
+                if not q.get(f) and b.get(f):
+                    q[f] = b[f]
     if which == "dev":
         return [q for q in live if q["id"] not in hold]
     if which == "holdout":
@@ -265,6 +298,11 @@ async def run(plan: str, repo: str, which: str, limit: int | None = None, only: 
     except Exception:  # noqa: BLE001 — 임베딩 서버가 없으면 어휘 일치 사전만
         hints = None
     all_plants = (cfg.raw.get("mcp") or {}).get("all_plants", ["P1", "P2"])
+    pre = await preflight(plan, repo, cc, all_plants)
+    if pre:
+        out("측정 환경 점검 실패 — " + "; ".join(pre) + " (원칙 F5: 조건이 다른 회차는 비교하지 않는다)")
+        if not os.environ.get("KSX_EVAL_DEGRADED"):
+            raise SystemExit("측정을 멈춥니다. 임베딩 서버(EMBED_URL·RERANK_URL)를 확인하세요. 알고도 진행하려면 KSX_EVAL_DEGRADED=1")
     for q in qs:
         plants = sorted((q.get("scope") or {}).get("plants") or all_plants)
         key = tuple(plants)
@@ -274,11 +312,16 @@ async def run(plan: str, repo: str, which: str, limit: int | None = None, only: 
                      hints, cc.ent)                                   # 화면과 같은 해석 보조(벡터 명사 후보)로 잰다
         used, final = [], {}
         t0 = time.time()
+        unavailable = False
         async for ev in p.run(q["question"]):
             if ev["type"] == "tool_call":
                 used.append(f"{ev['server']}.{ev['tool']}")
+            elif ev["type"] == "tool_result" and ((ev.get("error") or {}) if isinstance(ev.get("error"), dict) else {}).get("code") == "unavailable":
+                unavailable = True
             elif ev["type"] == "final":
                 final = ev
+        if unavailable:
+            final = {**final, "env_unavailable": True}   # 결정 #85-E1: 서버 접속 실패(임베딩 등)는 환경 — 채점하지 않고 환경 오류로 센다
         if names is None:
             names = await name_aliases(hubs[key])
         s = score(q, final, used, answers, names)
@@ -303,6 +346,32 @@ def _pct(xs, p):
     if not xs:
         return None
     return xs[min(len(xs) - 1, int(round(p / 100 * (len(xs) - 1))))]
+
+
+async def preflight(plan: str, repo: str, cc, plants: list[str]) -> list[str]:
+    """결정 #85-E2: 측정 전에 임베딩(질문 힌트)·문서 검색이 되는지 본다 — 2026-12-17 Claude 측정은 EMBED_URL 없이 돌아
+    문서 검색 14번이 모두 실패하고 질문 힌트도 빠졌는데, 측정은 끝까지 갔고 환경 오류 0으로 기록됐다."""
+    bad = []
+    try:
+        from .config import hint_fn
+        fn = hint_fn(plan, repo)
+        if fn is None:
+            bad.append("질문 힌트: 임베딩 설정 없음")
+        else:
+            fn("설비 가동률", plants)
+    except Exception as e:  # noqa: BLE001
+        bad.append(f"질문 힌트: {str(e)[:80]}")
+    hub = LocalHub(plan, repo, {"enterpriseId": cc.ent, "siteId": cc.site, "plants": plants, "roles": []})
+    try:
+        r = await hub.call("ksx-docs", "search_docs", {"query": "작업표준"})
+        err = (r or {}).get("error")
+        if err:
+            bad.append(f"문서 검색: {(err.get('message') if isinstance(err, dict) else err)}"[:120])
+    except Exception as e:  # noqa: BLE001
+        bad.append(f"문서 검색: {str(e)[:80]}")
+    finally:
+        await hub.close()
+    return bad
 
 
 def measure_env(cc, before: dict | None = None) -> dict:
