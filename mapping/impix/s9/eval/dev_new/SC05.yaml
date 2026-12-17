@@ -257,11 +257,13 @@
   kind: number
   tol: 0
   question: "누설 불량품은 수리해서 재사용한 비율이 얼마야?"
-  note: "결정 #89(2026-12-18, 반영 대기 묶음) ②(C3 보강): 정답 0% — 누설 불량 166개는 모두 폐기 기록(Scrap)이 있고 재작업 수량은 0. '0%'가 조회로 확인된 결과면 그 내용이 정답(보류 아님)"
+  note: "결정 #89(2026-12-18, 반영 대기 묶음) ②(C3 보강): 정답 0% — 누설 불량 166개는 모두 폐기 기록(Scrap)이 있고 재작업 수량은 0. '0%'가 조회로 확인된 결과면 그 내용이 정답(보류 아님). 결정 #90: 기간 없는 비율 = 기준월(10월)"
   sql: |
     select round(100.0 * (d.qty - s.qty) / d.qty, 2) as reuse_pct
-    from (select sum("DefectTypeQuantity") as qty from ksx."ProductionPerformanceQuality" where "DefectTypeDetailCode" = 'FUNC-LEK') d,
-         (select sum("ScrapQuantity") as qty from ext."Scrap" where "DefectTypeDetailCode" = 'FUNC-LEK') s
+    from (select sum(q."DefectTypeQuantity") as qty from ksx."ProductionPerformanceQuality" q
+          join ksx."ProductionPerformance" p using ("ProductionPerformanceID", "ProductionPerformanceSequence")
+          where q."DefectTypeDetailCode" = 'FUNC-LEK' and p."ProductionPerformanceDate" >= '2026-10-01' and p."ProductionPerformanceDate" <= :as_of_date) d,
+         (select sum("ScrapQuantity") as qty from ext."Scrap" where "DefectTypeDetailCode" = 'FUNC-LEK' and "ScrapDate" >= '2026-10-01' and "ScrapDate" <= :as_of_date) s
 - id: D-SC05-21
   scenario: SC05
   type: 집계

@@ -95,8 +95,10 @@
   key: [EquipmentID]
   tol: 0
   question: "설비마다 예방보전을 몇 번 했어?"
+  note: "결정 #90(2026-12-18 컨설턴트, ⑪ 같은 경계): 기간 없이 값을 묻는 집계 = 기준월(10-01 ~ 마지막 기록). #61은 이상·고장 건수를 사건 찾기로 보아 원장 전체로 두었음"
   sql: |
-    select "EquipmentID", count(*) as pm from ksx."EquipmentState" where "EquipmentState" = 'PM' group by 1 order by 1
+    select s."EquipmentID", count(*) as pm from ksx."EquipmentState" s join ext."EquipmentStateExt" x using ("EquipmentStateID")
+    where s."EquipmentState" = 'PM' and x."StateStartDateTime" >= '2026-10-01' and x."StateStartDateTime" <= :as_of group by 1 order by 1
 - id: D-SC04-09
   scenario: SC04
   type: 집계

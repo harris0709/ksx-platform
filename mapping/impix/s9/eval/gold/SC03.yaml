@@ -153,9 +153,11 @@ Q-SC03-13:
   source: ledger
   kind: number
   tol: 0
+  note: "결정 #90(2026-12-18 컨설턴트, ⑪ 같은 경계): 기간 없이 값을 묻는 집계 = 기준월(10-01 ~ 마지막 기록). #61은 이상·고장 건수를 사건 찾기로 보아 원장 전체로 두었음"
   sql: |
     select count(*) as n from ksx."TraceParameter" t join ksx."EquipmentParameter" p using ("ParameterID")
     where p."ParameterName" = '세척수온도' and (t."ParameterValue" < p."LSL" or t."ParameterValue" > p."USL")
+      and t."EventDateTime" >= '2026-10-01' and t."EventDateTime" <= :as_of
 Q-SC03-14:
   source: inferred
   kind: number

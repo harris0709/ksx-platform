@@ -21,13 +21,13 @@ Q-SC04-02:
   key: [EquipmentID]
   score: [value]
   tol: 1
-  rubric: ["건수 1위 DCM-02·WSH-01·CNC-05(4건 동률), 정지시간 1위 DCM-02"]
-  note: "결정 #64(B6): 질문이 묻는 값만 채점 — 정답 행을 질문 범위(가장 많은 설비)로 — 건수 1위(동률 포함)와 정지시간 1위"
+  rubric: ["기준월(10월) 고장 건수 1위(동률 포함)와 정지시간 1위 설비 — 정답 SQL 결과"]
+  note: "결정 #90(2026-12-18 컨설턴트, ⑪ 같은 경계): 기간 없이 값을 묻는 집계 = 기준월(10-01 ~ 마지막 기록). #61은 이상·고장 건수를 사건 찾기로 보아 원장 전체로 두었음. 결정 #64(B6): 질문이 묻는 값만 채점 — 정답 행을 질문 범위(가장 많은 설비)로 — 건수 1위(동률 포함)와 정지시간 1위"
   sql: |
     with f as (
       select s."EquipmentID", count(*) as fails, round(sum(extract(epoch from coalesce(x."StateEndDateTime", :as_of) - x."StateStartDateTime")) / 60) as down_min
       from ksx."EquipmentState" s join ext."EquipmentStateExt" x using ("EquipmentStateID")
-      where s."EquipmentState" = 'DOWN' and x."StateStartDateTime" < :as_of group by 1)
+      where s."EquipmentState" = 'DOWN' and x."StateStartDateTime" >= '2026-10-01' and x."StateStartDateTime" < :as_of group by 1)
     select 'fails' as metric, "EquipmentID", fails as value from f where fails = (select max(fails) from f)
     union all
     select 'down_min', "EquipmentID", down_min from f where down_min = (select max(down_min) from f)
@@ -61,9 +61,10 @@ Q-SC04-05:
   kind: table
   key: [ErrorCode]
   tol: 0
+  note: "결정 #90(2026-12-18 컨설턴트, ⑪ 같은 경계): 기간 없이 값을 묻는 집계 = 기준월(10-01 ~ 마지막 기록). #61은 이상·고장 건수를 사건 찾기로 보아 원장 전체로 두었음"
   sql: |
     select s."ErrorCode", count(*) as fails from ksx."EquipmentState" s join ext."EquipmentStateExt" x using ("EquipmentStateID")
-    where s."EquipmentState" = 'DOWN' and x."StateStartDateTime" < :as_of group by 1 order by 1
+    where s."EquipmentState" = 'DOWN' and x."StateStartDateTime" >= '2026-10-01' and x."StateStartDateTime" < :as_of group by 1 order by 1
 Q-SC04-06:
   source: ledger
   kind: table

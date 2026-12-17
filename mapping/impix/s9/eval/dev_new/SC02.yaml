@@ -70,10 +70,11 @@
   key: [OperationID]
   tol: 0.1
   question: "B200 완제품의 조립 쪽 공정(A100~A400)은 LOT 하나에 평균 몇 분 걸려?"
+  note: "결정 #90(2026-12-18 컨설턴트, ⑪ 같은 경계): 기간 없이 값을 묻는 집계 = 기준월(10-01 ~ 마지막 기록). #61은 이상·고장 건수를 사건 찾기로 보아 원장 전체로 두었음"
   sql: |
     select s."OperationID", round(avg(extract(epoch from e."OperationEndTime" - s."OperationStartTime")) / 60, 1) as avg_min
     from ksx."OperationStart" s join ksx."OperationEnd" e using ("LotID", "OperationID") join ksx."Lot" l using ("LotID")
-    where l."ItemID" = 'EWP-B200' group by 1 order by 1
+    where l."ItemID" = 'EWP-B200' and s."OperationStartTime" >= '2026-10-01' and s."OperationStartTime" <= :as_of group by 1 order by 1
 - id: D-SC02-08
   scenario: SC02
   type: 집계

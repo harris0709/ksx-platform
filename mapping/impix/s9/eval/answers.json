@@ -675,11 +675,11 @@
 },
 {
 "OperationID": "A300",
-"avg_min": 81.5
+"avg_min": 81.4
 },
 {
 "OperationID": "A400",
-"avg_min": 26.0
+"avg_min": 25.9
 }
 ],
 "D-SC02-08": [
@@ -1138,71 +1138,71 @@
 "D-SC04-08": [
 {
 "EquipmentID": "ASM-01",
-"pm": 4.0
+"pm": 3.0
 },
 {
 "EquipmentID": "ASM-02",
-"pm": 4.0
+"pm": 3.0
 },
 {
 "EquipmentID": "CNC-01",
-"pm": 4.0
+"pm": 3.0
 },
 {
 "EquipmentID": "CNC-02",
-"pm": 4.0
+"pm": 3.0
 },
 {
 "EquipmentID": "CNC-03",
-"pm": 4.0
+"pm": 3.0
 },
 {
 "EquipmentID": "CNC-04",
-"pm": 4.0
+"pm": 3.0
 },
 {
 "EquipmentID": "CNC-05",
-"pm": 4.0
+"pm": 3.0
 },
 {
 "EquipmentID": "CNC-06",
-"pm": 4.0
+"pm": 3.0
 },
 {
 "EquipmentID": "DCM-01",
-"pm": 4.0
+"pm": 3.0
 },
 {
 "EquipmentID": "DCM-02",
-"pm": 4.0
+"pm": 3.0
 },
 {
 "EquipmentID": "DCM-03",
-"pm": 4.0
+"pm": 3.0
 },
 {
 "EquipmentID": "DCM-04",
-"pm": 4.0
+"pm": 3.0
 },
 {
 "EquipmentID": "LKT-01",
-"pm": 4.0
+"pm": 3.0
 },
 {
 "EquipmentID": "LKT-02",
-"pm": 4.0
+"pm": 3.0
 },
 {
 "EquipmentID": "PKG-01",
-"pm": 4.0
+"pm": 3.0
 },
 {
 "EquipmentID": "VIS-01",
-"pm": 4.0
+"pm": 3.0
 },
 {
 "EquipmentID": "WSH-01",
-"pm": 4.0
+"pm": 3.0
 }
 ],
 "D-SC04-09": [
@@ -4179,22 +4179,12 @@
 ],
 "Q-SC04-02": [
 {
-"EquipmentID": "CNC-05",
-"metric": "fails",
-"value": 4.0
-},
-{
 "EquipmentID": "DCM-02",
 "metric": "down_min",
 "value": 278.0
 },
 {
 "EquipmentID": "DCM-02",
-"metric": "fails",
-"value": 4.0
-},
-{
-"EquipmentID": "WSH-01",
 "metric": "fails",
 "value": 4.0
 }
@@ -4334,11 +4324,11 @@
 "Q-SC04-05": [
 {
 "ErrorCode": "EQ-001",
-"fails": 6.0
+"fails": 4.0
 },
 {
 "ErrorCode": "EQ-002",
-"fails": 6.0
+"fails": 4.0
 },
 {
 "ErrorCode": "EQ-003",
@@ -4346,11 +4336,11 @@
 },
 {
 "ErrorCode": "EQ-004",
-"fails": 3.0
+"fails": 1.0
 },
 {
 "ErrorCode": "EQ-005",
-"fails": 5.0
+"fails": 3.0
 },
 {
 "ErrorCode": "EQ-006",
@@ -4358,7 +4348,7 @@
 },
 {
 "ErrorCode": "EQ-007",
-"fails": 4.0
+"fails": 2.0
 }
 ],
 "Q-SC04-06": [
