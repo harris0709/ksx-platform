@@ -207,6 +207,18 @@ async def name_aliases(hub) -> dict[str, set[str]]:
     return out
 
 
+def misjudged(q: dict, final: dict, used: list[str], answers: dict, names: dict | None, s: dict) -> bool:
+    """결정 #87(원칙 E5): 맞는 답을 검사기·다시 쓰기 흐름이 망친 문항 — 최종 답은 틀렸는데 버린 초안 가운데 정답이 있다.
+    측정마다 세어 0을 목표로 한다(2026-12-17 Claude 189문항에서 이런 문항이 9건 이상)."""
+    if s.get("answer_ok") is not False:
+        return False
+    for d in reversed(final.get("drafts") or []):
+        t = (d or {}).get("text") or ""
+        if t.strip() and score(q, {"answer": t, "verified": True, "metrics": final.get("metrics")}, used, answers, names).get("answer_ok"):
+            return True
+    return False
+
+
 def param_named(k: str, text: str, names: dict | None) -> bool:
     """결정 #85-C3(원칙 C1): 설비 파라미터 ID(LKT-01_TEST_PRESS)는 설비 ID와 파라미터 이름(시험압력)을 함께 쓰면 알아본다."""
     m = re.fullmatch(r"([A-Z]{2,4}-\d{2})_[A-Z0-9_]+", k or "")
@@ -325,6 +337,7 @@ async def run(plan: str, repo: str, which: str, limit: int | None = None, only: 
         if names is None:
             names = await name_aliases(hubs[key])
         s = score(q, final, used, answers, names)
+        s["misjudged"] = misjudged(q, final, used, answers, names, s)
         m = final.get("metrics") or {}
         rec = {"id": q["id"], "set": which, "scope": ",".join(plants), "expect": q.get("expect", "answer"), "kind": q.get("kind"),
                "used": used, **s, "arg_errors": m.get("arg_errors", 0), "tool_calls": m.get("tool_calls", 0),
@@ -445,6 +458,7 @@ def summarize(res: list[dict], model: str, which: str) -> dict:
             "tool_ok": rate([r.get("tool_ok") for r in res]), "verified": rate([r["verified"] for r in res]),
             "arg_ok": round(1 - sum(r["arg_errors"] for r in res) / calls, 4) if calls else None,
             "leaks": sum(len(r.get("leak") or []) for r in res), "env_errors": sum(1 for r in res if r.get("env_error")),
+            "misjudged": sum(1 for r in res if r.get("misjudged")),
             "ttft_p50": _pct([r["ttft_ms"] for r in res], 50), "ttft_p95": _pct([r["ttft_ms"] for r in res], 95),
             "total_p50": _pct([r["total_ms"] for r in res], 50), "total_p95": _pct([r["total_ms"] for r in res], 95),
             "calls_per_q": round(calls / len(res), 2) if res else None}
@@ -470,11 +484,12 @@ def report(repo: str, cfg, s: dict, res: list[dict]):
          f"| 인자 적합 | {f(s['arg_ok'], True)} | ≥ 99% |",
          f"| 답변 검사 통과 | {f(s['verified'], True)} | — |",
          f"| 격리 위반(금지 값 노출) | {s['leaks']} | 0 |",
+         f"| 검사·흐름 오판(버린 초안이 정답) | {s.get('misjudged', 0)} | 0 (원칙 E5) |",
          f"| 첫 글자 p50 / p95 | {f(s['ttft_p50'])} / {f(s['ttft_p95'])} | p95 ≤ 2초(동시 10, D-6) |",
          f"| 전체 p50 / p95 | {f(s['total_p50'])} / {f(s['total_p95'])} | 유형별(D-6) |", "",
          "| ID | 답 | 도구 | 검사 | 도구 호출 | 초 |", "|---|---|---|---|---|---:|"]
     for r in res:
-        a = {True: "✅", False: "❌", None: "—"}[r.get("answer_ok")]
+        a = {True: "✅", False: "❌", None: "—"}[r.get("answer_ok")] + (" ⚠오판" if r.get("misjudged") else "")
         L.append(f"| {r['id']} | {a} | {'✅' if r.get('tool_ok') else '❌'} | {'✅' if r['verified'] else '❌'} | "
                  f"{' → '.join(x.split('.')[1] for x in r['used'])[:60]} | {r['total_ms'] / 1000:.1f} |")
     open(os.path.join(d, tag + ".md"), "w", encoding="utf-8").write("\n".join(L) + "\n")

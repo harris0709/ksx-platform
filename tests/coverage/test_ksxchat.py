@@ -1567,6 +1567,18 @@ def test_decision85_claude_ceiling_misblocks():
     assert e["answer_ok"] is None and e.get("env_error")
 
 
+def test_decision87_misjudged_counter():
+    """결정 #87(원칙 E5) — 최종 답이 틀렸는데 버린 초안이 정답이면 검사·흐름 오판으로 센다."""
+    from ksxchat import evalrun
+    q = {"id": "Z", "expect": "answer", "kind": "number"}
+    fin = {"answer": "확인된 근거로 답변을 확정하지 못했습니다(빈 답변).", "verified": False,
+           "drafts": [{"text": "UNDER_LSL은 0건입니다[R1].", "problems": ["'없음'의 근거인 0행 조회가 없음"]}]}
+    s = evalrun.score(q, fin, [], {"Z": [{"n": 0.0}]})
+    assert s["answer_ok"] is False and evalrun.misjudged(q, fin, [], {"Z": [{"n": 0.0}]}, None, s)
+    fin2 = {**fin, "drafts": [{"text": "3건입니다[R1].", "problems": []}]}
+    assert not evalrun.misjudged(q, fin2, [], {"Z": [{"n": 0.0}]}, None, evalrun.score(q, fin2, [], {"Z": [{"n": 0.0}]}))
+
+
 if __name__ == "__main__":     # 맨 끝에 둔다 — 중간에 두면 그 아래 시험은 스크립트 실행(CI)에서 빠진다(2026-12-16: 아래 시험이 빠져 있었음)
     import inspect
     import pathlib
