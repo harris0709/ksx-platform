@@ -32,9 +32,29 @@ def openai_tools(schemas: dict[str, dict[str, dict]]) -> list[dict]:
         for t in ts.values():
             if (t.get("inputSchema") or {}).get("x-internal"):
                 continue                                   # 해석 단계 전용 도구(ground_question)는 모델에 주지 않는다
-            out.append({"type": "function", "function": {"name": fn_name(srv, t["name"]), "description": t["description"],
-                                                          "parameters": t["inputSchema"]}})
+            params, desc = llm_schema(t["inputSchema"], t["description"])
+            out.append({"type": "function", "function": {"name": fn_name(srv, t["name"]), "description": desc,
+                                                          "parameters": params}})
     return out
+
+
+COMBINATORS = ("oneOf", "anyOf", "allOf")
+
+
+def llm_schema(schema: dict, desc: str) -> tuple[dict, str]:
+    """모델에 주는 인자 형식 — 맨 위 oneOf·anyOf·allOf는 빼고 그 조건을 설명 글로 옮긴다(결정 #84).
+    Anthropic API는 맨 위 조합 규칙을 받지 않는다(2026-12-17 claude-opus-5.5: get_cleansing_history·alarm_history의
+    anyOf로 모든 요청이 400). 조건 검사는 도구 입구(registry jsonschema)가 그대로 하므로 어기면 오류로 되돌아온다."""
+    if not any(k in schema for k in COMBINATORS):
+        return schema, desc
+    params = {k: v for k, v in schema.items() if k not in COMBINATORS}
+    notes = []
+    for k in COMBINATORS:
+        alts = [a.get("required") for a in schema.get(k) or [] if isinstance(a, dict) and a.get("required")]
+        if alts:
+            names = ["+".join(r) for r in alts]
+            notes.append(("다음 인자 중 하나 이상 필요: " if k != "allOf" else "다음 인자 모두 필요: ") + "·".join(names))
+    return params, desc + (" [인자 조건] " + "; ".join(notes) if notes else "")
 
 
 class LocalHub:

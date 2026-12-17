@@ -1506,6 +1506,18 @@ def test_decision83_checker_system_misblocks():
     assert chk.requery_problems(["도구를 부르지 않고 답함(근거 없음)"])
 
 
+def test_decision84_llm_schema_has_no_top_level_combinators():
+    """결정 #84 — Anthropic API는 도구 인자 형식 맨 위의 oneOf·anyOf·allOf를 받지 않는다(400). 조건은 설명 글로, 검사는 도구 입구에서."""
+    from ksxchat.hub import llm_schema, openai_tools
+    p, d = llm_schema({"type": "object", "properties": {"a": {}, "b": {}}, "anyOf": [{"required": ["a"]}, {"required": ["b"]}]}, "도구")
+    assert "anyOf" not in p and p["properties"] and d.endswith("[인자 조건] 다음 인자 중 하나 이상 필요: a·b")
+    same = {"type": "object", "properties": {}}
+    assert llm_schema(same, "x") == (same, "x")
+    schemas = {"ksx-ledger": {"t": {"name": "t", "description": "d", "inputSchema": {"type": "object", "anyOf": [{"required": ["noun"]}]}}}}
+    f = openai_tools(schemas)[0]["function"]
+    assert "anyOf" not in f["parameters"] and "noun" in f["description"]
+
+
 if __name__ == "__main__":     # 맨 끝에 둔다 — 중간에 두면 그 아래 시험은 스크립트 실행(CI)에서 빠진다(2026-12-16: 아래 시험이 빠져 있었음)
     import inspect
     import pathlib
