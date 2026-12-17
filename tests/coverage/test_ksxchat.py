@@ -155,9 +155,12 @@ def test_pipeline_nudges_answer_without_tools():
     # 범위 밖 거절은 도구 없이 답해도 된다
     fin, llm, hub = _run(["요청하신 P2 데이터는 권한 범위(P1) 밖이라 조회할 수 없습니다."])
     assert not hub.calls and fin["verified"] and len(llm.seen) == 1
-    # 되돌린 뒤에도 도구 없이 지어내면 검사에서 막는다
-    fin, _, _ = _run(["Inventory 테이블 기준 입고 상태입니다.", "Inventory 테이블 기준 입고 상태입니다.", "그래도 입고입니다."])
+    # 되돌린 뒤에도 도구 없이 지어내면 검사에서 막는다 — 결정 #83-G: 막기 전에 도구를 남긴 채 한 번 더 되돌린다(다시 조회)
+    fin, llm, _ = _run(["Inventory 테이블 기준 입고 상태입니다.", "Inventory 테이블 기준 입고 상태입니다.", "그래도 입고입니다.",
+                        "끝까지 입고입니다."])
     assert not fin["verified"] and "도구를 부르지 않고" in fin["answer"]
+    assert "[검사 결과] 이 답은 확정할 수 없습니다" in llm.seen[2][0][-1]["content"] and llm.seen[2][1]   # 다시 조회 — 도구 있음
+    assert not llm.seen[3][1]                                                                            # 다시 쓰기 — 도구 없음
 
 
 def test_pipeline_empty_answer_and_step_limit():
@@ -1441,6 +1444,66 @@ def test_decision82_checker_e1_reinforced():
     assert r["ok"], r["problems"]
     bad = t.replace("25,272,000", "25,999,000")
     assert not C.check(bad, [lots, cost], "재공 LOT과 수량·금액은?")["ok"]                # 틀린 합계는 막음
+
+
+def test_decision83_checker_system_misblocks():
+    """결정 #83 — 2026-12-17 gpt-oss-120b 실측 막힘 11건 중 시스템 오판 9건의 일반 형태. 맞는 막힘 2건(원인 추정·합계 계산 틀림)은 그대로."""
+    from ksxchat import check as chk
+
+    def src(tool, rows, err=None):
+        return {"tool": tool, "rows": rows, "error": err, "args": {}}
+    trace = [{"equipment": f"DCM-0{i}", "avg": 48.04, "out_of_spec": 0, "out_of_control": 4} for i in range(1, 5)]
+    clean = [{"rule_id": "R04", "action": "nullify_orphan", "note": "LOT …의 생산지시 MO260999001이 ERP에 없음 — LOT는 적재, 오더 참조만 비움",
+              "lotID": f"E26100{i}A1"} for i in range(3)]
+    spike = [{"rule_id": "R05", "action": "quarantine", "note": "규격 상한의 10배를 넘는 수집값 — 단위 오류 의심, 시계열 분석에서 제외"}]
+
+    def blocks(text, sources):
+        t, dropped = chk.strip_advice(text, sources)
+        t, _ = chk.attach_citations(t, sources, "")
+        return chk.claim_problems(t, sources) + chk.absence_problems(t, sources), dropped, t
+    # A: 원인을 찾는 행동(원인 분석·파악·원인 코드 조회)은 원인 단정이 아니다 — 근거 없는 권고로 빼고 통과
+    p, d, _ = blocks("평균은 48.04초입니다[R1].\n\n- 관리한계 초과 건수에 대해 원인 분석을 수행하고, SOP에 따라 조치 기록을 작성하십시오[R1].", [src("trace_parameter_summary", trace)])
+    assert not p and len(d) == 1
+    p, d, _ = blocks("평균은 48.04초입니다[R1].\n\n- 해당 설비의 원인 코드를 조회해 원인을 파악하고, 조치 절차를 적용하십시오.", [src("trace_parameter_summary", trace)])
+    assert not p and len(d) == 1
+    # B: 원인을 확인할 수 없다는 문장은 원인 주장이 아니다
+    p, _, _ = blocks("평균은 48.04초입니다[R1]. 현재 데이터만으로는 구체적인 원인을 확인할 수 없습니다.", [src("trace_parameter_summary", trace)])
+    assert not p
+    # 원인 추정은 그대로 막는다(B7 — 추정은 추론이 아니다)
+    p, _, _ = blocks("**차이 원인**은 실제 평균이 표준보다 길게 소요된다는 점에서 추정됩니다.", [src("trace_parameter_summary", trace), src("sql_query", [{"a": 1}])])
+    assert p
+    # C: 기록된 조치를 옮긴 과거형은 사실 — 조치 기록(정제)을 근거로 들면 통과, 원인·조치를 담지 않은 결과면 막힘
+    rec = "위 LOT들은 정제 규칙 R04에 의해 오더 참조를 비우는 조치를 받았습니다【R2】."
+    p, d, _ = blocks(rec, [src("get_cleansing_history", clean[:2]), src("get_cleansing_history", clean)])
+    assert not p and not d
+    p, _, _ = blocks(rec, [src("sql_query", [{"a": 1}]), src("sql_query", [{"b": 2}])])
+    assert p
+    # I: 【R2】 표기의 권고 문장도 실제로 뺀다(알림만 남기고 문장이 남던 문제)
+    t, d = chk.strip_advice("평균 48.04초입니다【R1】. 정기 점검을 권장합니다【R1】.", [src("trace_parameter_summary", trace)])
+    assert d and "권장" not in t
+    # D: 결과가 하나뿐이어도 그 결과의 값을 옮긴 원인 문장에는 번호를 붙인다
+    p, _, t = blocks("7건이 격리됐습니다[R1].\n\n* **원인** – 정제 기록에 “단위 오류 의심” 메모가 남아 있어 과도하게 기록된 것으로 판단됩니다.",
+                     [src("get_cleansing_history", spike * 7)])
+    assert not p and "판단됩니다[R1]" in t
+    # E: 결과가 스스로 밝힌 '없음'을 옮긴 문장
+    p, _, _ = blocks("생산오더 번호가 ERP에 존재하지 않아 처리된 LOT은 3건입니다[R2].\n\n| LOT | 비고 |\n|---|---|\n| E261000A1 | ERP에 없음 |\n| E261001A1 | ERP에 없음 |",
+                     [src("get_cleansing_history", clean[:2]), src("get_cleansing_history", clean)])
+    assert not p
+    p, _, _ = blocks("입고·출하 기록이 없습니다[R2].\n\n- E261000A1\n- E261001A1", [src("get_cleansing_history", clean[:2]), src("get_cleansing_history", clean)])
+    assert p                                                    # 결과가 말하지 않은 '없음'은 그대로(#79)
+    # H: 잘리지 않은 결과를 다 보인 뒤 "다른 …는 없습니다"
+    codes = [{"code": "NORMAL", "cnt": 88624}, {"code": "OVER_USL", "cnt": 574}]
+    txt = "- **NORMAL** : 88,624건[R2]\n- **OVER_USL** : 574건[R2]\n\n다른 검증 결과 코드는 해당 기간에 존재하지 않습니다."
+    assert not chk.absence_problems(txt, [src("trace_parameter_summary", [], {"code": "db_error"}), src("sql_query", codes)])
+    cut = dict(src("sql_query", codes), truncated=True)
+    assert chk.absence_problems(txt, [src("trace_parameter_summary", [], {"code": "db_error"}), cut])
+    # F: 영문 단위가 붙은 수(192EA)도 수 — 맞는 곱셈은 통과, 틀린 합계는 막힘
+    s2 = [src("sql_query", [{"LotID": "E261003A1", "LotCreatedQuantity": 192}]), src("sql_query", [{"ItemID": "EWP-A100", "StandardCostAmount": 52000}])]
+    assert 192.0 in chk.answer_numbers("192EA")
+    assert chk.check("E261003A1(HOLD, 192EA, 52,000원/EA → 9,984,000원)[R1][R2].", s2, "")["ok"]
+    assert not chk.check("192개 × 52,000원 = 9,984,000원, 합계 62,880,000원[R1][R2].", s2, "")["ok"]
+    # G: 도구 없이 답함은 다시 조회 대상
+    assert chk.requery_problems(["도구를 부르지 않고 답함(근거 없음)"])
 
 
 if __name__ == "__main__":     # 맨 끝에 둔다 — 중간에 두면 그 아래 시험은 스크립트 실행(CI)에서 빠진다(2026-12-16: 아래 시험이 빠져 있었음)
