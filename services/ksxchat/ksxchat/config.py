@@ -42,7 +42,7 @@ def load(plan: str, repo: str) -> ChatConfig:
               model=os.environ.get("KSX_LLM_SERVED") or mconf.get("served_name") or name,
               api_key=os.environ.get(mconf.get("key_env") or "KSX_LLM_API_KEY", "") or os.environ.get("KSX_LLM_API_KEY", ""),
               temperature=float(lc.get("temperature", 0)), max_tokens=int(mconf.get("max_tokens") or lc.get("max_tokens", 1500)),
-              timeout=int(mconf.get("timeout") or lc.get("timeout", 120)), extra=dict(mconf.get("request") or {}),
+              timeout=int(mconf.get("timeout") or lc.get("timeout", 120)), total_timeout=int(mconf.get("total_timeout") or lc.get("total_timeout") or 0), extra=dict(mconf.get("request") or {}),
               omit=tuple(mconf.get("omit") or ()), token_param=mconf.get("token_param") or "max_tokens")
     kc = c.get("keycloak") or {}
     public = os.environ.get("KSX_KC_PUBLIC") or kc.get("public", "http://localhost:8180")

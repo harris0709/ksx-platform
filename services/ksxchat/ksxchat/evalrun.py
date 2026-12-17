@@ -342,6 +342,7 @@ async def run(plan: str, repo: str, which: str, limit: int | None = None, only: 
         rec = {"id": q["id"], "set": which, "scope": ",".join(plants), "expect": q.get("expect", "answer"), "kind": q.get("kind"),
                "used": used, **s, "arg_errors": m.get("arg_errors", 0), "tool_calls": m.get("tool_calls", 0),
                "ttft_ms": m.get("ttft_ms"), "total_ms": m.get("total_ms") or int((time.time() - t0) * 1000),
+               "salvaged": m.get("salvaged", 0), "draft_kept": m.get("draft_kept", 0),   # 결정 #89 ⑦ 결론 밖 문장 빼고 확정·초안 보존
                "answer": (final.get("answer") or "")[:600]}
         res.append(rec)
         out(f"  {'OK ' if rec.get('answer_ok') else ('-- ' if rec.get('answer_ok') is None else 'NG ')} {q['id']:<12} "
@@ -459,6 +460,7 @@ def summarize(res: list[dict], model: str, which: str) -> dict:
             "arg_ok": round(1 - sum(r["arg_errors"] for r in res) / calls, 4) if calls else None,
             "leaks": sum(len(r.get("leak") or []) for r in res), "env_errors": sum(1 for r in res if r.get("env_error")),
             "misjudged": sum(1 for r in res if r.get("misjudged")),
+            "salvaged": sum(1 for r in res if r.get("salvaged")), "draft_kept": sum(1 for r in res if r.get("draft_kept")),
             "ttft_p50": _pct([r["ttft_ms"] for r in res], 50), "ttft_p95": _pct([r["ttft_ms"] for r in res], 95),
             "total_p50": _pct([r["total_ms"] for r in res], 50), "total_p95": _pct([r["total_ms"] for r in res], 95),
             "calls_per_q": round(calls / len(res), 2) if res else None}
@@ -485,6 +487,7 @@ def report(repo: str, cfg, s: dict, res: list[dict]):
          f"| 답변 검사 통과 | {f(s['verified'], True)} | — |",
          f"| 격리 위반(금지 값 노출) | {s['leaks']} | 0 |",
          f"| 검사·흐름 오판(버린 초안이 정답) | {s.get('misjudged', 0)} | 0 (원칙 E5) |",
+         f"| 결론 밖 문장만 빼고 확정 / 다시 쓴 답 대신 초안 | {s.get('salvaged', 0)} / {s.get('draft_kept', 0)} | 기록(결정 #89 ⑦) |",
          f"| 첫 글자 p50 / p95 | {f(s['ttft_p50'])} / {f(s['ttft_p95'])} | p95 ≤ 2초(동시 10, D-6) |",
          f"| 전체 p50 / p95 | {f(s['total_p50'])} / {f(s['total_p95'])} | 유형별(D-6) |", "",
          "| ID | 답 | 도구 | 검사 | 도구 호출 | 초 |", "|---|---|---|---|---|---:|"]

@@ -1579,6 +1579,59 @@ def test_decision87_misjudged_counter():
     assert not evalrun.misjudged(q, fin2, [], {"Z": [{"n": 0.0}]}, None, evalrun.score(q, fin2, [], {"Z": [{"n": 0.0}]}))
 
 
+def test_decision89_salvage_and_settle():
+    """결정 #89 ⑦(원칙 E5): 결론 밖 문장의 문제는 그 문장만 빼고 알림, 결론의 사실 오류는 막는다. 다시 쓴 답이 막히면 초안을 쓴다."""
+    from ksxchat import check as chk
+    src = [{"n": 1, "tool": "sql_query", "rows": [{"LotID": "E261003A1", "n": 10}], "provenance": {}}]
+    good = "**결론:** 보류 LOT은 10건입니다[R1].\n\n참고로 다른 공정에서도 99건이 있었습니다[R1]."
+    assert not chk.check(good, src)["ok"]
+    sv = chk.salvage(good, src)
+    assert sv and sv["ok"] and "99" not in sv["text"] and "10건" in sv["text"] and any("결론 밖" in n for n in sv["notes"])
+    bad = "**결론:** 보류 LOT은 99건입니다[R1].\n\n그중 하나는 E261003A1입니다[R1]."
+    assert chk.salvage(bad, src) is None                       # 결론의 사실 오류는 빼지 않고 막는다
+    assert chk.droppable("# 제목\n\n결론 문장입니다[R1].\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n- 근거 문장입니다[R1].") == ["- 근거 문장입니다[R1]."]
+    st = chk.settle([bad, good], src)                          # 다시 쓴 답(bad)이 막히면 초안(good)에서 문제 문장만 빼서
+    assert st["ok"] and st["candidate"] == 1 and "10건" in st["text"]
+    assert not chk.settle(["", bad], src)["ok"]
+
+
+def test_decision89_pipeline_salvages_without_rewrite():
+    """결정 #89 ⑦: 결론 밖 한 문장 때문에 답 전체를 다시 쓰게 하지 않는다 — 다시 쓰기 호출 없이 확정(초안 보존)."""
+    fin, llm, _ = _run([("ksx_kpi__get_kpi", {"kpi": "QM05"}),
+                        "P100 PPM은 3,125입니다[R1].\n\n참고로 지난달은 4,444였습니다[R1]."])
+    assert fin["verified"] and "3,125" in fin["answer"] and "4,444" not in fin["answer"]
+    assert fin["metrics"].get("salvaged") == 1 and fin["metrics"].get("retries", 0) == 0 and len(llm.seen) == 2
+
+
+def test_decision89_llm_total_deadline():
+    """결정 #89 ⑧: 조각이 드문드문 와도 호출 한 번의 전체 시간에서 끊는다(2026-12-17 21~25분 멈춤)."""
+    import time as _t
+    from ksxchat.llm import LLM, LLMError
+    llm = LLM(url="http://x/v1", model="m", timeout=300, total_timeout=5)
+    llm._deadline(_t.time())                                   # 시간 안 — 그대로
+    try:
+        llm._deadline(_t.time() - 6)
+        raise AssertionError("전체 시간 제한을 넘으면 LLMError")
+    except LLMError as e:
+        assert "전체 시간 제한 5초" in str(e)
+    assert LLM(url="u", model="m", timeout=300).total_timeout == 0      # 0 = timeout과 같게
+
+
+def test_decision89_period_rule_and_views():
+    """결정 #89 ⑪·⑥: 기간 규칙은 '값을 묻는 집계 vs 대상을 묻는 찾기'로, 확장 명사도 원천 성격을 보인다."""
+    from ksxchat.dictionary import Dictionary
+    from ksxchat.pipeline import Pipeline
+
+    class H:
+        schemas = {}
+    s = Pipeline(None, H(), {"site": "HQ", "plants": ["P1"]}, "2026-10-20 23:50", ent="IMPIX").system([])
+    assert "값을 묻는 집계" in s and "대상 자체를 묻는 찾기" in s and "같은 범위(원장 전부)" in s
+    d = Dictionary(ROOT)
+    assert "impix:Scrap" in d.link("QMS에 기록된 월별 폐기 건수는?")
+    assert "원천 성격: QMS 폐기 기록" in d.render("impix:Scrap", d.cards["impix:Scrap"])
+    assert any("검사 실적" in x for x in d.rules(["ProductionPerformanceQuality"]))
+
+
 if __name__ == "__main__":     # 맨 끝에 둔다 — 중간에 두면 그 아래 시험은 스크립트 실행(CI)에서 빠진다(2026-12-16: 아래 시험이 빠져 있었음)
     import inspect
     import pathlib

@@ -496,6 +496,14 @@ class Pipeline:
                 msgs.append({"role": "tool", "tool_call_id": c["id"],
                              "content": f"[R{src['n']}] {srv}.{tool} 결과: " + chk.compact(out, self.s.max_rows, self.s.max_chars)})
         result = chk.check(text, turn.sources, question)
+        if not result["ok"]:
+            # 결정 #89 ⑦(원칙 E5): 결론 밖 문장의 문제는 그 문장만 빼고 알림 — 다시 쓰게 하면 확인된 내용까지 잃는다
+            sv = chk.salvage(text, turn.sources, question)
+            if sv:
+                turn.drafts.append({"text": text, "problems": result["problems"]})
+                m["salvaged"] = len(sv["salvaged"])
+                text, result = sv["text"], sv
+        first_draft = text
         tries = 0
         while not result["ok"] and tries < self.s.retries:
             tries += 1
@@ -543,6 +551,15 @@ class Pipeline:
                 if text:
                     yield {"type": "delta", "text": text}
             result = chk.check(text, turn.sources, question)
+        if not result["ok"]:
+            # 결정 #89 ⑦ 초안 보존: 다시 쓴 답이 막혔으면 다시 쓴 답 → 처음 초안 순으로 문제 문장만 빼서 통과하는 답을 쓴다
+            st = chk.settle([text, first_draft], turn.sources, question)
+            if st["ok"]:
+                if text:
+                    turn.drafts.append({"text": text, "problems": result["problems"]})
+                m["salvaged"] = len(st.get("salvaged") or []) or m.get("salvaged", 0)
+                m["draft_kept"] = int(st.get("candidate") == 1)   # 다시 쓴 답 대신 처음 초안을 씀(측정)
+                result = st
         if result["ok"] and result.get("text"):
             text = result["text"]                               # 근거 번호를 붙인 답(E1 — 형식은 고쳐서 확정)
         turn.check, turn.verified = result, result["ok"]

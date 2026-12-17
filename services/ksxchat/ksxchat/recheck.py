@@ -71,7 +71,9 @@ async def run(plan: str, repo: str, paths: list[str], out=print) -> dict:
                             "rows": outp.get("rows") or [], "provenance": outp.get("provenance"), "error": outp.get("error"),
                             "truncated": outp.get("truncated")})
         text = r["answer"] if r.get("verified") else ((r.get("drafts") or [{}])[-1].get("text") or "")
-        new = chk.check(chk.normalize(text), sources, r["question"])
+        # 결정 #89 ⑦: 파이프라인과 같은 최종 판정 — 마지막 답 → 앞선 초안 순, 통과 못 하면 결론 밖 문제 문장만 빼서(settle)
+        cands = [text] + [d.get("text") or "" for d in (r.get("drafts") or [])]
+        new = chk.settle([chk.normalize(t) for t in cands], sources, r["question"])
         q = qmap.get(_key(r["question"]))
         a_old = a_new = None
         if q and q["id"] in answers:

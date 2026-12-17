@@ -597,6 +597,101 @@ def check(text: str, sources: list[dict], question: str = "") -> dict:
         DATA_RTOKENS.reset(tok)
 
 
+# 결정 #89 ⑦(원칙 E5): 모델이 맞게 답한 것을 검사·다시 쓰기가 틀리게 만들지 않는다 — 막힌 답을 통째로 다시 쓰게 하면
+# 확인된 내용까지 잃었다(2026-12-17 Claude 189: 버린 초안이 정답인 문항 12건). 엄격도를 나눈다:
+#   결론(첫 문단)의 사실 오류 → 막음(다시 쓰기·확정 못 함),  결론 밖 문장의 문제 → 그 문장만 빼고 알림.
+# 문장 단위로 빼 보고 문제가 줄어드는 문장만 뺀다(검사 규칙을 새로 만들지 않고 지금 검사기 그대로 — E2).
+UNSALVAGEABLE = ("빈 답변", "도구를 부르지 않고 답함", "답 대신 다음 조회를 예고함")
+SALVAGE_MAX = 3                      # 문제 문장이 이보다 많으면 답 자체를 다시 써야 한다
+
+
+def _paragraphs(text: str) -> list[list[str]]:
+    paras: list[list[str]] = [[]]
+    for line in text.split("\n"):
+        if line.strip():
+            paras[-1].append(line)
+        elif paras[-1]:
+            paras.append([])
+    return [p for p in paras if p]
+
+
+def droppable(text: str) -> list[str]:
+    """빼 볼 수 있는 문장 — 결론 문단(제목을 뺀 첫 문단)과 표의 행·제목·근거 줄은 빼지 않는다."""
+    out, seen_conclusion = [], False
+    for para in _paragraphs(text):
+        body = [l for l in para if not (TITLE.match(l) or FOOTER.match(l) or CITEONLY.match(l))]
+        if not body:
+            continue
+        if not seen_conclusion:
+            seen_conclusion = True                       # 결론 — 여기의 사실 오류는 빼지 않고 막는다
+            continue
+        for line in body:
+            if TABLE_ROW.match(line):
+                continue
+            for sent in re.split(r"(?<=[.!?。])\s+", line):
+                if sent.strip() and len(CITE.sub("", sent).strip(" -*·")) > 1:
+                    out.append(sent)
+    return out
+
+
+def _drop(text: str, sent: str) -> str:
+    lines = []
+    for line in text.replace(sent, "", 1).split("\n"):
+        if line.strip() in ("-", "*", "·", "•") or re.fullmatch(r"\s*(?:[-*·•]|\d+[.)])\s*", line):
+            continue                                     # 문장을 빼고 남은 빈 목록 기호
+        lines.append(line.rstrip())
+    return re.sub(r"\n{3,}", "\n\n", "\n".join(lines)).strip()
+
+
+def _weight(r: dict) -> int:
+    return len(r["problems"]) + len(r.get("unsupported") or [])
+
+
+def salvage(text: str, sources: list[dict], question: str = "") -> dict | None:
+    """막힌 답에서 결론 밖의 문제 문장만 빼서 통과하면 그 결과(check와 같은 모양 + salvaged[뺀 문장]), 아니면 None."""
+    first = check(text, sources, question)
+    if first["ok"] or any(p.startswith(UNSALVAGEABLE) for p in first["problems"]):
+        return None
+    cur, r = first["text"], first
+    dropped: list[str] = []
+    for _ in range(SALVAGE_MAX):
+        best = None
+        for sent in droppable(cur):
+            nt = _drop(cur, sent)
+            if nt == cur or not nt.strip():
+                continue
+            nr = check(nt, sources, question)
+            if _weight(nr) < _weight(r) and (best is None or _weight(nr) < _weight(best[1])):
+                best = (sent, nr, nt)
+        if best is None:
+            return None
+        dropped.append(best[0])
+        cur, r = best[1]["text"], best[1]
+        if r["ok"]:
+            break
+    if not r["ok"]:
+        return None
+    r["notes"] = list(r.get("notes") or []) + [f"근거를 확인하지 못한 문장을 뺌(결론 밖, 원칙 E5): \"{CITE.sub('', d).strip()[:60]}\""
+                                               for d in dropped]
+    r["salvaged"] = dropped
+    return r
+
+
+def settle(texts: list[str], sources: list[dict], question: str = "") -> dict:
+    """최종 판정(결정 #89 ⑦ 초안 보존): 후보 답(마지막 답 → 앞선 초안 순) 가운데 그대로 통과하는 것, 없으면 문제 문장만 빼서
+    통과하는 것. 둘 다 없으면 첫 후보의 검사 결과(확정 못 함). 다시 쓴 답이 막혀도 앞선 초안이 맞으면 그 초안을 쓴다."""
+    cands = [t or "" for t in texts] or [""]          # 빈 답도 자리를 지킨다(candidate 번호 = 넘겨준 순서)
+    results = [check(t, sources, question) for t in cands]
+    for i, r in enumerate(results):
+        if r["ok"]:
+            return {**r, "candidate": i}
+    for i, t in enumerate(cands):
+        sv = salvage(t, sources, question) if t.strip() else None
+        if sv:
+            return {**sv, "candidate": i}
+    return {**results[0], "candidate": 0}
+
+
 def strip_advice(text: str, sources: list[dict]) -> tuple[str, list[str]]:
     """결정 #82-1(E1 보강): 근거 없는 조치·권고 문장(원인 단정은 없는 것)은 답 전체를 막지 않고 그 문장만 뺀다 — 알림으로 남김.
     조치 권고는 질문이 묻지 않은 덧붙임이고 사실을 단정하지 않는다. 원인 단정은 사실 주장이라 그대로 막는다(F 규칙).
