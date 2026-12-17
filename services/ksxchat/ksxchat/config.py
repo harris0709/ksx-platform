@@ -29,6 +29,19 @@ class ChatConfig:
     portal_client: str
 
 
+def llm_for(raw: dict, name: str, env_override: bool = True) -> LLM:
+    """모델 표의 이름 하나 → LLM. 판정 모델(결정 #93)처럼 측정 모델과 다른 모델을 같은 표에서 고를 때도 쓴다."""
+    lc = (raw.get("chat") or {}).get("llm") or {}
+    mconf = (lc.get("models") or {}).get(name) or {}
+    env = os.environ.get if env_override else (lambda k, d=None: d)
+    return LLM(url=env("KSX_LLM_URL") or mconf.get("url") or lc.get("url", "http://localhost:8000/v1"),
+               model=env("KSX_LLM_SERVED") or mconf.get("served_name") or name,
+               api_key=os.environ.get(mconf.get("key_env") or "KSX_LLM_API_KEY", "") or (env("KSX_LLM_API_KEY", "") or ""),
+               temperature=float(lc.get("temperature", 0)), max_tokens=int(mconf.get("max_tokens") or lc.get("max_tokens", 1500)),
+               timeout=int(mconf.get("timeout") or lc.get("timeout", 120)), total_timeout=int(mconf.get("total_timeout") or lc.get("total_timeout") or 0),
+               extra=dict(mconf.get("request") or {}), omit=tuple(mconf.get("omit") or ()), token_param=mconf.get("token_param") or "max_tokens")
+
+
 def load(plan: str, repo: str) -> ChatConfig:
     cfg = load_config(plan, repo)
     c = cfg.raw.get("chat") or {}

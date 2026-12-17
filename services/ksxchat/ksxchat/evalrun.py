@@ -28,6 +28,7 @@ from ksxkg import evalset
 from ksxkg.base import load_config
 
 from .check import BARE, FAILED, NONE, REFUSE, answer_numbers, normalize, table_cell_numbers
+from .judge import Judge, kind_of
 from .config import load as load_chat
 from .hub import LocalHub
 from .pipeline import Pipeline
@@ -320,6 +321,16 @@ async def run(plan: str, repo: str, which: str, limit: int | None = None, only: 
         out("측정 환경 점검 실패 — " + "; ".join(pre) + " (원칙 F5: 조건이 다른 회차는 비교하지 않는다)")
         if not os.environ.get("KSX_EVAL_DEGRADED"):
             raise SystemExit("측정을 멈춥니다. 임베딩 서버(EMBED_URL·RERANK_URL)를 확인하세요. 알고도 진행하려면 KSX_EVAL_DEGRADED=1")
+    judge, judge_trusted = None, False
+    jconf = (cfg.raw.get("eval") or {}).get("judge") or {}
+    if jconf.get("model") and os.environ.get("KSX_JUDGE", "1") != "0":
+        from .config import llm_for
+        jllm = llm_for(cfg.raw, os.environ.get("KSX_JUDGE_MODEL") or jconf["model"], env_override=False)
+        if jllm.api_key or "api." not in jllm.url:
+            judge, judge_trusted = Judge(jllm, repo), bool(jconf.get("trusted"))
+            out(f"판정 모델 {jllm.model}({'점수에 씀' if judge_trusted else '선별용 — 보정 전'})")
+        else:
+            out("판정 모델 키 없음 — '없음'·'보류'·서술형은 규칙 채점기만")
     for q in qs:
         plants = sorted((q.get("scope") or {}).get("plants") or all_plants)
         key = tuple(plants)
@@ -343,11 +354,18 @@ async def run(plan: str, repo: str, which: str, limit: int | None = None, only: 
             names = await name_aliases(hubs[key])
         s = score(q, final, used, answers, names)
         s["misjudged"] = misjudged(q, final, used, answers, names, s)
+        if judge is not None and kind_of(q, answers.get(q["id"])) != "value":
+            # 결정 #93: '없음'·'보류'·서술형은 판정 모델이 문맥으로 — 보정 전(trusted false)에는 기록·선별만, 점수는 규칙 채점기
+            j = judge(q, answers.get(q["id"]), final.get("answer") or "")
+            s["judge"], s["judge_reason"] = j.get("verdict"), j.get("reason")
+            if judge_trusted and j.get("verdict"):
+                s["answer_ok"] = j["verdict"] == "pass"
         m = final.get("metrics") or {}
         rec = {"id": q["id"], "set": which, "scope": ",".join(plants), "expect": q.get("expect", "answer"), "kind": q.get("kind"),
                "used": used, **s, "arg_errors": m.get("arg_errors", 0), "tool_calls": m.get("tool_calls", 0),
                "ttft_ms": m.get("ttft_ms"), "total_ms": m.get("total_ms") or int((time.time() - t0) * 1000),
-               "salvaged": m.get("salvaged", 0), "draft_kept": m.get("draft_kept", 0),   # 결정 #89 ⑦ 결론 밖 문장 빼고 확정·초안 보존
+               "salvaged": m.get("salvaged", 0), "draft_kept": m.get("draft_kept", 0),
+               "judge": s.get("judge"), "judge_reason": s.get("judge_reason"),   # 결정 #89 ⑦ 결론 밖 문장 빼고 확정·초안 보존
                "answer": (final.get("answer") or "")[:600]}
         res.append(rec)
         out(f"  {'OK ' if rec.get('answer_ok') else ('-- ' if rec.get('answer_ok') is None else 'NG ')} {q['id']:<12} "
@@ -493,11 +511,13 @@ def report(repo: str, cfg, s: dict, res: list[dict]):
          f"| 격리 위반(금지 값 노출) | {s['leaks']} | 0 |",
          f"| 검사·흐름 오판(버린 초안이 정답) | {s.get('misjudged', 0)} | 0 (원칙 E5) |",
          f"| 결론 밖 문장만 빼고 확정 / 다시 쓴 답 대신 초안 | {s.get('salvaged', 0)} / {s.get('draft_kept', 0)} | 기록(결정 #89 ⑦) |",
+         f"| 판정 모델('없음'·'보류'·서술형) 통과 / 판정 | {sum(1 for r in res if r.get('judge') == 'pass')} / {sum(1 for r in res if r.get('judge'))} | 결정 #93 |",
          f"| 첫 글자 p50 / p95 | {f(s['ttft_p50'])} / {f(s['ttft_p95'])} | p95 ≤ 2초(동시 10, D-6) |",
          f"| 전체 p50 / p95 | {f(s['total_p50'])} / {f(s['total_p95'])} | 유형별(D-6) |", "",
          "| ID | 답 | 도구 | 검사 | 도구 호출 | 초 |", "|---|---|---|---|---|---:|"]
     for r in res:
-        a = {True: "✅", False: "❌", None: "—"}[r.get("answer_ok")] + (" ⚠오판" if r.get("misjudged") else "")
+        a = {True: "✅", False: "❌", None: "—"}[r.get("answer_ok")] + (" ⚠오판" if r.get("misjudged") else "") + \
+            ({"pass": " ·판정✅", "partial": " ·판정◐", "fail": " ·판정❌"}.get(r.get("judge"), ""))
         L.append(f"| {r['id']} | {a} | {'✅' if r.get('tool_ok') else '❌'} | {'✅' if r['verified'] else '❌'} | "
                  f"{' → '.join(x.split('.')[1] for x in r['used'])[:60]} | {r['total_ms'] / 1000:.1f} |")
     open(os.path.join(d, tag + ".md"), "w", encoding="utf-8").write("\n".join(L) + "\n")

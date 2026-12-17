@@ -1649,6 +1649,52 @@ def test_decision91_scorer_and_flow_fixes():
     assert '"limit": 1000' in src and '"limit": 5000' not in src                          # 도구 최대 1000(이름 별칭)
 
 
+def test_decision93_judge_model():
+    """결정 #93: 판정 모델 — '없음'·'보류'·서술형을 답 전체 문맥으로. 저장(같은 답은 다시 판정 안 함), 사람 판정과 kappa."""
+    import tempfile
+
+    import yaml as _y
+
+    from ksxchat import judge as J
+    from ksxchat.judgerun import answer_sha, records
+    assert J.kind_of({"expect": "abstain"}, None) == "abstain" and J.kind_of({"kind": "text"}, None) == "text"
+    assert J.kind_of({"kind": "table"}, []) == "none" and J.kind_of({"kind": "number"}, [{"n": 0}]) == "value"
+    assert J.parse('설명 ```json {"verdict": "PASS", "reason": "없음 결론"} ```')["verdict"] == "pass"
+    try:
+        J.parse('{"verdict": "maybe"}')
+        raise AssertionError("판정 값 이상은 오류")
+    except ValueError:
+        pass
+    a = J.agree([("pass", "pass"), ("pass", "pass"), ("fail", "fail"), ("partial", "fail"), ("pass", "fail")])
+    assert a["n"] == 5 and a["agree"] == 0.8 and 0.5 < a["kappa"] < 0.7     # partial은 불통과로 묶는다
+
+    class FakeLLM:
+        model, url, api_key = "judge-x", "http://x", "k"
+        calls = 0
+
+        def complete(self, messages, tools=None, **kw):
+            FakeLLM.calls += 1
+            assert "답 전체의 문맥" in messages[0]["content"] and "정답: 없음" in messages[1]["content"]
+            return {"message": {"content": '{"verdict": "pass", "elements": [], "reason": "원장에 없다고 결론"}'}}
+    d = tempfile.mkdtemp()
+    j = J.Judge(FakeLLM(), d)
+    q = {"id": "D-X", "question": "11월 계획은?", "kind": "table"}
+    r1 = j(q, [], "11월 생산계획은 원장에 아직 없습니다.")
+    r2 = J.Judge(FakeLLM(), d)(q, [], "11월 생산계획은 원장에 아직 없습니다.")     # 새 객체도 저장된 판정을 쓴다
+    assert r1["verdict"] == r2["verdict"] == "pass" and r2["cached"] and FakeLLM.calls == 1
+    labels = _y.safe_load(open(os.path.join(ROOT, "mapping/impix/s9/eval/judge_labels.yaml"), encoding="utf-8"))
+    assert labels and all(x["verdict"] in ("pass", "partial", "fail") and len(x["sha"]) == 12 for x in labels)
+    assert {x["verdict"] for x in labels} >= {"pass", "fail"}                   # 보정 세트에 불통과도 있어야 kappa를 잰다
+    assert answer_sha("  가  ") == answer_sha("가")
+    log = os.path.join(d, "log.jsonl")
+    with open(log, "w", encoding="utf-8") as f:
+        for at, ans in (("2026-12-17T11:00:00", "옛 답"), ("2026-12-17T23:00:00", "새 답")):
+            f.write(json.dumps({"at": at, "question": "Q", "answer": ans, "tools": [{"n": 1}], "metrics": {"model": "m"}}, ensure_ascii=False) + "\n")
+    assert records([log], until="2026-12-17T14:00:00")[0]["answer"] == "옛 답" and records([log])[0]["answer"] == "새 답"
+    plan = _y.safe_load(open(os.path.join(ROOT, "mapping/impix/s9_plan.yaml"), encoding="utf-8"))
+    assert plan["eval"]["judge"]["model"] == "openai-top" and plan["eval"]["judge"]["trusted"] is False   # 보정 전에는 선별용
+
+
 if __name__ == "__main__":     # 맨 끝에 둔다 — 중간에 두면 그 아래 시험은 스크립트 실행(CI)에서 빠진다(2026-12-16: 아래 시험이 빠져 있었음)
     import inspect
     import pathlib

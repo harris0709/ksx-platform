@@ -21,7 +21,7 @@ import sys
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="ksxchat")
-    ap.add_argument("cmd", choices=["serve", "ask", "eval", "models", "recheck", "ground", "evaldiff", "probe"])
+    ap.add_argument("cmd", choices=["serve", "ask", "eval", "models", "recheck", "ground", "evaldiff", "probe", "judge"])
     ap.add_argument("text", nargs="*")
     ap.add_argument("--plan", default=os.environ.get("S5_PLAN") or "mapping/impix/s9_plan.yaml")
     ap.add_argument("--repo", default=os.getcwd())
@@ -34,6 +34,11 @@ def main(argv=None) -> int:
     ap.add_argument("--model")
     ap.add_argument("--json", action="store_true", help="ground: 부분 그래프 전체(JSON)")
     ap.add_argument("--i-know", action="store_true", help="홀드아웃 실행 확인(⑤ 최종 측정에서 한 번)")
+    ap.add_argument("--until", help="judge: 이 시각(ISO)까지의 기록만 — 같은 날 기록 파일에 두 회차가 있을 때")
+    ap.add_argument("--since", help="judge: 이 시각(ISO)부터의 기록만")
+    ap.add_argument("--all", action="store_true", help="judge: 수치 문항도 판정(규칙 채점기와 비교)")
+    ap.add_argument("--judge-model", help="judge: 판정 모델(모델 표 이름, 기본 eval.judge.model)")
+    ap.add_argument("--labeled", action="store_true", help="judge: 보정 — 사람 판정(judge_labels.yaml)이 붙은 답만 모든 회차에서 판정")
     a = ap.parse_args(argv)
     if a.plan.endswith(("s5_plan.yaml", "s6_plan.yaml", "s7_plan.yaml", "s8_plan.yaml")):
         a.plan = "mapping/impix/s9_plan.yaml"
@@ -43,6 +48,11 @@ def main(argv=None) -> int:
     if a.cmd == "recheck":
         from .recheck import run as recheck
         s = asyncio.run(recheck(a.plan, a.repo, a.text))
+        print(json.dumps(s, ensure_ascii=False))
+        return 0
+    if a.cmd == "judge":                            # 결정 #93: 기록된 답을 판정 모델로 다시 판정(측정 없이)
+        from .judgerun import run as judge_run
+        s = asyncio.run(judge_run(a.plan, a.repo, a.text, a.until, a.since, a.all, a.judge_model, a.labeled))
         print(json.dumps(s, ensure_ascii=False))
         return 0
     if a.cmd == "evaldiff":                         # 결정 #78-4: 두 회차의 같은 답 수·정오가 바뀐 문항
