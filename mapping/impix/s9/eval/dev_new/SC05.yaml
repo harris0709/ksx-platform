@@ -189,10 +189,13 @@
   key: [OperationID]
   tol: 0
   question: "10월 검사 공정별 검사 수량 합계는?"
+  note: "결정 #92(2026-12-18 컨설턴트, F6 모호한 질문): '검사 공정' = 공정유형이 검사(INSP)인 공정(A200 누설시험·A300 최종검사). 가공·세척 공정에 기록된 공정 내 검사수량(P200·P300)은 대상 아님"
   sql: |
     select pp."OperationID", sum(x."InspectionQuantity") as insp
     from ksx."ProductionPerformance" pp join ext."ProductionPerformanceExt" x using ("ProductionPerformanceID", "ProductionPerformanceSequence")
-    where x."InspectionQuantity" is not null and pp."ExecutionEndDateTime" >= '2026-10-01' and pp."ExecutionEndDateTime" < :as_of group by 1 order by 1
+    join ksx."Operation" o on o."OperationID" = pp."OperationID" and o."PlantID" = pp."PlantID"
+    where o."OperationType" = 'INSP' and x."InspectionQuantity" is not null
+      and pp."ExecutionEndDateTime" >= '2026-10-01' and pp."ExecutionEndDateTime" < :as_of group by 1 order by 1
 - id: D-SC05-16
   scenario: SC05
   type: 진단
