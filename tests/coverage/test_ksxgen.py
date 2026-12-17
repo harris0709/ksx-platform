@@ -48,7 +48,7 @@ def test_turtle_parses():
 
 
 def test_extension_impix():
-    """IMPIX 확장: 오류 0, 확장 명사 5·확장 속성 8, Core 이름 추가 없음."""
+    """IMPIX 확장: 오류 0, 확장 명사 6·확장 속성 17, Core 이름 추가 없음."""
     m = load(STD)
     v = vocab.build(m)
     cfg = X.ext_config(EXT)
@@ -57,7 +57,7 @@ def test_extension_impix():
     issues = X.validate(e, m)
     assert not [i for i in issues if i.level == "오류"], issues
     kinds = [t.ext_type for t in e.tables.values()]
-    assert kinds.count("확장 명사") == 5 and kinds.count("확장 속성") == 17   # S1 8 + S2 매핑 9
+    assert kinds.count("확장 명사") == 6 and kinds.count("확장 속성") == 17   # S1 8 + S2 매핑 9 · 확장 명사 Scrap(폐기, 결정 #89)
     props, _, _, viss = X.ext_vocab(e, m, v)
     assert not viss
     assert all(p.name.startswith("impix:") for p in props.values() if p.new)
@@ -145,7 +145,7 @@ def test_rml_equals_obda():
         obda |= _obda_triples(open(os.path.join(mp, f), encoding="utf-8").read())
     files = sorted(glob.glob(os.path.join(mp, "rml", "*.rml.ttl")))
     rml = _rml_triples([open(f, encoding="utf-8").read() for f in files])
-    assert len(files) == 84 + 22
+    assert len(files) == 84 + 23   # 확장 명사 Scrap(결정 #89)
     assert obda == rml, (sorted(obda - rml)[:3], sorted(rml - obda)[:3])
 
 
@@ -157,11 +157,11 @@ def test_derived_outputs():
     age = open(os.path.join(o, "graph", "age_schema.sql"), encoding="utf-8").read()
     arrays = re.findall(r"FOREACH x IN ARRAY ARRAY\[(.*?)\] LOOP", age)
     vl, el = (re.findall(r"'(\w+)'", a) for a in arrays[:2])   # 3·4번째는 추론 라벨(S8)
-    assert len(vl) == 76 + 5 and {"Lot", "BOMLine", "CustomerComplaint"} <= set(vl)
+    assert len(vl) == 76 + 6 and {"Lot", "BOMLine", "CustomerComplaint"} <= set(vl)
     assert {"refParentLot", "hasLine", "lineOf", "refItem"} <= set(el) and "lotState" not in el
     onto = json.load(open(os.path.join(o, "catalog", "tools", "ksx-ontology.json"), encoding="utf-8"))
     card = next(t for t in onto["tools"] if t["name"] == "get_noun_card")
-    assert len(card["inputSchema"]["properties"]["noun"]["enum"]) == 68 + 5
+    assert len(card["inputSchema"]["properties"]["noun"]["enum"]) == 68 + 6
     led = json.load(open(os.path.join(o, "catalog", "tools", "ksx-ledger.json"), encoding="utf-8"))
     assert len(next(t for t in led["tools"] if t["name"] == "get_struct")["inputSchema"]["properties"]["noun"]["enum"]) == 8
     auto = sorted(f for f in os.listdir(os.path.join(o, "rules")) if f.startswith("A-"))

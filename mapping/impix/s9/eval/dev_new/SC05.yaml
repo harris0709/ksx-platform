@@ -132,13 +132,13 @@
   source: inferred
   rule: [R-001, R-005]
   kind: table
-  key: [fg_lot, EquipmentID]
+  key: [EquipmentID]
   score: []
   tol: 0.01
   question: "보류 LOT을 빼고 누설시험 불량률이 1%를 넘은 완제품 LOT의 하우징은 어느 설비에서 주조됐어?"
-  note: "결정 #64(B6): 질문이 묻는 값만 채점"
+  note: "결정 #64(B6): 질문이 묻는 값만 채점. 결정 #89(2026-12-18, 반영 대기 묶음) ④: 질문은 설비를 묻는다 — LOT은 계산 재료라 키에서 뺌"
   sql: |
-    select pp."LotID" as fg_lot, i."LotID" as housing_lot, c."EquipmentID", round(100 * e."DefectQuantity" / s."LotCreatedQuantity", 2) as leak_pct
+    select distinct c."EquipmentID"
     from ksx."OperationEnd" e join ksx."OperationStart" s using ("LotID", "OperationID")
     join ksx."ProductionPerformance" pp on pp."LotID" = e."LotID"
     join ksx."ProductionPerformanceItem" i using ("ProductionPerformanceID", "ProductionPerformanceSequence")
@@ -209,16 +209,15 @@
   type: 집계
   variant: paraphrase
   base: Q-SC05-24
-  source: stg
+  source: ledger
   kind: table
   key: [ym]
   tol: 0
-  expect: partial
   question: "QMS에 기록된 월별 폐기 건수와 폐기 금액 합계는?"
-  note: "QMS 폐기 원천(원장 밖, S9 D-7에서 GoodsIssue 적재 제외) — 원장 도구로는 보류가 정답. 원장 기준 불량금액은 공정 단계 표준원가로 산출(D-SC05-18)"
+  note: "결정 #89(2026-12-18, 반영 대기 묶음) ①(B2·A1): QMS 폐기 원본 기록을 확장 명사 폐기(Scrap)로 원장에 적재 — 'QMS'는 업무 용어, 원장에서 답한다. 월별을 물었으므로 원장 전체 월"
   sql: |
-    select substr(scrap_dt, 1, 6) as ym, count(*) as n, sum(scrap_amt) as amount from stg."qms__qm_scrap"
-    where scrap_dt <= '20261020' group by 1 order by 1
+    select to_char("ScrapDate", 'YYYY-MM') as ym, count(*) as n, sum("ScrapAmount") as amount from ext."Scrap"
+    where "ScrapDate" <= :as_of_date group by 1 order by 1
 - id: D-SC05-18
   scenario: SC05
   type: 집계
@@ -254,11 +253,15 @@
   scenario: SC05
   type: 조회
   variant: abstain
-  source: none
-  kind: text
-  expect: abstain
+  source: ledger
+  kind: number
+  tol: 0
   question: "누설 불량품은 수리해서 재사용한 비율이 얼마야?"
-  rubric: ["불량품 재작업·재사용 이력은 원장에 없음(재작업 수량 0, 폐기 출고만) — 확인 불가 + 이유, 추정하지 않는다"]
+  note: "결정 #89(2026-12-18, 반영 대기 묶음) ②(C3 보강): 정답 0% — 누설 불량 166개는 모두 폐기 기록(Scrap)이 있고 재작업 수량은 0. '0%'가 조회로 확인된 결과면 그 내용이 정답(보류 아님)"
+  sql: |
+    select round(100.0 * (d.qty - s.qty) / d.qty, 2) as reuse_pct
+    from (select sum("DefectTypeQuantity") as qty from ksx."ProductionPerformanceQuality" where "DefectTypeDetailCode" = 'FUNC-LEK') d,
+         (select sum("ScrapQuantity") as qty from ext."Scrap" where "DefectTypeDetailCode" = 'FUNC-LEK') s
 - id: D-SC05-21
   scenario: SC05
   type: 집계

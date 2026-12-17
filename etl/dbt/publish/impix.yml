@@ -51,6 +51,7 @@ order:
 - ext.GoodsReceiptExt
 - ext.LotExt
 - ext.LotInventory
+- ext.Scrap
 - ext.TraceParameterExt
 - ksx.CorrectiveActionRequest
 - ksx.EquipmentState
@@ -1753,6 +1754,40 @@ models:
   sums:
   - column: ReturnQuantity
     source: select sum(s.claim_qty::numeric) from stg."qms__qm_claim" s where s.claim_tp = 'FR'
+  audit: null
+  rules: []
+- model: Scrap
+  noun: Scrap
+  spec: mapping/impix/qms/Scrap.yaml
+  kind: rows
+  targets:
+  - table: ext.Scrap
+    columns:
+    - EnterpriseID
+    - SiteID
+    - PlantID
+    - ScrapID
+    - ScrapDate
+    - OperationID
+    - ItemID
+    - LotID
+    - DefectTypeCode
+    - DefectTypeDetailCode
+    - ScrapQuantity
+    - ScrapUnitCostAmount
+    - ScrapAmount
+    - CurrencyCode
+  uk:
+  - EnterpriseID
+  - ScrapID
+  expect_sql: select count(*) from stg."qms__qm_scrap" s
+  sums:
+  - column: ScrapQuantity
+    source: select sum(s.scrap_qty::numeric) from stg."qms__qm_scrap" s
+  - column: ScrapUnitCostAmount
+    source: select sum(s.unit_cost::numeric) from stg."qms__qm_scrap" s
+  - column: ScrapAmount
+    source: select sum(s.scrap_amt::numeric) from stg."qms__qm_scrap" s
   audit: null
   rules: []
 - model: SupplierInspectionResult

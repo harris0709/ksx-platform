@@ -2,11 +2,11 @@
 
 | 항목 | 값 |
 |---|---|
-| 확장 명사(클래스) | 5 — StandardCost, CustomerComplaint, QualityCost, InventorySnapshot, LotInventory |
+| 확장 명사(클래스) | 6 — StandardCost, CustomerComplaint, QualityCost, InventorySnapshot, LotInventory, Scrap |
 | 확장 속성 테이블(대상 Core 명사) | 17 — SalesPlan, SalesOrderLine, AvailableInventory, ProductionPerformance, SupplierInspectionResult, CorrectiveActionRequest, Equipment, EquipmentState, ProductionOrder, Alarm, CustomerPartyMaster, GoodsReceipt, GoodsIssue, ProductIncoming, TraceParameter, EquipmentParameter, Lot |
-| 확장 컬럼 | 96 |
-| 속성: 표준 공유 재사용 / 신규 | 45 / 48 |
-| 관계(물리 FK) | 63 |
+| 확장 컬럼 | 107 |
+| 속성: 표준 공유 재사용 / 신규 | 45 / 53 |
+| 관계(물리 FK) | 71 |
 | 확장 코드 그룹 / 코드 | 24 / 83 |
 | 판정 기록 | 53 |
 | 오류 / 경고 | 0 / 0 |
@@ -64,6 +64,17 @@
 | LotInventory | GoodsReceiptDate | `ksx:goodsReceiptDate` | 표준 재사용 |
 | LotInventory | InventoryQuantity | `ksx:inventoryQuantity` | 표준 재사용 |
 | LotInventory | ItemUOMCode | `ksx:itemUOMCode` | 표준 재사용 |
+| Scrap | ScrapID | `impix:scrapID` | 신규 |
+| Scrap | ScrapDate | `impix:scrapDate` | 신규 |
+| Scrap | OperationID | `ksx:operationID` | 표준 재사용 |
+| Scrap | ItemID | `ksx:itemID` | 표준 재사용 |
+| Scrap | LotID | `ksx:lotID` | 표준 재사용 |
+| Scrap | DefectTypeCode | `ksx:defectTypeCode` | 표준 재사용 |
+| Scrap | DefectTypeDetailCode | `ksx:defectTypeDetailCode` | 표준 재사용 |
+| Scrap | ScrapQuantity | `impix:scrapQuantity` | 신규 |
+| Scrap | ScrapUnitCostAmount | `impix:scrapUnitCostAmount` | 신규 |
+| Scrap | ScrapAmount | `impix:scrapAmount` | 신규 |
+| Scrap | CurrencyCode | `ksx:currencyCode` | 표준 재사용 |
 | SalesPlanExt | SalesPlanType | `impix:salesPlanType` | 신규 |
 | SalesPlanExt | CustomerID | `ksx:customerID` | 표준 재사용 |
 | SalesPlanExt | SalesPlanVersion | `impix:salesPlanVersion` | 신규 |

@@ -263,7 +263,7 @@ class Dictionary:
             lines.append("  연결: " + "; ".join(refs[:8]))
         if self.origin.get(noun):
             lines.append("  원천: " + "; ".join(self.origin[noun][:3]))
-        for v in self.views.get(noun) or []:
+        for v in self.views.get(noun) or self.views.get(noun.split(":")[-1]) or []:   # 확장 명사(impix:LotInventory)도 이름으로(결정 #89)
             lines.append("  원천 성격: " + v)
         if self.xref.get(noun):
             sysn = sorted({x.split(" ")[0] for x in self.xref[noun] if not x.startswith("창고")} | ({"창고"} if any(x.startswith("창고") for x in self.xref[noun]) else set()))
@@ -281,6 +281,8 @@ class Dictionary:
             out += self.views.get("_production_rule") or []
         if {"ProductionPerformanceQuality", "OperationEnd", "ProductionPerformance"} & set(nouns):
             out += self.views.get("_defect_rule") or []
+        if {"ProductionPerformanceQuality", "ProductionPerformance"} & set(nouns):
+            out += self.views.get("_inspection_rule") or []          # 결정 #89 ⑥: '검사 실적' = 검사수량이 기록된 생산실적
         if {"Lot", "OperationEnd", "OperationStart", "ProductionPerformance", "ProductionPerformanceItem"} & set(nouns):
             out += self.views.get("_yield_rule") or []
         if {"Lot", "LotInventory", "Inventory", "ProductRelease"} & set(nouns):

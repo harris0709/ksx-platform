@@ -162,8 +162,15 @@
   source: ledger
   kind: text
   question: "금형 교체 같은 셋업 시간은 설비 상태에서 어떻게 보이나?"
-  rubric: ["설비 상태에 셋업(SETUP) 구분이 없음 — 원천 공백, 셋업 시간은 대기(IDLE)로 기록됨"]
-  sql: select "EquipmentState", count(*) as n from ksx."EquipmentState" group by 1 order by 1
+  note: "결정 #89(2026-12-18, 반영 대기 묶음) ⑬(정답 이견 심사 F6 — 정답 오류): 기준의 '셋업은 대기(IDLE)로 기록됨'은 근거 없는 짐작이라 삭제, Q-SC04-18과 같은 정답"
+  rubric:
+    - "ⓐ 셋업 기록 없음 — 설비 상태는 RUN·IDLE·DOWN·PM·NONSCHED뿐이고 셋업(SETUP) 상태는 0건(코드는 정의돼 있으나 기록 없음)"
+    - "ⓑ 대기 사유 코드(EquipmentIdleReasonCode)가 모두 비어 있어 대기 중 셋업을 구분할 수 없음"
+    - "ⓒ 셋업이 어느 상태(대기·가동·계획 비가동)로 기록됐는지는 근거가 없음 — 단정하지 않는다(교체 메모 2건은 고장 기록). '대기로 기록됨'은 근거 없는 짐작(B7)"
+    - "ⓓ (좋은 답) 영향: 시간가동율 등에서 셋업 손실을 따로 떼어 낼 수 없음(셋업 시간이 0으로 계산됨)"
+  sql: |
+    select "EquipmentState", count(*) as n, count(x."EquipmentIdleReasonCode") as idle_reason_filled
+    from ksx."EquipmentState" s left join ext."EquipmentStateExt" x using ("EquipmentStateID") group by 1 order by 1
 - id: D-SC04-14
   scenario: SC04
   type: 집계
@@ -238,6 +245,12 @@
   expect: abstain
   question: "DCM-02 금형 교체 주기는 몇 쇼트마다야?"
   rubric: ["금형 쇼트 수·교체 주기는 원장에 없음 — 확인 불가 + 이유"]
+  note: "결정 #89(2026-12-18, 반영 대기 묶음) ②(C3 보강): 보류는 근거를 찾지 못해 답할 수 없을 때만 — 근거 없음은 proof_sql(0행)로 확인"
+  proof_sql: |
+    select "ParameterID" as v from ksx."EquipmentParameter" where "ParameterName" like '%쇼트%' or "ParameterName" like '%금형%교체%' or "ParameterID" ilike '%SHOT%'
+    union all
+    select table_name || '.' || column_name from information_schema.columns
+    where table_schema in ('ksx', 'ext') and ((column_name ilike '%shot%' and column_name not ilike '%snapshot%') or column_name ilike '%mold%')
 - id: D-SC04-20
   scenario: SC04
   type: 판단

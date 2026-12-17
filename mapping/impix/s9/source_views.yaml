@@ -25,6 +25,10 @@ views:
     - "LOT 수량은 묻는 것으로 고른다(2026-12-04 컨설턴트 정의·2026-12-07 결정 #48, ksx_ledger__lot_quantity): '몇 개 생산(투입·만든 전체)' → 생산수량(양품 + 불량), '양품 몇 개 나왔어' → 양품수량(= 생산수량 − 불량수량, MES), '잔량·남은 양품' → 양품 잔량(= 양품수량 − 출고수량), '재고·출하 가능·재고 금액' → ERP LOT 재고(품목 일별 재고는 Inventory). MES 생산·양품수량을 재고로 답하지 않는다(출고가 빠지지 않음). 잔량과 ERP 재고가 다르면 그 차이를 안내"
   ProductionPerformanceQuality:
     - "불량코드 유형별 기록(mes.tb_qc_defect, 검사 + 불량코드별 수량) — 유형별 불량의 기준. 같은 완공(trk_out_id)의 완공 불량과 이어진다. 유형 기록이 없는 공정이 있다(10월 A100 조립 8개·P100 주조 45개 → 유형 미상)"
+  Scrap:
+    - "QMS 폐기 기록(qms.qm_scrap) — 공정 불량품을 폐기 처리한 거래(폐기번호·폐기일·공정·품목·LOT·불량유형·수량·단위원가·금액). 불량 수량의 기준은 생산품질실적이고 폐기는 그 처분 기록이다. '폐기 건수·폐기 금액·QMS 폐기'는 이 명사"
+  _inspection_rule:
+    - "검사 실적(검사 건)은 검사수량이 기록된 생산실적 한 건이다(2026-12-18 컨설턴트 정의): 검사 공정(누설시험 등)의 완공 실적 중 ProductionPerformanceExt.InspectionQuantity(검사수량)가 있는 실적. '검사 건수'는 그 실적의 건수, '검사 불량률'은 그 실적의 불량코드 유형별 불량 합(ProductionPerformanceQuality, 같은 ProductionPerformanceID) ÷ 검사수량, '검사 수량'은 검사수량의 합. 검사 판정은 ProductionPerformanceExt.InspectionResult(PASS·FAIL)"
   _defect_rule:
     - "불량 수량은 묻는 것으로 고른다(2026-12-04 컨설턴트 결정, ksx_ledger__defect_breakdown): 총계('불량 몇 개')는 완공 불량(OperationEnd.DefectQuantity), 유형별('어떤 불량이·유형별·불량코드별')은 불량코드 유형별 기록(ProductionPerformanceQuality) — 유형 기록이 총계보다 적으면 나머지를 '유형 미상'으로 함께 안내(유형별 합을 총계로 답하지 않는다)"
   ProductionPerformanceItem:

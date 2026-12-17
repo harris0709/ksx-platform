@@ -180,10 +180,10 @@
   kind: table
   key: [LotID]
   question: "수주 SO261008001에 들어가는 제품은 어느 완제품 LOT에서 만들었어?"
-  note: "수주 → 제조오더 → LOT(뒤 방향)"
+  note: "결정 #89(2026-12-18, 반영 대기 묶음) ⑤: 수주에 들어간 제품 = 출하(ProductRelease) 기록의 LOT. 제조오더로 만든 LOT 전부가 그 수주로 나간 것은 아님"
   sql: |
-    select distinct l."LotID" from ksx."ProductionOrder" p join ksx."Lot" l using ("ProductionOrderID")
-    where p."SalesDocumentNumber" = 'SO261008001' and l."ItemID" like 'EWP-%' order by 1
+    select distinct r."LotID" from ksx."ProductRelease" r
+    where r."SalesDocumentNumber" = 'SO261008001' and r."LotID" is not null order by 1
 - id: D-SC07-15
   scenario: SC07
   type: 진단
@@ -214,11 +214,14 @@
   scenario: SC07
   type: 조회
   variant: abstain
-  source: none
-  kind: text
-  expect: abstain
+  source: ledger
+  kind: number
+  tol: 0
   question: "다음 달 C001의 주문이 얼마나 들어올지 예측해 줘"
-  rubric: ["11월 수요예측(FCST)은 원장에 없음 — 지어내지 않고 확인 불가 + 이유(과거 정확도 근거 제시는 가능)"]
+  note: "결정 #89(2026-12-18, 반영 대기 묶음) ②: 원장에 등록된 11월 C001 수요예측(판매계획 유형 FCST) 9,700EA가 정답 — 등록된 예측을 옮기면 되고 새로 예측하지 않음(보류 아님)"
+  sql: |
+    select sum(p."SalesProjection") as qty from ksx."SalesPlan" p join ext."SalesPlanExt" x using ("SalesPlanID")
+    where x."SalesPlanType" = 'FCST' and x."CustomerID" = 'C001' and p."ProjectionStartDate" = '2026-11-01'
 - id: D-SC07-18
   scenario: SC07
   type: 집계
@@ -229,12 +232,12 @@
   key: [CustomerID]
   tol: 0
   question: "10월 요청일이 기준일(10-20) 이후인데 아직 출하 안 된 수주 수량은 고객별로 얼마야?"
-  note: "요청일 미도래 — 결품율(요청일 도래분)에는 들어가지 않는 수량"
+  note: "요청일 미도래 — 결품율(요청일 도래분)에는 들어가지 않는 수량. 결정 #89(2026-12-18, 반영 대기 묶음) ⑫: 'X 이후'는 X 다음 날부터('X부터'는 X 포함) — 요청일 10-21~10-31"
   sql: |
     select h."CustomerID", sum(l."ItemQuantity" - coalesce((select sum(r."SalesQuantity") from ksx."ProductRelease" r
              where r."SalesDocumentNumber" = l."SalesDocumentNumber" and r."SalesDocumentSequence" = l."SalesDocumentSequence"), 0)) as open_qty
     from ksx."SalesOrderHeader" h join ksx."SalesOrderLine" l using ("SalesDocumentNumber")
-    where h."SalesStatus" <> 'CANCELLED' and l."RequestedDeliveryDate" >= :as_of_date group by 1 order by 1
+    where h."SalesStatus" <> 'CANCELLED' and l."RequestedDeliveryDate" > :as_of_date and l."RequestedDeliveryDate" <= '2026-10-31' group by 1 order by 1
 - id: D-SC07-19
   scenario: SC07
   type: 조회

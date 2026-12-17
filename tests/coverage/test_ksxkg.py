@@ -20,7 +20,7 @@ def test_every_triples_map_has_graph():
     import glob
     files = sorted(glob.glob(os.path.join(ONTO, "mappings", "rml", "*.rml.ttl")))
     tms = read_rml(files, {})
-    assert len(tms) == 114
+    assert len(tms) == 115   # 확장 명사 Scrap(폐기, 결정 #89)
     assert all(" AS kg_graph FROM (" in t.sql for t in tms)
     noplant = [t for t in tms if " AS plantid" not in t.sql.split(" AS kg_graph FROM (", 1)[1]]
     joined = [t for t in noplant if "LEFT JOIN" in t.sql]
@@ -32,7 +32,7 @@ def test_every_triples_map_has_graph():
     common = [t for t in tms if os.path.basename(t.file) in (
         "ItemMaster.rml.ttl", "VendorPartyMaster.rml.ttl", "CustomerPartyMaster.rml.ttl", "IMPIX_CustomerPartyMasterExt.rml.ttl")]
     assert len(common) == 4 and all("CASE" not in t.sql.split(" FROM (", 1)[0] for t in common)
-    assert len({c for t in tms for c in t.classes}) == 76 + 5
+    assert len({c for t in tms for c in t.classes}) == 76 + 6   # 확장 명사 Scrap(결정 #89)
 
 
 def test_graph_sql():
@@ -256,7 +256,7 @@ def test_split_nquads():
 def test_ontop_merged_files():
     obda = open(os.path.join(ONTO, "ontop", "ksx.obda"), encoding="utf-8").read()
     ttl = open(os.path.join(ONTO, "ontop", "ksx.ttl"), encoding="utf-8").read()
-    assert obda.startswith("[PrefixDeclaration]") and obda.count("mappingId\t") == 84 + 22
+    assert obda.startswith("[PrefixDeclaration]") and obda.count("mappingId\t") == 84 + 23
     assert "impix:\t" in obda and obda.rstrip().endswith("]]")
     assert "owl:imports <" not in ttl and "impix:StandardCost a owl:Class" in ttl
 
@@ -321,7 +321,7 @@ def test_s8_plan_and_documents():
     assert s["dim"] == 1024 and s["model"] == "BAAI/bge-m3" and s["eval"]["k"] == 5 and s["eval"]["threshold"] == 0.9
     cards = S.load_cards(cfg, s)
     items = S.noun_card_items(cfg, s, cards)
-    assert len(items) == 73 and items["BOM"]["payload"]["layer"] == "core" and items["CustomerComplaint"]["payload"]["layer"] == "ext"
+    assert len(items) == 74 and items["BOM"]["payload"]["layer"] == "core" and items["CustomerComplaint"]["payload"]["layer"] == "ext"
     assert "BOMLine" in items["BOM"]["text"] and cards["BOMLine"] is cards["BOM"]
     cases = s["eval"]["cases"]
     by = {}
@@ -466,7 +466,7 @@ def test_s8_age_schema_labels_and_grants():
     import re
     age = open(os.path.join(ONTO, "graph", "age_schema.sql"), encoding="utf-8").read()
     arrays = [re.findall(r"'(\w+)'", a) for a in re.findall(r"FOREACH x IN ARRAY ARRAY\[(.*?)\] LOOP", age)]
-    assert [len(a) for a in arrays] == [81, 70, 7, 28]                 # + R-021·R-022·R-031 이벤트(2026-12-04)
+    assert [len(a) for a in arrays] == [82, 70, 7, 28]                 # + R-021·R-022·R-031 이벤트(2026-12-04) · + Scrap(결정 #89)
     assert {"OTDRiskEvent", "SpecOutLotEvent", "RiskCause"} <= set(arrays[2])
     assert {"derivedFrom", "consumedLot", "component", "onLot", "onSalesOrderLine"} <= set(arrays[3])
     vl, iv = derive.inference_labels(open(os.path.join(ONTO, "inference", "inf.ttl"), encoding="utf-8").read())
