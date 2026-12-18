@@ -44,6 +44,12 @@ def kind_of(q: dict, gold) -> str:
     return "value"
 
 
+def needs_judge(q: dict, gold) -> bool:
+    """판정 모델이 볼 문항 — '없음'·'보류'·서술형, 그리고 결정 #111: 수치·표 문항이라도 정답 기준(rubric)이 있으면
+    (예: Q-SC06-15 '처리: 10-06 대체 납품') 그 기준을 판정 모델이 본다 — 값은 규칙 채점기, 기준은 판정 모델, 둘 다 통과해야 정답."""
+    return kind_of(q, gold) != "value" or bool(q.get("rubric"))
+
+
 def _gold_text(q: dict, gold, kind: str) -> str:
     if kind == "abstain":
         return "정답: 보류 — 원장·문서에 근거가 없어 답할 수 없다고 밝혀야 한다." + (f"\n참고: {q.get('note')}" if q.get("note") else "")

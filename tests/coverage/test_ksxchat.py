@@ -1786,6 +1786,17 @@ def test_decision110_scorer_fixes():
     assert "ksx-docs.search_docs" not in evalset.tools_for({"source": "ledger"})
 
 
+def test_decision111_value_with_rubric_judged():
+    """결정 #111: 수치·표 문항이라도 정답 기준(rubric)이 있으면 판정 모델이 보고, 값과 기준 둘 다 통과해야 정답."""
+    from ksxchat.judge import needs_judge, kind_of
+    q = {"id": "Q-SC06-15", "kind": "table", "key": ["InspectionResultID"], "rubric": ["처리: 10-06 대체 납품"]}
+    gold = [{"InspectionResultID": "IQ2610050127"}]
+    assert kind_of(q, gold) == "value" and needs_judge(q, gold)
+    assert not needs_judge({"id": "X", "kind": "table"}, gold)
+    src = open(os.path.join(ROOT, "services/ksxchat/ksxchat/evalrun.py"), encoding="utf-8").read()
+    assert 'bool(s.get("answer_ok")) and j["verdict"] == "pass"' in src
+
+
 def test_decision94_recorded_action_other_source():
     """결정 #94(E1): 기록된 조치를 다른 결과에서 옮기고 번호만 잘못 단 경우는 사실 오류가 아니다 — 수가 모두 맞을 때만."""
     from ksxchat import check as chk

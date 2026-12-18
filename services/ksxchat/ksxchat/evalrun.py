@@ -28,7 +28,7 @@ from ksxkg import evalset
 from ksxkg.base import load_config
 
 from .check import BARE, FAILED, NONE, REFUSE, answer_numbers, normalize, table_cell_numbers
-from .judge import Judge, kind_of
+from .judge import needs_judge, Judge, kind_of
 from .config import load as load_chat
 from .hub import LocalHub
 from .pipeline import Pipeline
@@ -395,12 +395,17 @@ async def run(plan: str, repo: str, which: str, limit: int | None = None, only: 
             names = await name_aliases(hubs[key])
         s = score(q, final, used, answers, names)
         s["misjudged"] = misjudged(q, final, used, answers, names, s)
-        if judge is not None and kind_of(q, answers.get(q["id"])) != "value":
+        if judge is not None and needs_judge(q, answers.get(q["id"])):
             # 결정 #93: '없음'·'보류'·서술형은 판정 모델이 문맥으로 — 보정 전(trusted false)에는 기록·선별만, 점수는 규칙 채점기
+            # 결정 #111: 수치·표 문항의 정답 기준(rubric)도 판정 모델이 — 값(규칙 채점기)과 기준(판정 모델) 둘 다 통과해야 정답
             j = judge(q, answers.get(q["id"]), final.get("answer") or "")
             s["judge"], s["judge_reason"] = j.get("verdict"), j.get("reason")
             if judge_trusted and j.get("verdict"):
-                s["answer_ok"] = j["verdict"] == "pass"
+                if kind_of(q, answers.get(q["id"])) == "value":
+                    s["rule_ok"] = s.get("answer_ok")
+                    s["answer_ok"] = bool(s.get("answer_ok")) and j["verdict"] == "pass"
+                else:
+                    s["answer_ok"] = j["verdict"] == "pass"
                 if s["answer_ok"]:
                     s["misjudged"] = False     # 결정 #110(E5): 오판은 최종 답이 틀렸을 때만 — 판정 모델이 통과를 준 답은 오판이 아니다
         m = final.get("metrics") or {}

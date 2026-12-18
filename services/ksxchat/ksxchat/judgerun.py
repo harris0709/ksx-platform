@@ -13,7 +13,7 @@ import time
 
 import yaml
 
-from .judge import VERSION, Judge, agree, kind_of
+from .judge import VERSION, Judge, agree, kind_of, needs_judge
 
 LABELS = "mapping/impix/s9/eval/judge_labels.yaml"
 
@@ -92,7 +92,7 @@ async def run(plan: str, repo: str, paths: list[str], until: str | None = None, 
             seen.add(k2)
         gold = answers.get(q["id"])
         kind = kind_of(q, gold)
-        if kind == "value" and not judge_all:
+        if not needs_judge(q, gold) and not judge_all:     # 결정 #111: 값 문항이라도 rubric이 있으면 판정
             continue
         used = [f"{t['server']}.{t['tool']}" for t in r["tools"]]
         rule = score(q, {"answer": r.get("answer") or "", "verified": r.get("verified")}, used, answers, names).get("answer_ok")
