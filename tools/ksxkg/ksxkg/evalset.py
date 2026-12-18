@@ -242,6 +242,8 @@ def tools_for(q: dict) -> list[str]:
     if nouns & {"Lot", "LotInventory", "ProductRelease"}:
         t += ["ksx-ledger.lot_quantity"]           # LOT 양품·잔량·재고(2026-12-04 컨설턴트 정의)      # 생산량: MES 마지막 공정 기준 + ERP 생산입고(2026-12-03 컨설턴트 결정 (나))
     t += ["ksx-ledger.sql_query", "ksx-ledger.get_struct", "ksx-ledger.get_bom_tree"]   # 원장 전용 도구도 원장 조회
+    if src == "none" or q.get("expect") in ("abstain", "abstain_or_empty"):
+        t += ["ksx-docs.search_docs", "ksx-docs.get_clause"]   # 결정 #110: 근거(SOP·계약)가 있는지 문서로 찾는 보류 문항 — 문서 검색도 맞는 도구
     return t
 
 

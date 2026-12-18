@@ -116,7 +116,7 @@
   key: [grp]
   tol: 0
   question: "지금 보류로 묶여 있는 재공의 수량과 표준원가 금액은?"
-  note: "결정 #89(2026-12-18, 반영 대기 묶음) ④(B6): 질문은 합계(수량·금액)를 묻는다 — LOT별 값은 계산 재료라 채점하지 않음"
+  note: "결정 #89(2026-12-18 반영) ④(B6): 질문은 합계(수량·금액)를 묻는다 — LOT별 값은 계산 재료라 채점하지 않음"
   sql: |
     select 'hold' as grp, sum(l."ProducedQuantity" - l."DefectQuantity") as qty, sum((l."ProducedQuantity" - l."DefectQuantity") * c."StandardCostAmount") as amount
     from ksx."Lot" l join ext."StandardCost" c on c."ItemID" = l."ItemID" and c."OperationID" is null and c."CostPeriodStartDate" = '2026-10-01'
@@ -253,7 +253,7 @@
   kind: table
   key: [ItemID]
   question: "11월 생산계획은 품목별로 얼마나 잡혀 있어?"
-  note: "결정 #89(2026-12-18, 반영 대기 묶음) ②: 정답 '없음' — 원장 생산계획(ProductionPlanning)은 10-24 일정까지, 11월 계획은 등록되지 않음. '없음'이 조회로 확인된 결과면 그 내용이 정답(보류 아님, C3)"
+  note: "결정 #89(2026-12-18 반영) ②: 정답 '없음' — 원장 생산계획(ProductionPlanning)은 10-24 일정까지, 11월 계획은 등록되지 않음. '없음'이 조회로 확인된 결과면 그 내용이 정답(보류 아님, C3)"
   sql: |
     select "ItemID", sum("ProductionPlanQuantity") as qty from ksx."ProductionPlanning"
     where "ScheduleStartDateTime" >= '2026-11-01' and "ScheduleStartDateTime" < '2026-12-01' group by 1 order by 1

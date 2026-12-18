@@ -128,6 +128,10 @@ def key_in(k: str, text: str) -> bool:
         return True
     if re.fullmatch(r"\d{4}-\d{2}-\d{2}", k):
         return date_in(k, text)
+    if re.fullmatch(r"\d{4}-\d{2}", k):              # 결정 #110(C2): 월 키 '2026-09' = '2026년 9월'·'2026.09'·'9월'
+        y, mo = k.split("-")
+        pats = [rf"{y}[./]{mo}(?![\d])", rf"{y}\s*년\s*0?{int(mo)}\s*월", rf"(?<![\d\-/.]){int(mo)}\s*월"]
+        return any(re.search(pt, text) for pt in pats)
     m = re.fullmatch(r"(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})(?::\d{2})?(?:\.\d+)?", k)
     return bool(m) and any(date_in(m.group(1), line) and m.group(2) in line for line in text.splitlines())
 
@@ -225,6 +229,36 @@ def misjudged(q: dict, final: dict, used: list[str], answers: dict, names: dict 
     return False
 
 
+DESC_SKIP = {"amount", "qty", "n", "sales", "share_pct"}
+
+
+def row_identified(row: dict, keycols: list, rows: list, text: str) -> bool:
+    """결정 #110(원칙 C1): 정답 행을 키(ID) 대신 다른 서술 값(품목·공급사·날짜 등)으로 알아봤나 — 그 행의 서술 값이 둘 이상 한 줄(표 한 행·한 문장)에
+    함께 있고 그 조합이 정답 행들 가운데 하나뿐일 때. 정답 행이 하나면 답 전체에서 둘 이상. 수치 열은 쓰지 않는다(값 채점은 따로)."""
+    def desc(r):
+        out = []
+        for c, v in r.items():
+            if c in keycols or c in DESC_SKIP or isinstance(v, (int, float)) or v is None:
+                continue
+            v = str(v).strip()
+            if len(v) >= 2 and not re.fullmatch(r"[\d.,\s]+", v):
+                out.append(v)
+        return out
+
+    def present(v, chunk):
+        return date_in(v, chunk) if re.fullmatch(r"\d{4}-\d{2}-\d{2}", v) else (v in chunk)
+
+    mine = desc(row)
+    if len(mine) < 2:
+        return False
+    chunks = [text] if len(rows) == 1 else [ln for ln in re.split(r"[\n]|(?<=[.다])\s", text) if ln.strip()]
+    for ch in chunks:
+        got = [v for v in mine if present(v, ch)]
+        if len(got) >= 2 and sum(1 for r in rows if all(g in desc(r) for g in got)) == 1:
+            return True
+    return False
+
+
 def param_named(k: str, text: str, names: dict | None) -> bool:
     """결정 #85-C3(원칙 C1): 설비 파라미터 ID(LKT-01_TEST_PRESS)는 설비 ID와 파라미터 이름(시험압력)을 함께 쓰면 알아본다."""
     m = re.fullmatch(r"([A-Z]{2,4}-\d{2})_[A-Z0-9_]+", k or "")
@@ -261,9 +295,16 @@ def score(q: dict, final: dict, used: list[str], answers: dict, names: dict | No
         # 결정 #51: 날짜가 정답 행 가운데 하나뿐이면 날짜만으로도 그 행을 알아본다(gemma4-31b Q-SC04-03 "2026-10-04 … 90분")
         days = [k[:10] for k in keys if re.fullmatch(r"\d{4}-\d{2}-\d{2}T.*", k)]
         spans = range_keys(keys, text)
+        kc = [c for c in (q.get("key") or []) if c not in LABEL_COLS]
+        rows_of = {}
+        for row in gold:
+            for c in kc:
+                if c in row:
+                    rows_of.setdefault(key_str(c, row[c]), []).append(row)
         hit_k = sum(k in spans or key_in(k, text) or any(n in text for n in (names or {}).get(k, ()))
                     or param_named(k, text, names)
-                    or (k[:10] in days and days.count(k[:10]) == 1 and date_in(k[:10], text)) for k in keys) / len(keys) if keys else 1.0
+                    or (k[:10] in days and days.count(k[:10]) == 1 and date_in(k[:10], text))
+                    or any(row_identified(r, kc, gold, text) for r in rows_of.get(k, ())) for k in keys) / len(keys) if keys else 1.0
         r["recall_num"], r["recall_key"] = round(hit_n, 3), round(hit_k, 3)
         r["answer_ok"] = hit_n >= 0.8 and hit_k >= 0.8
     elif q.get("kind") == "number" and gold not in (None, []):
@@ -360,6 +401,8 @@ async def run(plan: str, repo: str, which: str, limit: int | None = None, only: 
             s["judge"], s["judge_reason"] = j.get("verdict"), j.get("reason")
             if judge_trusted and j.get("verdict"):
                 s["answer_ok"] = j["verdict"] == "pass"
+                if s["answer_ok"]:
+                    s["misjudged"] = False     # 결정 #110(E5): 오판은 최종 답이 틀렸을 때만 — 판정 모델이 통과를 준 답은 오판이 아니다
         m = final.get("metrics") or {}
         rec = {"id": q["id"], "set": which, "scope": ",".join(plants), "expect": q.get("expect", "answer"), "kind": q.get("kind"),
                "used": used, **s, "arg_errors": m.get("arg_errors", 0), "tool_calls": m.get("tool_calls", 0),

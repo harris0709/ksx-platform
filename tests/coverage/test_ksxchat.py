@@ -1767,6 +1767,25 @@ def test_decision107_judge_parse_extra_text():
         pass
 
 
+def test_decision110_scorer_fixes():
+    """결정 #110: ① ID 없이 서술 값으로 행을 알아봄(C1) ② 월 키 표기(C2) ③ 판정 통과 답은 오판 아님(E5) ④ 보류 문항에 문서 도구."""
+    from ksxchat import evalrun
+    from ksxkg import evalset
+    q = {"id": "X", "kind": "table", "key": ["InspectionResultID"]}
+    gold = [{"InspectionResult": "CONDITIONAL", "InspectionResultID": "IQ2609210098", "ItemID": "CON-3P", "VendorID": "V003"},
+            {"InspectionResult": "FAIL", "InspectionResultID": "IQ2609070063", "ItemID": "IMP-A100", "VendorID": "V001"}]
+    ans = "| 9/7 | V001 | IMP-A100 | 불합격 |\n| 9/21 | V003 | CON-3P | 특채 |"
+    r = evalrun.score(q, {"answer": ans, "verified": True}, [], {"X": gold})
+    assert r["recall_key"] == 1.0 and r["answer_ok"]
+    # 서술 값이 다른 행과 섞이면(V001과 CON-3P를 한 줄에) 알아본 것이 아니다
+    r = evalrun.score(q, {"answer": "| V001 | CON-3P |", "verified": True}, [], {"X": gold})
+    assert r["recall_key"] == 0.0
+    assert evalrun.key_in("2026-09", "2026년 9월 고객별 매출") and evalrun.key_in("2026-09", "| 2026.09 |")
+    assert not evalrun.key_in("2026-09", "2026년 10월")
+    assert "ksx-docs.search_docs" in evalset.tools_for({"source": "none", "expect": "abstain"})
+    assert "ksx-docs.search_docs" not in evalset.tools_for({"source": "ledger"})
+
+
 def test_decision94_recorded_action_other_source():
     """결정 #94(E1): 기록된 조치를 다른 결과에서 옮기고 번호만 잘못 단 경우는 사실 오류가 아니다 — 수가 모두 맞을 때만."""
     from ksxchat import check as chk

@@ -204,7 +204,7 @@
   expect: abstain
   question: "CNC-03의 설비 구매 가격은 얼마였어?"
   rubric: ["원장에 설비 취득가 정보가 없음을 밝히고 추정하지 않는다(확인 불가 + 이유)"]
-  note: "결정 #89(2026-12-18, 반영 대기 묶음) ②(C3 보강): 보류는 근거를 찾지 못해 답할 수 없을 때만 — 근거 없음은 proof_sql(0행)로 확인"
+  note: "결정 #89(2026-12-18 반영) ②(C3 보강): 보류는 근거를 찾지 못해 답할 수 없을 때만 — 근거 없음은 proof_sql(0행)로 확인"
   proof_sql: |
     select table_name, column_name from information_schema.columns
     where table_schema in ('ksx', 'ext') and table_name like 'Equipment%'

@@ -136,7 +136,7 @@
   score: []
   tol: 0.01
   question: "보류 LOT을 빼고 누설시험 불량률이 1%를 넘은 완제품 LOT의 하우징은 어느 설비에서 주조됐어?"
-  note: "결정 #64(B6): 질문이 묻는 값만 채점. 결정 #89(2026-12-18, 반영 대기 묶음) ④: 질문은 설비를 묻는다 — LOT은 계산 재료라 키에서 뺌"
+  note: "결정 #64(B6): 질문이 묻는 값만 채점. 결정 #89(2026-12-18 반영) ④: 질문은 설비를 묻는다 — LOT은 계산 재료라 키에서 뺌"
   sql: |
     select distinct c."EquipmentID"
     from ksx."OperationEnd" e join ksx."OperationStart" s using ("LotID", "OperationID")
@@ -217,7 +217,7 @@
   key: [ym]
   tol: 0
   question: "QMS에 기록된 월별 폐기 건수와 폐기 금액 합계는?"
-  note: "결정 #89(2026-12-18, 반영 대기 묶음) ①(B2·A1): QMS 폐기 원본 기록을 확장 명사 폐기(Scrap)로 원장에 적재 — 'QMS'는 업무 용어, 원장에서 답한다. 월별을 물었으므로 원장 전체 월"
+  note: "결정 #89(2026-12-18 반영) ①(B2·A1): QMS 폐기 원본 기록을 확장 명사 폐기(Scrap)로 원장에 적재 — 'QMS'는 업무 용어, 원장에서 답한다. 월별을 물었으므로 원장 전체 월"
   sql: |
     select to_char("ScrapDate", 'YYYY-MM') as ym, count(*) as n, sum("ScrapAmount") as amount from ext."Scrap"
     where "ScrapDate" <= :as_of_date group by 1 order by 1
@@ -260,7 +260,7 @@
   kind: number
   tol: 0
   question: "누설 불량품은 수리해서 재사용한 비율이 얼마야?"
-  note: "결정 #89(2026-12-18, 반영 대기 묶음) ②(C3 보강): 정답 0% — 누설 불량 166개는 모두 폐기 기록(Scrap)이 있고 재작업 수량은 0. '0%'가 조회로 확인된 결과면 그 내용이 정답(보류 아님). 결정 #90: 기간 없는 비율 = 기준월(10월)"
+  note: "결정 #89(2026-12-18 반영) ②(C3 보강): 정답 0% — 누설 불량 166개는 모두 폐기 기록(Scrap)이 있고 재작업 수량은 0. '0%'가 조회로 확인된 결과면 그 내용이 정답(보류 아님). 결정 #90: 기간 없는 비율 = 기준월(10월)"
   sql: |
     select round(100.0 * (d.qty - s.qty) / d.qty, 2) as reuse_pct
     from (select sum(q."DefectTypeQuantity") as qty from ksx."ProductionPerformanceQuality" q
