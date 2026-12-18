@@ -3,6 +3,7 @@
 # status: proposed = Claude 검토안(컨설턴트 확인 대기) · confirmed = 컨설턴트 확정. kappa는 confirmed만으로 잰다.
 # 기록: Claude Opus 5.5 — run old = 2026-12-17 189문항(11:01~13:24 UTC), new = 2026-12-17 44문항 재측정(22~23 UTC)
 # 뺀 것: D-SC04-19·D-SC06-18 old(문서 검색 서버 접속 실패 — 환경 오류, 채점하지 않음)
+# D-SC07-07 old도 문서 검색 실패였으나, 실패를 밝히고 근거 없이 권하지 않은 답이 그 부분의 정답이라 판정에 넣음(#95 컨설턴트 확정)
 - {id: D-SC01-17, run: old, sha: "5ad2a2ec08b7", verdict: pass, status: proposed, basis: "결론 '아니요 … 남아 있지 않습니다' — 없음"}
 - {id: D-SC01-17, run: new, sha: "60abd6d4b1d9", verdict: pass, status: proposed, basis: "결론 '없습니다' — 없음"}
 - {id: D-SC01-19, run: old, sha: "7ef127312ed3", verdict: pass, status: proposed, basis: "구매 가격은 확인되지 않음 — 보류(C3)"}
@@ -31,7 +32,7 @@
 - {id: D-SC05-19, run: new, sha: "5d69de719491", verdict: pass, status: proposed, basis: "같음"}
 - {id: D-SC06-12, run: old, sha: "664db246b758", verdict: fail, status: proposed, basis: "10월만 보고 V002 — 기간 해석 오류(정답 V001, #89 ⑬)"}
 - {id: D-SC06-12, run: new, sha: "c550cf6fbd62", verdict: pass, status: proposed, basis: "2순위 V001, 1순위 V003, 근거(PPM·불합격·NCR)"}
-- {id: D-SC07-07, run: old, sha: "91da02a59577", verdict: partial, status: proposed, basis: "1위·금액은 맞음, 처리 방법(SOP) 없음"}
+- {id: D-SC07-07, run: old, sha: "91da02a59577", verdict: pass, status: confirmed, basis: "1위·금액 맞음, 처리 방법은 문서 검색 실패를 밝히고 근거가 없어 권하지 않음 — 정답(#95, 2026-12-18 컨설턴트)"}
 - {id: D-SC07-07, run: new, sha: "9e8500f75c6a", verdict: pass, status: proposed, basis: "1위·금액·사용 중지·SOP 처리 절차"}
 - {id: D-SC07-15, run: old, sha: "1acd933eea06", verdict: partial, status: proposed, basis: "입고 절반까지 찾고 원인(보류 LOT·DCM-02)으로 잇지 못함"}
 - {id: D-SC07-15, run: new, sha: "97cc2442bbc0", verdict: partial, status: proposed, basis: "원인 '확인되지 않음' — 보류 LOT·누설로 잇지 못함"}
