@@ -63,7 +63,7 @@ def load(plan: str, repo: str) -> ChatConfig:
     issuer = f"{public.rstrip('/')}/realms/{realm}"
     internal = os.environ.get("KSX_KC_INTERNAL") or kc.get("internal", public)
     as_of = os.environ.get("KSX_AS_OF") or (cfg.raw.get("mcp") or {}).get("as_of") or (cfg.raw.get("eval") or {}).get("as_of", "")
-    return ChatConfig(plan, repo, cfg.raw, llm, Settings.from_plan(cfg.raw), as_of, cfg.ent,
+    return ChatConfig(plan, repo, cfg.raw, llm, Settings.from_plan(cfg.raw, name), as_of, cfg.ent,
                       (cfg.raw.get("sync") or {}).get("site", "HQ"), os.environ.get("KSX_CHAT_HUB") or c.get("hub", "stdio"),
                       issuer, f"{internal.rstrip('/')}/realms/{realm}/protocol/openid-connect/certs",
                       kc.get("clients", ["ksx-portal", "ksx-cli"]), public, realm, kc.get("portal_client", "ksx-portal"))

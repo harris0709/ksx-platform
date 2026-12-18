@@ -166,7 +166,7 @@ def test_pipeline_nudges_answer_without_tools():
 def test_pipeline_empty_answer_and_step_limit():
     # 실측 6건: 도구 6번을 다 쓰고 빈 답 → '근거 확인'으로 집계되던 문제
     calls = [("ksx_docs__search_docs", {"query": f"q{i}"}) for i in range(6)]
-    fin, llm, hub = _run(calls + ["", "문서 SOP-DC-001이 있습니다[R1]."], max_same_tool=9)
+    fin, llm, hub = _run(calls + ["", "문서 SOP-DC-001이 있습니다[R1]."], max_same_tool=9, max_steps=6)
     assert len(hub.calls) == 6 and fin["answer"].startswith("문서") and fin["verified"]
     assert any("도구 사용 한도" in m["content"] for m in llm.seen[6][0] if m["role"] == "user")
     assert llm.seen[6][1] is False                                         # 한도 뒤에는 도구 없이
@@ -1196,7 +1196,9 @@ def test_decision76_measure_env_recorded():
     from ksxchat.evalrun import measure_env
     cc = SimpleNamespace(settings=SimpleNamespace(ground=True, prefetch=False), llm=SimpleNamespace(url="http://127.0.0.1:9/v1", temperature=0.0))
     assert measure_env(cc) == {"ground": True, "prefetch": False, "temperature": 0.0, "server": None,
-                               "endpoint": "127.0.0.1", "served": None}     # #80: 주소·모델 ID도 남김
+                               "endpoint": "127.0.0.1", "served": None,     # #80: 주소·모델 ID도 남김
+                               "budget": {k: None for k in ("max_steps", "max_error_steps", "max_same_tool", "max_rows",
+                                                            "max_chars", "max_context_chars")}}   # #98: 한도도 남김
     sh = open(os.path.join(ROOT, "infra/gpu/runpod/llm.sh"), encoding="utf-8").read()
     assert 'VLLM_VERSION=${VLLM_VERSION:-0.35.0}' in sh and '"vllm==$VLLM_VERSION"' in sh and 'install -q "vllm>=' not in sh
 
@@ -1727,6 +1729,26 @@ def test_decision96_current_risk_needs_progress():
     labels = _y.safe_load(open(os.path.join(ROOT, "mapping/impix/s9/eval/judge_labels.yaml"), encoding="utf-8"))
     x = next(x for x in labels if x["id"] == "D-SC02-20" and x["run"] == "old")
     assert x["verdict"] == "partial" and x["status"] == "confirmed"
+
+
+def test_decision98_step_budget():
+    """결정 #98: 단계 한도 10 · 인자 오류만 난 단계는 따로 셈 · 모델 표의 pipeline이 공통 값보다 우선."""
+    import yaml as _y
+    from ksxchat import pipeline as pl
+    raw = _y.safe_load(open(os.path.join(ROOT, "mapping/impix/s9_plan.yaml"), encoding="utf-8"))
+    big, small = pl.Settings.from_plan(raw, "claude-opus-5.5"), pl.Settings.from_plan(raw, "gpt-oss-120b")
+    assert big.max_steps == small.max_steps == 10 and big.max_error_steps == 3        # 단계 한도는 모든 모델 같게(비교 조건)
+    assert big.max_same_tool == 6 and big.max_context_chars == 120000 and small.max_context_chars == 24000
+    assert pl.Settings().max_steps == 10
+    # 없는 도구 3번(인자 오류만 난 단계) + 성공 2번 — 한도 2에서도 성공 2번을 다 쓰고, 다음 단계는 도구 없이 답한다
+    bad = [("ksx_docs__nope", {}), ("ksx_docs__nope2", {}), ("ksx_docs__nope3", {})]
+    good = [("ksx_kpi__get_kpi", {"kpi": "QM05"}), ("ksx_kpi__get_kpi", {"kpi": "PR01"})]
+    fin, llm, hub = _run(bad + good + ["P100 PPM은 3,125입니다[R4]."], max_steps=2, max_error_steps=3)
+    assert len(hub.calls) == 2 and fin["metrics"]["error_steps"] == 3
+    assert [x[1] for x in llm.seen][:6] == [True, True, True, True, True, False]
+    # 오류 단계가 따로 센 한도(1)를 넘으면 그다음부터는 한도를 쓴다
+    fin, llm, hub = _run(bad[:2] + good + ["P100 PPM은 3,125입니다[R3]."], max_steps=2, max_error_steps=1)
+    assert [x[1] for x in llm.seen][:4] == [True, True, True, False]        # 오류 2번째부터 한도를 써서 성공 1번 뒤 도구 없음
 
 if __name__ == "__main__":     # 맨 끝에 둔다 — 중간에 두면 그 아래 시험은 스크립트 실행(CI)에서 빠진다(2026-12-16: 아래 시험이 빠져 있었음)
     import inspect

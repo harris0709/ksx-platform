@@ -94,7 +94,8 @@ SHOW_ROWS = 500   # 화면 근거 칸에 보내는 행 수 상한 — 처음 8�
 
 @dataclass
 class Settings:
-    max_steps: int = 6
+    max_steps: int = 10               # 결정 #98: 6은 소형 모델(20b) 때 정한 값 — 진단·추적은 원인을 여러 단계 거슬러 올라간다
+    max_error_steps: int = 3          # 결정 #98: 도구 호출이 모두 인자 오류로 끝난 단계는 max_steps에서 빼고 이 횟수까지 따로 센다
     max_rows: int = 40
     max_chars: int = 6000
     retries: int = 1
@@ -113,8 +114,10 @@ class Settings:
     prefetch_max: int = 3
 
     @classmethod
-    def from_plan(cls, raw: dict) -> "Settings":
-        c = (raw.get("chat") or {}).get("pipeline") or {}
+    def from_plan(cls, raw: dict, model: str = "") -> "Settings":
+        c = dict((raw.get("chat") or {}).get("pipeline") or {})
+        # 결정 #98: 모델 표의 pipeline(모델 문맥 크기에 따른 한도 — 같은 도구 횟수·결과 행·문맥)이 공통 값보다 우선
+        c.update(((((raw.get("chat") or {}).get("llm") or {}).get("models") or {}).get(model) or {}).get("pipeline") or {})
         s = cls(**{k: v for k, v in c.items() if k in cls.__dataclass_fields__})
         if os.environ.get("KSX_GROUND") in ("1", "true", "on"):
             s.ground = True
@@ -355,9 +358,10 @@ class Pipeline:
                     msgs.append({"role": "tool", "tool_call_id": tc["id"],
                                  "content": f"[R{src['n']}] {srv}.{tool} 결과(질문과 이어진 근거 — {why}): "
                                             + chk.compact(out, self.s.max_rows, self.s.max_chars)})
-        for step in range(self.s.max_steps + 3):           # +2: 도구 없이 답함·빈 답 되돌림 각 한 번
-            tools = self.tools if step < self.s.max_steps and m.get("emptied") != 1 else None   # 마지막 단계는 도구 없이
-            if tools is None and step >= self.s.max_steps and turn.sources and not m.get("last"):
+        used, err_steps = 0, 0                             # 결정 #98: 쓴 도구 단계 · 인자 오류만 난 단계(따로 셈)
+        for step in range(self.s.max_steps + self.s.max_error_steps + 8):   # +8: 넘친 오류 단계·도구 없이 답함·빈 답·다시 조회 되돌림·마지막 답
+            tools = self.tools if used < self.s.max_steps and m.get("emptied") != 1 else None   # 마지막 단계는 도구 없이
+            if tools is None and used >= self.s.max_steps and turn.sources and not m.get("last"):
                 m["last"] = 1
                 msgs.append({"role": "user", "content": LAST})
             self._trim(msgs)
@@ -416,7 +420,7 @@ class Pipeline:
                     msgs += [{"role": "assistant", "content": text or "(빈 답)"}, {"role": "user", "content": NUDGE}]
                     continue
                 why = self._why_retry(turn.sources, text)
-                if why and tools is not None and not m.get("fixed") and step < self.s.max_steps - 1:
+                if why and tools is not None and not m.get("fixed") and used < self.s.max_steps - 1:
                     m["fixed"] = 1                                     # 실측: 열 이름 오류 한 번·0행(코드 짐작) 뒤 바로 "데이터 없음"
                     if streamed:
                         yield {"type": "discard"}
@@ -428,7 +432,7 @@ class Pipeline:
                     # 오류를 보여 주고 다시 조회하게 한다. 도구를 빼는 것은 성공한 결과가 있을 때만(6회차 Q-SC03-19: not_found 뒤
                     # 도구를 빼서 회복할 길이 막힘 → 빈 답 세 번)
                     good = [s for s in turn.sources if not s.get("error")]
-                    if turn.sources and not good and tools is not None and step < self.s.max_steps - 1:
+                    if turn.sources and not good and tools is not None and used < self.s.max_steps - 1:
                         m["emptied"] = 2
                         last = turn.sources[-1]
                         why = f"마지막 도구 호출({last['tool']})이 {((last.get('error') or {}).get('code') or '오류')}였습니다."
@@ -437,7 +441,7 @@ class Pipeline:
                     m["emptied"] = 1 if good else 2                   # 빈 답(실측 6건) → 결과가 있으면 도구 없이 한 번 더
                     msgs += [{"role": "user", "content": EMPTY}]
                     continue
-                if text.strip() and tools is not None and not m.get("requeried") and step < self.s.max_steps - 1:
+                if text.strip() and tools is not None and not m.get("requeried") and used < self.s.max_steps - 1:
                     rq = chk.requery_problems(chk.check(text, turn.sources, question)["problems"])
                     if rq:
                         m["requeried"] = 1                         # 결정 #78-2(측정) — 다시 조회로 되돌린 수
@@ -452,6 +456,7 @@ class Pipeline:
                 yield {"type": "discard"}                      # 도구 호출 앞의 말은 답변이 아니다
                 m["ttft_ms"] = None
             msgs.append({"role": "assistant", "content": msg.get("content") or None, "tool_calls": calls})
+            step_ok = False
             for c in calls:
                 srv, tool = split_fn(c["function"]["name"])
                 try:
@@ -495,6 +500,16 @@ class Pipeline:
                        "row_count": len(src["rows"]), "rows": src["rows"][:SHOW_ROWS], "provenance": src["provenance"]}
                 msgs.append({"role": "tool", "tool_call_id": c["id"],
                              "content": f"[R{src['n']}] {srv}.{tool} 결과: " + chk.compact(out, self.s.max_rows, self.s.max_chars)})
+                if (out.get("error") or {}).get("code") != "invalid_args":
+                    step_ok = True
+            # 결정 #98: 모든 호출이 인자 오류(없는 열·문법·같은 호출 되풀이·횟수 한도)면 그 단계는 max_steps에서 빼고 따로 센다
+            if step_ok:
+                used += 1
+            else:
+                err_steps += 1
+                m["error_steps"] = err_steps
+                if err_steps > self.s.max_error_steps:
+                    used += 1
         result = chk.check(text, turn.sources, question)
         if not result["ok"]:
             # 결정 #89 ⑦(원칙 E5): 결론 밖 문장의 문제는 그 문장만 빼고 알림 — 다시 쓰게 하면 확인된 내용까지 잃는다

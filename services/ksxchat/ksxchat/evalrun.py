@@ -419,7 +419,9 @@ def measure_env(cc, before: dict | None = None) -> dict:
     omit = tuple(getattr(cc.llm, "omit", ()) or ())
     env = {"ground": bool(getattr(cc.settings, "ground", False)), "prefetch": bool(getattr(cc.settings, "prefetch", False)),
            "temperature": None if "temperature" in omit else cc.llm.temperature,   # 결정 #80: 보내지 않으면 공급사 기본값
-           "endpoint": urlparse(cc.llm.url).hostname, "served": getattr(cc.llm, "model", None)}
+           "endpoint": urlparse(cc.llm.url).hostname, "served": getattr(cc.llm, "model", None),
+           "budget": {k: getattr(cc.settings, k, None) for k in ("max_steps", "max_error_steps", "max_same_tool", "max_rows",
+                                                                   "max_chars", "max_context_chars")}}   # 결정 #98: 한도도 측정 환경(F5)
     base = re.sub(r"/v1/?$", "", cc.llm.url.rstrip("/"))
     try:
         with urllib.request.urlopen(base + "/version", timeout=5) as r:
