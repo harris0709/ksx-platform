@@ -223,7 +223,8 @@ def test_decision104_stockout_flow_and_gold():
     assert "2026-10-06:194/387/346" in e24["expected"]
     gold = _y.safe_load(open(os.path.join(ROOT, "mapping", "impix", "s9", "eval", "gold", "SC07.yaml"), encoding="utf-8"))
     rub = " ".join(gold["Q-SC07-16"]["rubric"])
-    assert "10-12 완납(이틀" in rub and "완납일이 맞으면 충족" in rub
+    assert "10-12 완납(이틀)" in rub and "완납일 또는 늦은 일수" in rub and "일요일" not in rub   # 결정 #105: 설명은 비고로
+    assert "포장 양품(= 제품입고)" in rub
 
 
 def test_inference_vocabulary():
