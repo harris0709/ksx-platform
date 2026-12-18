@@ -457,13 +457,27 @@ EVENT_KINDS = {   # S7 추론 사건(규칙이 SOP 기준으로 판단한 것) �
     "LeakHoldEvent": ("누설 불량 보류 대상", "R-022"),
     "HeldLotTransactionEvent": ("보류 LOT의 출하·수기 입고", "R-031"),
     "OTDRiskEvent": ("납기 리스크", "R-100"),
+    "LateDeliveryEvent": ("실제 납기 지연", "R-101"),   # 결정 #103
+    "StockoutEvent": ("품절", "R-102"),
 }
 EVENT_FIELDS = {"onLot": "lot", "onEquipment": "equipment", "onParameter": "parameter", "onOperation": "operation",
                 "onProductionOrder": "production_order", "onSalesOrderLine": "sales_order_line", "transaction": "transaction",
-                "lot": "lot", "operation": "operation", "performance": "production_performance"}
+                "lot": "lot", "operation": "operation", "performance": "production_performance",
+                "onItem": "item", "onWarehouse": "warehouse"}
+EVENT_LINKS = {   # 결정 #103: 사건 사이 연결(규칙이 이은 것) — 관계 → (이 사건 쪽 이름, 연결 규칙)
+    "upstreamEvent": "upstream",      # 결과 → 원인 후보(R-023, R-102)
+    "outcomeEvent": "outcome",        # 납기 리스크 → 실제 납기 지연(R-101)
+}
 EVENT_FIELD_NOTES = {   # 결정 #97: 결과 값의 뜻 — '납기 경과'는 실제 출하 지연이 아니다(모델이 '지연'을 납기 지연의 근거로 썼다)
     "dueStatus": "납기 경과 = 기준일에 요청 납기가 이미 지남(출하했는지와 무관 — 실제로 늦게 출하했는지는 출하 기록으로 본다) · 임박 = 납기가 아직 남음",
     "daysToDue": "납기 − 기준일(일), 음수는 지난 일수",
+}
+LINK_NOTES = {   # 결정 #103: 연결의 뜻(원인을 확정하지 않는다 — 원칙 B7)
+    "upstream": "원인 후보 사건(규칙과 근거 조항으로 이은 추론, 확정된 원인 아님) — 고리마다 근거를 밝힌다",
+    "downstream": "이 사건을 원인 후보로 둔 결과 쪽 사건",
+    "outcome": "납기 리스크가 실제 납기 지연으로 이어진 사건(같은 수주라인)",
+    "recordedDefect": "스펙아웃 LOT에 실제로 기록된 불량(생산실적불량유형) — 기록된 사실",
+    "chain": "대상(subject)에서 연결을 따라 닿은 사건 — relation(원인 쪽/결과 쪽)·depth(단계)·via(바로 앞 사건)",
 }
 RULE_ID = re.compile(r"^R-\d{3}$")
 
@@ -471,14 +485,32 @@ RULE_ID = re.compile(r"^R-\d{3}$")
 def _short(ctx: Context, v: str) -> str:
     """데이터 IRI → 식별자(마지막 경로, 디코딩). 리터럴은 그대로."""
     if isinstance(v, str) and v.startswith(ctx.cfg.data_ns):
-        return urllib.parse.unquote(v.rstrip("/").rsplit("/", 1)[-1])
+        parts = urllib.parse.unquote(v[len(ctx.cfg.data_ns):].rstrip("/")).split("/")
+        # 결정 #103: 수주라인처럼 상위 식별자 아래 순번인 노드(…/SalesOrder/SO…/line/1)는 마지막 경로('1')만으로는 무엇인지
+        #   모른다 — '상위-순번'(SO…-1)으로. 단순 노드(…/Lot/E…)는 마지막 경로 그대로.
+        if len(parts) >= 5 and parts[-2] == "line":
+            return f"{parts[-3]}-{parts[-1]}"
+        return parts[-1]
     return v
+
+
+def _event_ref(ko: str, d: dict) -> str:
+    """사건을 사람이 읽는 이름으로(종류: 대상) — 연결된 사건을 가리킬 때 쓴다."""
+    one = lambda v: sorted(v)[0] if isinstance(v, (set, list)) else v
+    for k in ("sales_order_line", "lot", "production_order", "equipment"):
+        if d.get(k):
+            return f"{ko}: {one(d[k])}"
+    if d.get("item"):
+        return f"{ko}: {one(d['item'])}" + (f" {one(d['startDate'])}~" if d.get("startDate") else "")
+    return ko
 
 
 def find_inferred_events(ctx: Context, rule: str | None = None, kind: str | None = None, subject: str | None = None,
                          limit: int = 100) -> dict:
-    """S7 추론 사건 목록 — 규칙(R-020 …)·사건 종류로, 대상(LOT·설비·파라미터·거래·생산지시·수주)과 근거 SOP 조항을 함께(결정 #69, 원칙 D3).
-    explain_inference는 대상을 미리 알아야 쓰는데, 진단 질문은 대상을 찾는 것이 질문이라 추론이 쓰이지 않았다(2단계 Q-SC02-23 5종 모두 SQL)."""
+    """S7 추론 사건 목록 — 규칙(R-020 …)·사건 종류로, 대상(LOT·설비·파라미터·거래·생산지시·수주·품목)과 근거 SOP 조항을 함께(결정 #69, 원칙 D3).
+    explain_inference는 대상을 미리 알아야 쓰는데, 진단 질문은 대상을 찾는 것이 질문이라 추론이 쓰이지 않았다(2단계 Q-SC02-23 5종 모두 SQL).
+    결정 #103: 사건 사이 연결(원인 후보 upstream·결과 downstream·outcome)과 기록된 불량을 함께 돌려주고, subject를 주면 그 대상의
+    사건에서 연결을 따라 원인 쪽·결과 쪽으로 닿은 사건까지 단계(depth)와 함께 낸다 — 근본 원인까지 거슬러 오르게(원칙 B7)."""
     if rule and not RULE_ID.match(rule):
         raise ToolError("invalid_args", "rule은 R-020 같은 규칙 ID", allowed=sorted({r for _, r in EVENT_KINDS.values()}))
     kinds = dict(EVENT_KINDS)
@@ -492,12 +524,17 @@ def find_inferred_events(ctx: Context, rule: str | None = None, kind: str | None
         if not kinds:
             raise ToolError("not_found", f"{rule}은 사건을 만드는 규칙이 아님", allowed=[f"{r}({ko})" for ko, r in EVENT_KINDS.values()])
     limit = max(1, min(int(limit or 100), MAX_LIMIT))
-    types = " ".join(f"<{INF}{k}>" for k in kinds)
-    q = (f"SELECT ?e ?t ?p ?o WHERE {{ GRAPH ?g {{ ?e a ?t ; ?p ?o }} VALUES ?t {{ {types} }} "
-         f'FILTER(STRSTARTS(STR(?g), "{ctx.cfg.data_ns}graph/inferred/")) }} LIMIT 20000')
+    # 연결을 따르려면 다른 종류의 사건도 읽어야 한다 — 종류·규칙 조건은 출발 사건에만 건다. 사건의 종류와 속성은
+    # 다른 규칙 그래프에 있을 수 있다(R-023이 R-022 사건에 upstreamEvent를 붙인다) — 그래프를 따로 맞춘다.
+    types = " ".join(f"<{INF}{k}>" for k in EVENT_KINDS)
+    inf_g = f'"{ctx.cfg.data_ns}graph/inferred/"'
+    q = (f"SELECT ?e ?t ?p ?o WHERE {{ GRAPH ?g {{ ?e a ?t }} VALUES ?t {{ {types} }} GRAPH ?g2 {{ ?e ?p ?o }} "
+         f"FILTER(STRSTARTS(STR(?g), {inf_g}) && STRSTARTS(STR(?g2), {inf_g})) }} LIMIT 40000")
     facts = run_scoped(ctx, q, timeout=60)
     ev: dict[str, dict] = {}
     causes: dict[str, list[str]] = {}
+    links: dict[str, dict[str, set]] = {}
+    defects: dict[str, list[str]] = {}
     for f in facts:
         e = ev.setdefault(f["e"], {"kind": f["t"].rsplit("/", 1)[-1]})
         p = f["p"].rsplit("/", 1)[-1].rsplit("#", 1)[-1]
@@ -505,6 +542,12 @@ def find_inferred_events(ctx: Context, rule: str | None = None, kind: str | None
             continue
         if p == "cause":
             causes.setdefault(f["e"], []).append(f["o"])
+            continue
+        if p in EVENT_LINKS:
+            links.setdefault(f["e"], {}).setdefault(EVENT_LINKS[p], set()).add(f["o"])
+            continue
+        if p == "recordedDefect":
+            defects.setdefault(f["e"], []).append(f["o"])
             continue
         e.setdefault(EVENT_FIELDS.get(p, p), set()).add(_short(ctx, f["o"]))
     if causes:                                           # 납기 리스크의 원인(생산실적·LOT·공정·불량률)
@@ -519,28 +562,96 @@ def find_inferred_events(ctx: Context, rule: str | None = None, kind: str | None
                 if p != "type":
                     cf.setdefault(f["c"], {})[EVENT_FIELDS.get(p, p)] = _short(ctx, f["o"])
             for e, cs in causes.items():
-                ev[e]["causes"] = [cf[c] for c in cs if c in cf]
-    rows = []
-    for e, d in ev.items():
+                if e in ev:
+                    ev[e]["causes"] = [cf[c] for c in cs if c in cf]
+    if defects:                                          # 기록된 불량(원천 생산실적불량유형) — 코드·수량
+        vals = " ".join(f"<{c}>" for c in sorted({c for cs in defects.values() for c in cs})[:500] if c.startswith("http"))
+        dq = (f"SELECT ?c ?p ?o WHERE {{ VALUES ?c {{ {vals} }} "
+              f"VALUES ?p {{ <{KSX}defectTypeCode> <{KSX}defectTypeDetailCode> <{KSX}defectTypeQuantity> "
+              f"<{KSX}operationID> <{KSX}productionPerformanceID> }} ?c ?p ?o }}") if vals else ""
+        df: dict[str, dict] = {}
+        dn = {"defectTypeCode": "defect_type", "defectTypeDetailCode": "defect_detail", "defectTypeQuantity": "quantity",
+              "operationID": "operation", "productionPerformanceID": "production_performance"}
+        for f in (run_scoped(ctx, dq, timeout=60) if dq else []):
+            df.setdefault(f["c"], {})[dn[f["p"].rsplit("/", 1)[-1]]] = str(_short(ctx, f["o"])).rsplit("/", 1)[-1]
+        for e, cs in defects.items():
+            if e in ev:
+                ev[e]["recorded_defects"] = sorted((df.get(c) or {"record": _short(ctx, c)} for c in cs),
+                                                   key=lambda x: json.dumps(x, ensure_ascii=False, sort_keys=True))
+    ev = {e: d for e, d in ev.items() if d["kind"] in EVENT_KINDS}
+    refs = {e: _event_ref(EVENT_KINDS[d["kind"]][0], d) for e, d in ev.items()}
+    down: dict[str, set] = {}
+    for e, ls in links.items():
+        for u in ls.get("upstream", ()):
+            down.setdefault(u, set()).add(e)
+    up_of = lambda e: (links.get(e, {}).get("upstream", set())
+                       | {r for r, ls in links.items() if e in ls.get("outcome", ())})        # 리스크 → 지연: 지연 쪽에서 리스크는 앞선 사건
+    down_of = lambda e: down.get(e, set()) | links.get(e, {}).get("outcome", set())
+
+    def row_of(e: str) -> dict:
+        d = dict(ev[e])
         ko, rid = EVENT_KINDS[d.pop("kind")]
         row = {"rule_id": rid, "event": ko}
         for k, v in sorted(d.items()):
-            row[k] = v if k == "causes" else (sorted(v)[0] if len(v) == 1 else sorted(v))
-        if subject and not any(subject == x or (isinstance(x, str) and x.startswith(subject + "_"))
-                               for val in row.values() for x in (val if isinstance(val, list) else [val]) if isinstance(x, str)):
+            row[k] = v if k in ("causes", "recorded_defects") else (sorted(v)[0] if len(v) == 1 else sorted(v))
+        for name, ids in (("upstream", links.get(e, {}).get("upstream", set())), ("downstream", down.get(e, set())),
+                          ("outcome", links.get(e, {}).get("outcome", set()))):
+            got = sorted(refs[i] for i in ids if i in refs)
+            if got:
+                row[name] = got
+        return row
+
+    def matches(e: str, row: dict) -> bool:
+        return any(subject == x or (isinstance(x, str) and x.startswith((subject + "_", subject + "-")))
+                   for k, val in row.items() if k not in ("upstream", "downstream", "outcome")
+                   for x in (val if isinstance(val, list) else [val]) if isinstance(x, str))
+
+    seeds = [e for e, d in ev.items() if d["kind"] in kinds]
+    rows, seen = [], set()
+    for e in seeds:
+        r = row_of(e)
+        if subject and not matches(e, r):
             continue
-        rows.append(row)
+        rows.append(r)
+        seen.add(e)
+    chained = []
+    if subject and seen:                                 # 결정 #103: 대상 사건에서 원인 쪽·결과 쪽으로 따로 따라간다(형제 사건으로 번지지 않게)
+        start = sorted(seen)
+        for relation, step in (("원인 쪽", up_of), ("결과 쪽", down_of)):
+            frontier, depth, visited = list(start), 0, set(start)
+            while frontier and depth < 6:
+                depth += 1
+                nxt = []
+                for e in frontier:
+                    for n in sorted(step(e)):
+                        if n in ev and n not in visited:
+                            visited.add(n)
+                            nxt.append(n)
+                            if n not in seen:
+                                r = row_of(n)
+                                r["chain"] = {"relation": relation, "depth": depth, "via": refs.get(e)}
+                                chained.append(r)
+                                seen.add(n)
+                frontier = nxt
     rows.sort(key=lambda r: (r["rule_id"], json.dumps(r, ensure_ascii=False, sort_keys=True, default=str)))
+    rows = rows + chained
     truncated = len(rows) > limit
     used = sorted({r["rule_id"] for r in rows}) or sorted({r for _, r in kinds.values()})
     basis = {rid: [f"{b['doc_id']} v{b['version']} {b['clause']}절 {b['clause_title']}" for b in rule_basis(ctx, rid) if b.get("doc_id")]
              for rid in used}
+    linked = any(k in r for r in rows for k in ("upstream", "downstream", "outcome", "recorded_defects", "chain"))
+    if linked:                                           # 연결을 만든 규칙의 근거도(R-023 — 사건을 만들지 않는 연결 규칙)
+        for rid in ("R-023",):
+            if any("upstream" in r and r["rule_id"] in ("R-020", "R-021", "R-022", "R-031", "R-100") for r in rows):
+                basis[rid] = [f"{b['doc_id']} v{b['version']} {b['clause']}절 {b['clause_title']}" for b in rule_basis(ctx, rid) if b.get("doc_id")]
+    names = {r: ko for ko, r in EVENT_KINDS.values()}
     return result(rows[:limit], {"store": "지식 그래프 — 추론 그래프 graph/inferred/{범위}/{규칙 ID}(S7)",
-                                 "rules": {rid: EVENT_KINDS[[k for k, v in EVENT_KINDS.items() if v[1] == rid][0]][0] for rid in used},
+                                 "rules": {rid: names[rid] for rid in used},
                                  "counts": {rid: sum(r["rule_id"] == rid for r in rows) for rid in used},
                                  "basis": basis,
                                  "note": "추론 사건은 기록된 사실을 규칙(SOP 기준)으로 이은 추론한 사실이다 — 답에 규칙과 근거 조항을 함께 밝힌다",
-                                 **({"fields": EVENT_FIELD_NOTES} if "R-100" in used else {})},
+                                 **({"fields": EVENT_FIELD_NOTES} if "R-100" in used else {}),
+                                 **({"links": LINK_NOTES} if linked else {})},
                   ctx.scope.describe(), truncated)
 
 

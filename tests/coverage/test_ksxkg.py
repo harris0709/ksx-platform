@@ -169,7 +169,8 @@ def test_s7_rules_and_plan():
         n = os.path.basename(f)
         assert _re.fullmatch(r"(A-\d{3}_\w+|R-(00[1-9]|0[1-3]\d|[12]\d\d)_[a-z0-9_]+)\.rq", n), n
     assert all('inf:ruleId "' + os.path.basename(f).split("_")[0] + '"' in open(f, encoding="utf-8").read()
-               for f in files if "Event" in open(f, encoding="utf-8").read() and os.path.basename(f).startswith("R-"))
+               for f in files if _re.search(r"a inf:\w+Event\b", open(f, encoding="utf-8").read().split("WHERE")[0])
+               and os.path.basename(f).startswith("R-"))      # 사건을 만드는 규칙만(R-023은 사건 사이 연결만 — 결정 #103)
     texts = [I.render(open(f, encoding="utf-8").read(), prm) for f in files]
     assert all("${" not in t for t in texts)
     plan = yaml.safe_load(open(os.path.join(ROOT, "mapping", "impix", "s7_plan.yaml"), encoding="utf-8"))
@@ -184,6 +185,27 @@ def test_s7_rules_and_plan():
         prepareQuery(t)
     for c in cases:
         prepareQuery(I.PREFIXES.format(ns="https://ontology.impix.co.kr/ksx9101/1.0/") + "SELECT DISTINCT ?x WHERE { " + c["select"] + " }")
+
+
+def test_decision103_causal_link_rules():
+    """결정 #103: 사건 사이 연결 규칙 — R-023(투입 LOT 스펙아웃)·R-101(실제 납기 지연, 취소 수주 제외)·R-102(품절, 보류·지연 연결).
+    근거 조항이 있고, 방향은 결과 → 원인 후보(inf:upstreamEvent)."""
+    import yaml as _y
+    rules = os.path.join(ONTO, "rules")
+    basis = _y.safe_load(open(os.path.join(rules, "basis.yaml"), encoding="utf-8"))
+    assert basis["R-023"][0]["standard"] == "STD-WI-DC" and basis["R-101"][0]["standard"] == "STD-SD-01"
+    assert basis["R-102"][0] == {"standard": "STD-IM-02", "section": "6"}
+    assert _y.safe_load(open(os.path.join(rules, "params.yaml"), encoding="utf-8"))["stockout_lookback_days"] == 7
+    r101 = open(os.path.join(rules, "R-101_late_delivery.rq"), encoding="utf-8").read()
+    assert "/CANCELLED" in r101 and "returnIndicator" in r101 and "inf:outcomeEvent" in r101
+    r102 = open(os.path.join(rules, "R-102_stockout.rq"), encoding="utf-8").read()
+    assert "?evt inf:upstreamEvent ?hold" in r102 and "?late inf:upstreamEvent ?evt" in r102
+    r023 = open(os.path.join(rules, "R-023_upstream_cause.rq"), encoding="utf-8").read()
+    assert "inf:upstreamEvent" in r023 and "inf:recordedDefect" in r023 and 'FILTER (?rid != "R-020")' in r023
+    plan = _y.safe_load(open(os.path.join(ROOT, "mapping", "impix", "s7_plan.yaml"), encoding="utf-8"))
+    ids = {c["id"]: c for c in plan["evaluate"]["cases"]}
+    assert {"E20", "E21", "E22", "E23"} <= set(ids) and len(ids["E21"]["expected"]) == 6
+    assert not any("SO260923002" in x for x in ids["E21"]["expected"])            # 취소 수주
 
 
 def test_inference_vocabulary():
@@ -466,7 +488,7 @@ def test_s8_age_schema_labels_and_grants():
     import re
     age = open(os.path.join(ONTO, "graph", "age_schema.sql"), encoding="utf-8").read()
     arrays = [re.findall(r"'(\w+)'", a) for a in re.findall(r"FOREACH x IN ARRAY ARRAY\[(.*?)\] LOOP", age)]
-    assert [len(a) for a in arrays] == [82, 70, 7, 28]                 # + R-021·R-022·R-031 이벤트(2026-12-04) · + Scrap(결정 #89)
+    assert [len(a) for a in arrays] == [82, 70, 9, 33]                 # + R-021·R-022·R-031 이벤트(2026-12-04) · + Scrap(결정 #89) · + 실제 납기 지연·품절과 사건 연결 5(결정 #103)
     assert {"OTDRiskEvent", "SpecOutLotEvent", "RiskCause"} <= set(arrays[2])
     assert {"derivedFrom", "consumedLot", "component", "onLot", "onSalesOrderLine"} <= set(arrays[3])
     vl, iv = derive.inference_labels(open(os.path.join(ONTO, "inference", "inf.ttl"), encoding="utf-8").read())

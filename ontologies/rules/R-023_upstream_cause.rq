@@ -1,0 +1,17 @@
+PREFIX ksx: <https://ontology.impix.co.kr/ksx9101/1.0/>
+PREFIX inf: <https://ontology.impix.co.kr/inference/>
+PREFIX ksxq: <https://ontology.impix.co.kr/quality/>
+PREFIX xsd: <http://www.w3.org/2001/XMLSchema#>
+# R-023 원인 후보 사건(연결, 결정 #103): LOT에 붙은 사건의 투입 LOT(R-001 inf:consumedLot)에 스펙아웃 사건(R-020)이 있으면
+#   그 스펙아웃 사건을 원인 후보로 잇는다 — ?사건 inf:upstreamEvent ?스펙아웃(결과 → 원인 방향).
+#   투입 LOT에 기록된 불량(생산실적불량유형)은 스펙아웃 사건에 inf:recordedDefect로 단다 — 원인 고리가 기록인지 추론인지 가르게(B7).
+#   (근거: 산업 표준 STD-WI-DC 7절 → IMPIX SOP-DC-001 "금형온도가 오르면 기공이 생겨 조립 후 누설 불량으로 이어진다")
+#   특정 품목·설비가 아니라 모든 LOT 사건에 같은 규칙(D1). 원인을 확정하지 않는다 — '원인 후보'.
+CONSTRUCT { ?e inf:upstreamEvent ?so . ?so inf:recordedDefect ?q . }
+WHERE {
+  ?e inf:onLot ?lot ; inf:ruleId ?rid .
+  FILTER (?rid != "R-020")
+  ?lot inf:consumedLot ?in .
+  ?so a inf:SpecOutLotEvent ; inf:onLot ?in .
+  OPTIONAL { ?q a ksx:ProductionPerformanceQuality ; ksx:refLot ?in . FILTER NOT EXISTS { ?q ksxq:violates ?v } }
+}

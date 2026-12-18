@@ -1,0 +1,50 @@
+PREFIX ksx: <https://ontology.impix.co.kr/ksx9101/1.0/>
+PREFIX inf: <https://ontology.impix.co.kr/inference/>
+PREFIX ksxq: <https://ontology.impix.co.kr/quality/>
+PREFIX xsd: <http://www.w3.org/2001/XMLSchema#>
+# R-101 실제 납기 지연(이벤트, 결정 #103): 수주라인의 출하 기록(제품출고, 반품 제외) 누계가 주문 수량에 이른 날(완납일)이
+#   요청 납기보다 늦으면 사건 하나 — 완납일·요청 납기·늦은 일수·출하 수량. 납품 누계는 출하 기록의 합계로 판단한다
+#   (근거: 산업 표준 STD-SD-01 6절). 아직 완납하지 못했고 요청 납기가 기준일(${today}) 전이면 '미완납'으로 낸다.
+#   납기 리스크(R-100, 기준일에 납기가 지났는지)와 달리 기록된 출하로 본 실제 지연이다(결정 #97). 같은 수주라인의 R-100 사건은
+#   이 사건을 결과로 잇는다 — ?리스크 inf:outcomeEvent ?지연.
+CONSTRUCT {
+  ?evt a inf:LateDeliveryEvent ; inf:onSalesOrderLine ?sol ; inf:dueDate ?due ; inf:fulfilledDate ?done ;
+       inf:delayDays ?days ; inf:releasedQuantity ?shipped ; inf:orderedQuantity ?ordered ; inf:fulfilled ?ok ;
+       inf:ruleId "R-101" .
+  ?risk inf:outcomeEvent ?evt .
+}
+WHERE {
+  ?sol ksx:requestedDeliveryDate ?due ; ksx:itemQuantity ?ordered ; ksx:lineOf ?so .
+  FILTER NOT EXISTS { ?so ksx:salesStatus ?cs . FILTER (STRENDS(STR(?cs), "/CANCELLED")) }   # 취소 수주는 대상 아님(B3)
+  FILTER NOT EXISTS { ?sol ksxq:violates ?v0 }
+  OPTIONAL {                                          # 출하 누계(반품 제외)
+    { SELECT ?sol (SUM(xsd:decimal(?q)) AS ?shipped0) WHERE {
+        ?pr a ksx:ProductRelease ; ksx:refSalesOrderLine ?sol ; ksx:salesQuantity ?q .
+        FILTER NOT EXISTS { ?pr ksx:returnIndicator true }
+        FILTER NOT EXISTS { ?pr ksxq:violates ?v }
+      } GROUP BY ?sol }
+  }
+  OPTIONAL {                                          # 완납일 = 일별 출하 누계가 주문 수량에 이른 첫날
+    { SELECT ?sol (MIN(?d) AS ?done) WHERE {
+        ?sol ksx:itemQuantity ?ord2 .
+        { SELECT ?sol ?d (SUM(?dq) AS ?cum) WHERE {
+            { SELECT ?sol ?d WHERE {
+                ?pa a ksx:ProductRelease ; ksx:refSalesOrderLine ?sol ; ksx:inventoryTransactionDate ?d .
+                FILTER NOT EXISTS { ?pa ksx:returnIndicator true } } GROUP BY ?sol ?d }
+            { SELECT ?sol ?d3 (SUM(xsd:decimal(?q3)) AS ?dq) WHERE {
+                ?pb a ksx:ProductRelease ; ksx:refSalesOrderLine ?sol ; ksx:inventoryTransactionDate ?d3 ; ksx:salesQuantity ?q3 .
+                FILTER NOT EXISTS { ?pb ksx:returnIndicator true } } GROUP BY ?sol ?d3 }
+            FILTER (?d3 <= ?d)
+          } GROUP BY ?sol ?d }
+        FILTER (?cum >= xsd:decimal(?ord2))
+      } GROUP BY ?sol }
+  }
+  BIND (COALESCE(?shipped0, 0.0) AS ?shipped)
+  BIND (BOUND(?done) AS ?ok)
+  FILTER ((?ok && ?done > ?due) || (!?ok && ?due < "${today}"^^xsd:date))
+  BIND (IF(?ok, ?done, "${today}"^^xsd:date) AS ?until)
+  BIND (STR(?until - ?due) AS ?dur)
+  BIND (xsd:integer(STRBEFORE(STRAFTER(?dur, "P"), "D")) AS ?days)
+  BIND (IRI(CONCAT(STR(?sol), "/late/R-101")) AS ?evt)
+  OPTIONAL { ?risk a inf:OTDRiskEvent ; inf:onSalesOrderLine ?sol }
+}

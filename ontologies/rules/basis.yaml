@@ -9,6 +9,9 @@ R-010: [{standard: STD-QA-02, section: "5"}, {standard: STD-SD-01, section: "5"}
 R-020: [{standard: STD-WI-DC, section: "7"}]      # 이상 구간에 주조한 LOT은 보류·검사
 R-021: [{standard: STD-WI-DC, section: "7"}, {standard: STD-EQ-01, section: "7"}]   # 1시간 안 스펙아웃 반복 → 보전 호출
 R-022: [{standard: STD-WI-LT, section: "6"}]      # 조립 LOT 누설 불량률 기준 초과 → LOT 보류
+R-023: [{standard: STD-WI-DC, section: "7"}]      # 금형온도가 오르면 기공 → 조립 후 누설(원인 후보 연결, #103)
 R-030: [{standard: STD-QA-02, section: "5"}]      # 보류 LOT이 걸린 생산지시·수주 확인
 R-031: [{standard: STD-QA-02, section: "6"}, {standard: STD-IM-02, section: "6"}]   # 보류 LOT은 입고·출하 금지, 수기 입고로 우회 금지
 R-100: [{standard: STD-SC-03, section: "6"}]      # 납기 리스크 판단 기준
+R-101: [{standard: STD-SD-01, section: "6"}]      # 납품 누계는 출하 기록의 합계로 판단(실제 납기 지연, #103)
+R-102: [{standard: STD-IM-02, section: "6"}]      # 보류 LOT은 입고·출하하지 않는다 → 품절의 원인 후보(#103)

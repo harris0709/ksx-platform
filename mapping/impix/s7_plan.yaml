@@ -190,6 +190,30 @@ evaluate:
       desc: "보류 LOT의 출하·수기 입고(LOT>거래 번호) — E261003A1 10-08 수기 입고 후 같은 날 C001 출하(s7_answers.sql A10)"
       select: "?e a inf:HeldLotTransactionEvent ; inf:onLot ?l ; inf:transaction ?d . ?l ksx:lotID ?a . OPTIONAL { ?d ksx:productReleaseID ?r } OPTIONAL { ?d ksx:productIncomingID ?i } BIND(CONCAT(?a, '>', COALESCE(?r, ?i)) AS ?x)"
       expected: ["E261003A1>DL2610080247", "E261003A1>PR261008SP1"]
+    - id: E20
+      rule: R-023
+      question: "Q-SC07-16, STD-WI-DC 7절"
+      desc: "원인 후보 연결(누설 보류 조립 LOT>투입 하우징 스펙아웃 LOT) — 결정 #103"
+      select: "?e a inf:LeakHoldEvent ; inf:onLot ?l ; inf:upstreamEvent ?s . ?s inf:onLot ?m . ?l ksx:lotID ?a . ?m ksx:lotID ?b . BIND(CONCAT(?a, '>', ?b) AS ?x)"
+      expected: ["E261003A1>H261003A1", "E261005A1>H261005A1", "E261006A1>H261006A1", "E261007A1>H261007A1"]
+    - id: E21
+      rule: R-101
+      question: "D-SC07-15, STD-SD-01 6절"
+      desc: "실제 납기 지연 수주라인(수주-순번:완납일) — 출하 누계로 본 완납일 > 요청 납기. SO260923002는 취소 수주라 제외 — 결정 #103"
+      select: "?e a inf:LateDeliveryEvent ; inf:onSalesOrderLine ?s ; inf:fulfilledDate ?d . ?s ksx:salesDocumentNumber ?n ; ksx:salesDocumentSequence ?q . BIND(CONCAT(?n, '-', STR(?q), ':', STR(?d)) AS ?x)"
+      expected: ["SO260926001-1:2026-10-07", "SO260928001-1:2026-10-08", "SO260929001-1:2026-10-09", "SO260930001-1:2026-10-10", "SO261001001-1:2026-10-12", "SO261007003-1:2026-10-13"]
+    - id: E22
+      rule: R-102
+      question: "D-SC07-15, Q-SC07-16, STD-IM-02 6절"
+      desc: "품절 구간(품목@시작일:품절 일수) — EWP-A100 W300 10-06~10-12(10-13 회복), 10-20 다시 0 — 결정 #103"
+      select: "?e a inf:StockoutEvent ; inf:onItem ?i ; inf:startDate ?d ; inf:stockoutDays ?n . ?i ksx:itemID ?a . BIND(CONCAT(?a, '@', STR(?d), ':', STR(?n)) AS ?x)"
+      expected: ["EWP-A100@2026-10-06:7", "EWP-A100@2026-10-20:1"]
+    - id: E23
+      rule: R-102
+      question: "Q-SC07-16"
+      desc: "품절의 원인 후보(품절 시작일>보류 LOT)와 결과(지연 수주>품절 시작일) — 결정 #103"
+      select: "{ ?e a inf:StockoutEvent ; inf:startDate ?d ; inf:upstreamEvent ?h . ?h inf:onLot ?l . ?l ksx:lotID ?a . BIND(CONCAT(STR(?d), '>', ?a) AS ?x) } UNION { ?t a inf:LateDeliveryEvent ; inf:onSalesOrderLine ?s ; inf:upstreamEvent ?e2 . ?e2 inf:startDate ?d2 . ?s ksx:salesDocumentNumber ?n . BIND(CONCAT(?n, '>', STR(?d2)) AS ?x) }"
+      expected: ["2026-10-06>E261003A1", "2026-10-06>E261005A1", "2026-10-06>E261006A1", "2026-10-06>E261007A1", "SO260926001>2026-10-06", "SO260928001>2026-10-06", "SO260929001>2026-10-06", "SO260930001>2026-10-06", "SO261001001>2026-10-06", "SO261007003>2026-10-06"]
     - id: E06
       rule: R-030
       question: "Q-SC05-06"

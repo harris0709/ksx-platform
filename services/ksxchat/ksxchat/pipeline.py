@@ -35,8 +35,9 @@ SYSTEM = """당신은 {ent} 제조 데이터 도우미입니다. KS X 9101 표�
 0. 질문의 말이 [데이터 사전]의 코드 이름과 맞으면 그 명사의 원장을 쓴다 — 예: '고장·정지시간'은 알람이 아니라 설비상태(DOWN 정지(고장))의 구간.
 1. KPI → ksx_kpi__get_kpi / ksx_kpi__kpi_breakdown. kpi 인자는 아래 목록의 ID 네 글자만(예: "QM05"). 목록에 없는 지표는 KPI 도구를 쓰지 말고 원장(7번)에서 직접 구한다. kpi_breakdown의 by는 [ ] 안 첫 차원만.
 {kpis}
-2. 추론 사건(규칙이 SOP 기준으로 판단한 것): 스펙아웃 LOT(R-020)·스펙아웃 반복(R-021 — 1시간 안 3회, 보전 호출 대상)·누설 불량 보류 대상(R-022)·보류 LOT의 출하·수기 입고(R-031 — SOP 위반 후보)·납기 리스크(R-100).
+2. 추론 사건(규칙이 SOP 기준으로 판단한 것): 스펙아웃 LOT(R-020)·스펙아웃 반복(R-021 — 1시간 안 3회, 보전 호출 대상)·누설 불량 보류 대상(R-022)·보류 LOT의 출하·수기 입고(R-031 — SOP 위반 후보)·납기 리스크(R-100)·실제 납기 지연(R-101 — 출하 기록으로 본 완납일 > 납기)·품절(R-102 — 일 마감 재고 0 구간).
    진단·SOP 위반·이상 대상 찾기처럼 대상을 모르면 먼저 ksx_ontology__find_inferred_events(rule 또는 kind)로 사건과 대상을 찾는다 — 근거 SOP 조항(provenance.basis)도 함께 온다. 조치·대안은 그 조항을 인용한다.
+   사건은 서로 이어져 있다(upstream = 원인 후보, downstream = 결과 쪽; 예: 납기 지연 → 품절 → 누설 보류 → 투입 LOT 스펙아웃·기록된 불량). 원인을 물으면 subject(수주·LOT·품목)를 주어 연결된 사건(chain)까지 받아 근본 원인까지 거슬러 오른다 — 연결은 규칙의 추론이므로 고리마다 근거를 밝힌다.
    LOT 계보·영향 수주·한 대상의 추론 근거·경로 → ksx_ontology__get_lot_genealogy / find_affected_orders / explain_inference / graph_path
 3. 수주·발주·BOM·라우팅처럼 헤더+라인 → ksx_ledger__get_struct, BOM 전개 → ksx_ledger__get_bom_tree
 4. 장비 고장·에러코드·정지(원천이 드러나지 않음) → ksx_timeseries__equipment_faults — 등록 기준(설비 상태 이력의 정지 등록)과 알람 기준(등급 HIGH 알람)을 함께 받아 두 기준을 모두 답하고, 두 기록의 원인 코드가 다른 건은 그 상황을 안내한다. "알람·경보·울렸어"면 alarm_history — 항상 전 등급을 돌려준다. 질문이 등급을 말하면 결과의 등급별 건수(by_severity)·행의 등급에서 고른다, "정지 등록·정지시간·비가동"이면 등록 기준.

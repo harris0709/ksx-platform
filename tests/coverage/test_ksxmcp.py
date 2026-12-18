@@ -439,7 +439,8 @@ def test_decision69_find_inferred_events():
         rows = out["rows"]
         assert len(rows) == 2 and {r["transaction"] for r in rows} == {"DL2610080247_1", "PR261008SP1_1"}
         assert all(r["lot"] == "E261003A1" and r["rule_id"] == "R-031" and r["event"].startswith("보류 LOT") for r in rows)
-        assert "HeldLotTransactionEvent" in seen[0] and "graph/inferred/" in seen[0] and "LeakHoldEvent" not in seen[0]
+        # 결정 #103: 연결을 따르려고 모든 사건 종류를 읽고, 종류·규칙 조건은 출발 사건(행)에만 건다
+        assert "HeldLotTransactionEvent" in seen[0] and "graph/inferred/" in seen[0] and "GRAPH ?g2" in seen[0]
         assert any("SOP" in b for b in out["provenance"]["basis"]["R-031"])          # 근거 SOP 조항
         assert len(ontology.find_inferred_events(_ctx(["P1", "P2"]), kind="보류", subject="PR261008SP1")["rows"]) == 1
         assert _code(ontology.find_inferred_events, _ctx(["P1"]), rule="R-001") == "not_found"   # 사건을 만들지 않는 규칙
@@ -447,6 +448,50 @@ def test_decision69_find_inferred_events():
     finally:
         ontology.run_scoped = orig
 
+
+
+def test_decision103_event_links_and_chain():
+    """결정 #103: 사건 사이 연결(원인 후보 upstream·결과 downstream)과 기록된 불량을 돌려주고, subject를 주면 원인 쪽·결과 쪽
+    사건을 단계와 함께 따라간다(형제 사건으로 번지지 않게). 수주라인은 '수주-순번'으로(마지막 경로 '1'만으로는 모른다)."""
+    D = "https://data.impix.co.kr/"
+    I = ontology.INF
+    K = ontology.KSX
+    late1, late2 = D + "IMPIX/SalesOrder/SO1/line/1/late/R-101", D + "IMPIX/SalesOrder/SO2/line/1/late/R-101"
+    so, hold, spec = D + "IMPIX/ItemMaster/EWP/stockout/x", D + "IMPIX/Lot/E1/leak-hold/R-022", D + "IMPIX/Lot/H1/specout/y"
+    q1 = D + "IMPIX/ProductionPerformanceQuality/PP-1_1_CST_CST-POR"
+    T = lambda e, t, p, o: {"e": e, "t": I + t, "p": I + p, "o": o}
+    facts = [T(late1, "LateDeliveryEvent", "onSalesOrderLine", D + "IMPIX/SalesOrder/SO1/line/1"),
+             T(late1, "LateDeliveryEvent", "upstreamEvent", so),
+             T(late2, "LateDeliveryEvent", "onSalesOrderLine", D + "IMPIX/SalesOrder/SO2/line/1"),
+             T(late2, "LateDeliveryEvent", "upstreamEvent", so),
+             T(so, "StockoutEvent", "onItem", D + "IMPIX/ItemMaster/EWP"),
+             T(so, "StockoutEvent", "startDate", "2026-10-06"),
+             T(so, "StockoutEvent", "upstreamEvent", hold),
+             T(hold, "LeakHoldEvent", "onLot", D + "IMPIX/Lot/E1"),
+             T(hold, "LeakHoldEvent", "upstreamEvent", spec),
+             T(spec, "SpecOutLotEvent", "onLot", D + "IMPIX/Lot/H1"),
+             T(spec, "SpecOutLotEvent", "onEquipment", D + "IMPIX/Equipment/DCM-02"),
+             T(spec, "SpecOutLotEvent", "recordedDefect", q1)]
+    defect = [{"c": q1, "p": K + "defectTypeDetailCode", "o": D + "codelist/DefectTypeDetailCode/CST-POR"},
+              {"c": q1, "p": K + "defectTypeQuantity", "o": "6"}]
+    orig = ontology.run_scoped
+    ontology.run_scoped = lambda ctx, q, timeout=30: defect if "defectTypeQuantity" in q else facts
+    try:
+        rows = ontology.find_inferred_events(_ctx(["P1"]), rule="R-101")["rows"]
+        assert {r["sales_order_line"] for r in rows} == {"SO1-1", "SO2-1"}
+        assert all(r["upstream"] == ["품절: EWP 2026-10-06~"] for r in rows)
+        out = ontology.find_inferred_events(_ctx(["P1"]), subject="SO1")
+        got = [(r["rule_id"], (r.get("chain") or {}).get("relation"), (r.get("chain") or {}).get("depth")) for r in out["rows"]]
+        assert got == [("R-101", None, None), ("R-102", "원인 쪽", 1), ("R-022", "원인 쪽", 2), ("R-020", "원인 쪽", 3)], got
+        spec_row = out["rows"][-1]
+        assert spec_row["equipment"] == "DCM-02" and spec_row["recorded_defects"] == [{"defect_detail": "CST-POR", "quantity": "6"}]
+        assert "links" in out["provenance"] and "확정된 원인 아님" in out["provenance"]["links"]["upstream"]
+        # 품절에서 출발하면 결과 쪽으로 두 지연을 모두, 원인 쪽으로 보류·스펙아웃을
+        out = ontology.find_inferred_events(_ctx(["P1"]), subject="EWP")
+        rel = sorted((r["rule_id"], (r.get("chain") or {}).get("relation")) for r in out["rows"])
+        assert rel == [("R-020", "원인 쪽"), ("R-022", "원인 쪽"), ("R-101", "결과 쪽"), ("R-101", "결과 쪽"), ("R-102", None)], rel
+    finally:
+        ontology.run_scoped = orig
 
 
 def test_s9_6_v17_date_only_end_is_inclusive():

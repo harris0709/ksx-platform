@@ -192,8 +192,8 @@ inf:RiskCause a owl:Class ;
 
 inf:onSalesOrderLine a owl:ObjectProperty ;
     rdfs:label "대상 수주라인"@ko , "sales order line"@en ;
-    skos:definition "납기 리스크가 있는 수주라인."@ko ;
-    rdfs:domain inf:OTDRiskEvent ; rdfs:range ksx:SalesOrderLine ;
+    skos:definition "사건의 대상 수주라인(납기 리스크 R-100, 실제 납기 지연 R-101)."@ko ;
+    rdfs:domain inf:InferenceEvent ; rdfs:range ksx:SalesOrderLine ;
     inf:producedBy "R-100" .
 
 inf:onProductionOrder a owl:ObjectProperty ;
@@ -210,8 +210,8 @@ inf:cause a owl:ObjectProperty ;
 
 inf:dueDate a owl:DatatypeProperty ;
     rdfs:label "납기"@ko , "due date"@en ;
-    skos:definition "수주라인의 요청 납기."@ko ;
-    rdfs:domain inf:OTDRiskEvent ; rdfs:range xsd:date ;
+    skos:definition "수주라인의 요청 납기(R-100, R-101)."@ko ;
+    rdfs:domain inf:InferenceEvent ; rdfs:range xsd:date ;
     inf:producedBy "R-100" .
 
 inf:maxDefectRate a owl:DatatypeProperty ;
@@ -317,3 +317,94 @@ inf:refParentEnterpriseClosure a owl:ObjectProperty , owl:TransitiveProperty ;
     skos:definition "ksx:refParentEnterprise를 끝까지 따라간 모든 대상."@ko ;
     rdfs:domain ksx:Enterprise ; rdfs:range ksx:Enterprise ;
     inf:producedBy "A-009" .
+
+# ---- 사건 사이 연결(결정 #103, 2026-12-18) — 결과 사건 → 원인 후보 사건. 원인을 확정하지 않는다(B7: 근거 조항과 함께 추론으로)
+inf:upstreamEvent a owl:ObjectProperty ;
+    rdfs:label "원인 후보 사건"@ko , "upstream event"@en ;
+    skos:definition "이 사건의 원인 후보인 앞선 사건(결과 → 원인 방향). LOT 사건 → 투입 LOT의 스펙아웃(R-023), 품절 → 보류(R-102), 실제 납기 지연 → 품절(R-102). 규칙과 근거 조항으로 이은 추론이며 확정된 원인이 아니다."@ko ;
+    rdfs:domain inf:InferenceEvent ; rdfs:range inf:InferenceEvent ;
+    inf:producedBy "R-023" .
+
+inf:recordedDefect a owl:ObjectProperty ;
+    rdfs:label "기록된 불량"@ko , "recorded defect"@en ;
+    skos:definition "스펙아웃 LOT에 실제로 기록된 불량(생산실적불량유형). 원인 고리가 기록인지 추론인지 가르는 근거."@ko ;
+    rdfs:domain inf:SpecOutLotEvent ; rdfs:range ksx:ProductionPerformanceQuality ;
+    inf:producedBy "R-023" .
+
+inf:LateDeliveryEvent a owl:Class ;
+    rdfs:subClassOf inf:InferenceEvent ;
+    rdfs:label "실제 납기 지연 이벤트"@ko , "late delivery event"@en ;
+    skos:definition "출하 기록(반품 제외) 누계가 주문 수량에 이른 날(완납일)이 요청 납기보다 늦은 수주라인, 또는 기준일까지 완납하지 못하고 납기가 지난 수주라인. 취소 수주 제외. 납기 리스크(R-100, 기준일에 납기가 지났는지)와 달리 기록된 출하로 본 실제 지연 — 근거 STD-SD-01 6절."@ko ;
+    inf:producedBy "R-101" .
+
+inf:fulfilledDate a owl:DatatypeProperty ;
+    rdfs:label "완납일"@ko , "fulfilled date"@en ;
+    skos:definition "출하 누계가 주문 수량에 이른 첫 출하일. 완납하지 못했으면 없다."@ko ;
+    rdfs:domain inf:LateDeliveryEvent ; rdfs:range xsd:date ;
+    inf:producedBy "R-101" .
+
+inf:delayDays a owl:DatatypeProperty ;
+    rdfs:label "늦은 일수"@ko , "delay days"@en ;
+    skos:definition "완납일 − 요청 납기(일). 완납하지 못했으면 기준일 − 요청 납기."@ko ;
+    rdfs:domain inf:LateDeliveryEvent ; rdfs:range xsd:integer ;
+    inf:producedBy "R-101" .
+
+inf:releasedQuantity a owl:DatatypeProperty ;
+    rdfs:label "출하 수량"@ko , "released quantity"@en ;
+    skos:definition "수주라인의 출하 기록(반품 제외) 합계."@ko ;
+    rdfs:domain inf:LateDeliveryEvent ; rdfs:range xsd:decimal ;
+    inf:producedBy "R-101" .
+
+inf:orderedQuantity a owl:DatatypeProperty ;
+    rdfs:label "주문 수량"@ko , "ordered quantity"@en ;
+    skos:definition "수주라인의 주문 수량."@ko ;
+    rdfs:domain inf:LateDeliveryEvent ; rdfs:range xsd:decimal ;
+    inf:producedBy "R-101" .
+
+inf:fulfilled a owl:DatatypeProperty ;
+    rdfs:label "완납 여부"@ko , "fulfilled"@en ;
+    skos:definition "출하 누계가 주문 수량에 이르렀는지."@ko ;
+    rdfs:domain inf:LateDeliveryEvent ; rdfs:range xsd:boolean ;
+    inf:producedBy "R-101" .
+
+inf:outcomeEvent a owl:ObjectProperty ;
+    rdfs:label "결과 사건"@ko , "outcome event"@en ;
+    skos:definition "납기 리스크(R-100)가 실제 납기 지연(R-101)으로 이어진 경우 같은 수주라인의 지연 사건."@ko ;
+    rdfs:domain inf:OTDRiskEvent ; rdfs:range inf:LateDeliveryEvent ;
+    inf:producedBy "R-101" .
+
+inf:StockoutEvent a owl:Class ;
+    rdfs:subClassOf inf:InferenceEvent ;
+    rdfs:label "품절 이벤트"@ko , "stock-out event"@en ;
+    skos:definition "품목·창고의 일 마감 재고가 0 이하로 떨어진 구간 하나(시작일 = 직전 마감 재고 > 0). 원인 후보로 같은 품목 LOT의 보류(R-022), 결과로 품절 구간 안 요청 납기의 실제 납기 지연(R-101)을 잇는다 — 근거 STD-IM-02 6절(보류 LOT은 입고하지 않는다)."@ko ;
+    inf:producedBy "R-102" .
+
+inf:onItem a owl:ObjectProperty ;
+    rdfs:label "대상 품목"@ko , "item"@en ;
+    skos:definition "품절된 품목."@ko ;
+    rdfs:domain inf:StockoutEvent ; rdfs:range ksx:ItemMaster ;
+    inf:producedBy "R-102" .
+
+inf:onWarehouse a owl:ObjectProperty ;
+    rdfs:label "대상 창고"@ko , "warehouse"@en ;
+    skos:definition "품절된 창고."@ko ;
+    rdfs:domain inf:StockoutEvent ; rdfs:range ksx:WarehouseLocation ;
+    inf:producedBy "R-102" .
+
+inf:startDate a owl:DatatypeProperty ;
+    rdfs:label "품절 시작일"@ko , "start date"@en ;
+    skos:definition "마감 재고가 처음 0 이하인 날."@ko ;
+    rdfs:domain inf:StockoutEvent ; rdfs:range xsd:date ;
+    inf:producedBy "R-102" .
+
+inf:recoveryDate a owl:DatatypeProperty ;
+    rdfs:label "회복일"@ko , "recovery date"@en ;
+    skos:definition "품절 뒤 마감 재고가 다시 0보다 큰 첫날. 아직 회복하지 않았으면 없다."@ko ;
+    rdfs:domain inf:StockoutEvent ; rdfs:range xsd:date ;
+    inf:producedBy "R-102" .
+
+inf:stockoutDays a owl:DatatypeProperty ;
+    rdfs:label "품절 일수"@ko , "stock-out days"@en ;
+    skos:definition "회복일 − 시작일(일). 열린 구간이면 기준일까지(기준일 포함)."@ko ;
+    rdfs:domain inf:StockoutEvent ; rdfs:range xsd:integer ;
+    inf:producedBy "R-102" .

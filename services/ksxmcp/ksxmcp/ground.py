@@ -348,9 +348,10 @@ def link_events(ctx: Context, ts: list[str], ids: set[str], notes: list[str]) ->
         mine = [r for r in rows if r["rule_id"] == rid]
         on_ent = [r for r in mine if ids & {str(x) for v in r.values() for x in (v if isinstance(v, list) else [v])
                                             if isinstance(x, (str, int))}]
-        if len(set(by_name)) >= 2 or on_ent:
+        need = min(2, len(words))                        # 결정 #103: 한 낱말 이름(품절)은 그 낱말 하나로
+        if len(set(by_name)) >= need or on_ent:
             out.append({"rule_id": rid, "event": ko, "events": len(mine), "on_linked": len(on_ent),
-                        "why": ("사건 이름: " + ", ".join(sorted(set(by_name)))) if len(set(by_name)) >= 2 else "연결된 개체가 대상",
+                        "why": ("사건 이름: " + ", ".join(sorted(set(by_name)))) if len(set(by_name)) >= need else "연결된 개체가 대상",
                         "sample": (on_ent or mine)[:3], "basis": basis.get(rid, [])})
     return out
 

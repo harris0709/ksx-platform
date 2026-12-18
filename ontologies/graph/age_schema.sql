@@ -1,4 +1,4 @@
--- Apache AGE 속성 그래프 스키마(ksxgen 생성물, 구현안내서 11.1) — 노드 라벨 82 · 관계 라벨 70 + 추론 노드 라벨 7 · 관계 라벨 28
+-- Apache AGE 속성 그래프 스키마(ksxgen 생성물, 구현안내서 11.1) — 노드 라벨 82 · 관계 라벨 70 + 추론 노드 라벨 9 · 관계 라벨 33
 -- 노드 = 명사 개체(키: iri), 관계 = 객체 관계(ref*·hasLine·lineOf). 코드·단위는 노드 속성으로 둔다.
 -- 추론(S7) 이벤트·관계는 inference/inf.ttl의 클래스·객체 관계로 라벨을 만든다.
 -- 관리자(superuser)로 적용한다. 다시 실행해도 된다(있으면 건너뜀).
@@ -25,11 +25,11 @@ BEGIN
                    WHERE g.name = 'ksx_graph' AND l.name = x) THEN PERFORM ag_catalog.create_elabel('ksx_graph', x); END IF;
   END LOOP;
   -- 추론 이벤트 라벨(inf: 클래스)과 추론 관계 라벨(inf: 객체 관계)
-  FOREACH x IN ARRAY ARRAY['InferenceEvent', 'SpecOutLotEvent', 'SpecOutBurstEvent', 'LeakHoldEvent', 'HeldLotTransactionEvent', 'OTDRiskEvent', 'RiskCause'] LOOP
+  FOREACH x IN ARRAY ARRAY['InferenceEvent', 'SpecOutLotEvent', 'SpecOutBurstEvent', 'LeakHoldEvent', 'HeldLotTransactionEvent', 'OTDRiskEvent', 'RiskCause', 'LateDeliveryEvent', 'StockoutEvent'] LOOP
     IF NOT EXISTS (SELECT 1 FROM ag_catalog.ag_label l JOIN ag_catalog.ag_graph g ON l.graph = g.graphid
                    WHERE g.name = 'ksx_graph' AND l.name = x) THEN PERFORM ag_catalog.create_vlabel('ksx_graph', x); END IF;
   END LOOP;
-  FOREACH x IN ARRAY ARRAY['consumedLot', 'derivedFrom', 'directComponent', 'component', 'processedOn', 'affectedSalesOrderLine', 'affectedSalesOrder', 'onLot', 'onEquipment', 'onParameter', 'onOperation', 'hasHeldLot', 'transaction', 'onSalesOrderLine', 'onProductionOrder', 'cause', 'performance', 'lot', 'operation', 'refParentDepartmentClosure', 'refCommonCodeMasterClosure', 'refReplacementItemClosure', 'refChildLotClosure', 'refParentEquipmentClosure', 'refAlternateStockerClosure', 'refParentBatchClosure', 'refParentLineClosure', 'refParentEnterpriseClosure'] LOOP
+  FOREACH x IN ARRAY ARRAY['consumedLot', 'derivedFrom', 'directComponent', 'component', 'processedOn', 'affectedSalesOrderLine', 'affectedSalesOrder', 'onLot', 'onEquipment', 'onParameter', 'onOperation', 'hasHeldLot', 'transaction', 'onSalesOrderLine', 'onProductionOrder', 'cause', 'performance', 'lot', 'operation', 'refParentDepartmentClosure', 'refCommonCodeMasterClosure', 'refReplacementItemClosure', 'refChildLotClosure', 'refParentEquipmentClosure', 'refAlternateStockerClosure', 'refParentBatchClosure', 'refParentLineClosure', 'refParentEnterpriseClosure', 'upstreamEvent', 'recordedDefect', 'outcomeEvent', 'onItem', 'onWarehouse'] LOOP
     IF NOT EXISTS (SELECT 1 FROM ag_catalog.ag_label l JOIN ag_catalog.ag_graph g ON l.graph = g.graphid
                    WHERE g.name = 'ksx_graph' AND l.name = x) THEN PERFORM ag_catalog.create_elabel('ksx_graph', x); END IF;
   END LOOP;
@@ -125,6 +125,8 @@ CREATE INDEX IF NOT EXISTS "ix_LeakHoldEvent_props" ON ksx_graph."LeakHoldEvent"
 CREATE INDEX IF NOT EXISTS "ix_HeldLotTransactionEvent_props" ON ksx_graph."HeldLotTransactionEvent" USING gin (properties);
 CREATE INDEX IF NOT EXISTS "ix_OTDRiskEvent_props" ON ksx_graph."OTDRiskEvent" USING gin (properties);
 CREATE INDEX IF NOT EXISTS "ix_RiskCause_props" ON ksx_graph."RiskCause" USING gin (properties);
+CREATE INDEX IF NOT EXISTS "ix_LateDeliveryEvent_props" ON ksx_graph."LateDeliveryEvent" USING gin (properties);
+CREATE INDEX IF NOT EXISTS "ix_StockoutEvent_props" ON ksx_graph."StockoutEvent" USING gin (properties);
 
 -- 서비스 계정 권한(구현안내서 11.1·15장) — 계정이 있을 때만(S0 init이 만든 원장 DB)
 --   ksx_owner: pg-sync(ksxkg sync)가 라벨 테이블에 직접 쓴다(cypher 해석기를 쓰지 않으므로 LOAD 없이 동작).
