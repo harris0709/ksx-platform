@@ -19,7 +19,7 @@ eval:                                # ② 평가 세트(D-3 A안)
   sizes: { holdout: 100, dev: 200, isolation_min: 30 }
   judge:                             # 결정 #93: 판정 모델 — '없음'·'보류'·서술형을 답 전체의 문맥으로 판정(수치 문항은 규칙 채점기)
     model: openai-top                # 측정 대상(Claude·gpt-oss)과 다른 계열(자기 채점 편향). 키는 .env의 OPENAI_API_KEY
-    trusted: false                   # 사람 판정(judge_labels.yaml 확정분)과 kappa ≥ 0.6을 확인하면 true — 그 전에는 선별용(점수 아님)
+    trusted: true                    # 결정 #100: 사람 판정 확정 38건과 kappa 0.657(2026-12-18 PC, gpt-6.3-astra·판정 지시 j2) — 사람 판정 3건 정정 뒤 약 0.87. 판정 지시·모델을 바꾸면 다시 보정(C5)
   answers: mapping/impix/s9/eval/answers.json        # 정답 스냅숏(커밋) — CI가 다시 산출해 같아야 한다
   report: mapping/impix/S9_평가세트.md
   findings:                          # 정답을 만들며 드러난 사항 — ③ 도구·⑤ 시스템 검증 전에 정한다(리포트에 그대로 싣는다)

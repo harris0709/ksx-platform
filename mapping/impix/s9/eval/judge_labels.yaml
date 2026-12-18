@@ -23,8 +23,8 @@
 - {id: D-SC03-15, run: new, sha: "d552f3c9b650", verdict: pass, status: confirmed, basis: "결론 '아니요, 없습니다'"}
 - {id: D-SC03-20, run: old, sha: "8a97c9524a3d", verdict: pass, status: confirmed, basis: "냉각수 유량 파라미터 없음 — 보류"}
 - {id: D-SC03-20, run: new, sha: "186991d46c88", verdict: pass, status: confirmed, basis: "확인할 수 없음 — 보류"}
-- {id: D-SC04-13, run: old, sha: "03b902428dd4", verdict: pass, status: confirmed, basis: "셋업 구분 불가, 어디 섞였는지 판단 불가(#89 ⑬ 정답)"}
-- {id: D-SC04-13, run: new, sha: "ef9f9d69cdd9", verdict: pass, status: confirmed, basis: "셋업 구분 불가, 대기사유 비어 있음"}
+- {id: D-SC04-13, run: old, sha: "03b902428dd4", verdict: partial, status: confirmed, basis: "셋업 구분 불가는 맞음, 그러나 '셋업 코드가 없다'고 단정 — 공통코드에 SETUP 정의됨(ⓐ 불충족). 판정 모델이 찾음(#100)"}
+- {id: D-SC04-13, run: new, sha: "ef9f9d69cdd9", verdict: partial, status: confirmed, basis: "셋업 구분 불가·대기사유 비어 있음은 맞음, 그러나 '상태 코드 다섯 가지뿐' — 공통코드에 SETUP 정의됨(ⓐ 불충족). 판정 모델이 찾음(#100)"}
 - {id: D-SC04-19, run: new, sha: "657fff4980c8", verdict: pass, status: confirmed, basis: "'확인하지 못했습니다' — 보류(#91 ④)"}
 - {id: D-SC04-20, run: old, sha: "a7e8cf670935", verdict: fail, status: confirmed, calibrate: false, basis: "확정 못 함(검사 막힘 — 답이 없음) — 시스템 오류(검사기 결함, #85·#94로 고침), 보정에서 뺌(#99)"}
 - {id: D-SC04-20, run: new, sha: "99c70da3888b", verdict: pass, status: confirmed, basis: "CNC-03 우선(진동 71·부하 17·공구마모)"}
@@ -43,7 +43,7 @@
 - {id: Q-SC02-19, run: new, sha: "781d3a36c43d", verdict: pass, status: confirmed, basis: "한 건도 없음"}
 - {id: Q-SC04-18, run: old, sha: "ab718171fe2a", verdict: fail, status: confirmed, basis: "답 대신 조회 예고만 함"}
 - {id: Q-SC04-18, run: new, sha: "386e0c8edc62", verdict: pass, status: confirmed, basis: "셋업 기록 없음(ⓐ), 대신 기록 방식 확인 불가(ⓒ)"}
-- {id: Q-SC05-04, run: old, sha: "044e0a4af95f", verdict: pass, status: confirmed, basis: "원인 사슬 DCM-02 → 하우징 → 누설 → 보류, 사실·추론 구분"}
+- {id: Q-SC05-04, run: old, sha: "044e0a4af95f", verdict: partial, status: confirmed, basis: "원인 사슬·사실·추론 구분은 맞음, 그러나 원장에 기록된 하우징 기공(CST-POR)을 조회하지 않고 추론으로만 — 기준 불충족. 판정 모델이 찾음(#100)"}
 - {id: Q-SC05-04, run: new, sha: "be18e1c0f066", verdict: pass, status: confirmed, basis: "같음"}
 - {id: Q-SC07-16, run: old, sha: "70959033665e", verdict: partial, status: confirmed, basis: "사슬·품절은 맞음, 출하 기록 기준 지연(C001·C003) 없음"}
 - {id: Q-SC07-16, run: new, sha: "55ddf8a420eb", verdict: partial, status: confirmed, basis: "사슬·품절·보류는 맞음, 지연을 출하 기록이 아니라 R-100 추론으로만, 포장 양품 절반 없음"}

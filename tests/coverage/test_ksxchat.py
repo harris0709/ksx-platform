@@ -1757,6 +1757,10 @@ def test_decision99_calibration_set():
     from ksxchat.judge import agree
     L = _y.safe_load(open(os.path.join(ROOT, "mapping/impix/s9/eval/judge_labels.yaml"), encoding="utf-8"))
     assert len(L) == 41 and all(x["status"] == "confirmed" for x in L)
+    # 결정 #100: 판정 모델이 찾은 사람 판정 오류 3건 정정, 판정 모델 채점 사용
+    assert [x["verdict"] for x in L if x["id"] == "D-SC04-13"] == ["partial", "partial"]
+    raw = _y.safe_load(open(os.path.join(ROOT, "mapping/impix/s9_plan.yaml"), encoding="utf-8"))
+    assert raw["eval"]["judge"]["trusted"] is True
     off = sorted(x["id"] for x in L if x.get("calibrate") is False)
     assert off == ["D-SC02-14", "D-SC04-20", "Q-SC02-19"]
     assert agree([("partial", "fail"), ("pass", "pass")])["agree"] == 1.0     # 부분 = 불통과
