@@ -224,7 +224,7 @@ def test_decision104_stockout_flow_and_gold():
     gold = _y.safe_load(open(os.path.join(ROOT, "mapping", "impix", "s9", "eval", "gold", "SC07.yaml"), encoding="utf-8"))
     rub = " ".join(gold["Q-SC07-16"]["rubric"])
     assert "10-12 완납(이틀)" in rub and "완납일 또는 늦은 일수" in rub and "일요일" not in rub   # 결정 #105: 설명은 비고로
-    assert "포장 양품(= 제품입고)" in rub
+    assert "포장 양품(= 제품입고)" in rub and "10-03~07" not in rub   # 결정 #106: 기간은 설명(비고)
 
 
 def test_inference_vocabulary():
