@@ -5,7 +5,7 @@ PREFIX xsd: <http://www.w3.org/2001/XMLSchema#>
 # R-100 납기 리스크(업무 규칙)
 #   IF 생산실적 불량률 > ${min_defect_rate} AND 수주라인 요청 납기 ≤ 기준일 + ${due_within_days}일(지난 납기 포함)
 #   THEN 수주라인마다 납기 리스크 이벤트 하나(S7 D-4)
-#     이벤트: 수주라인·생산지시·납기·최대 불량률, 납기 상태(지연·임박)·남은 일수(음수 = 지난 일수)·기준일(D-3)
+#     이벤트: 수주라인·생산지시·납기·최대 불량률, 납기 상태(납기 경과·임박 — 실제 출하 지연은 출하 기록으로, #97)·남은 일수(음수 = 지난 일수)·기준일(D-3)
 #     원인: 불량률을 넘은 생산실적마다 원인 노드 inf:cause [ 실적·LOT·공정·불량률 ] — 불량률과 원인을 짝지어 둔다
 CONSTRUCT {
   ?evt a inf:OTDRiskEvent ; inf:onSalesOrderLine ?sol ; inf:onProductionOrder ?po ; inf:dueDate ?due ;
@@ -29,7 +29,7 @@ WHERE {
   OPTIONAL { ?pp ksx:refLot ?lot }
   OPTIONAL { ?pp ksx:refOperation ?op }
   BIND ("${today}"^^xsd:date AS ?base)
-  BIND (IF(?due < ?base, "지연", "임박") AS ?st)
+  BIND (IF(?due < ?base, "납기 경과", "임박") AS ?st)         # 결정 #97: "지연"이 아님 — 출하했는지는 보지 않는다
   BIND (STR(?due - ?base) AS ?dur)                                   # 엔진 표기 예: -P14D, -P14DT0H0M0.000S
   BIND (xsd:integer(CONCAT(IF(STRSTARTS(?dur, "-"), "-", ""), STRBEFORE(STRAFTER(?dur, "P"), "D"))) AS ?days)
   BIND (IRI(CONCAT(STR(?sol), "/risk/R-100")) AS ?evt)

@@ -136,7 +136,7 @@ def test_tool_schemas_match_contract():
         sch.setdefault(d["server"], {}).update({t["name"]: t for t in d["tools"]})
     for s, ts in json.load(open(os.path.join(ROOT, "services/ksxmcp/schemas/s9_tools.json"), encoding="utf-8"))["servers"].items():
         sch.setdefault(s, {}).update({t["name"]: t for t in ts})
-    assert sum(len(v) for v in sch.values()) == 23                                     # + equipment_faults·production_output·lot_quantity·defect_breakdown·lot_yield(2026-12-03~04) + find_inferred_events(#69)
+    assert sum(len(v) for v in sch.values()) == 24                                     # + equipment_faults·production_output·lot_quantity·defect_breakdown·lot_yield(2026-12-03~04) + find_inferred_events(#69) + ground_question(#75)
     import yaml
     used = {q["tool"] for q in yaml.safe_load(open(os.path.join(ROOT, "mapping/impix/s9/eval/tool_contract.yaml"), encoding="utf-8"))}
     assert used == {f"{s}.{n}" for s, ts in sch.items() for n in ts}, used ^ {f"{s}.{n}" for s, ts in sch.items() for n in ts}
@@ -396,6 +396,9 @@ def test_round3_table_schemas():
     sql = 'select avg(extract(epoch from r."RunTime")/60) from ksx."RoutingLine" r join ext."StandardCost" c on true'
     assert ledger.table_schemas(sql) == {"ksx", "ext"}
     assert "erp" in ledger.table_schemas('select 1 from ksx."Lot" l join erp.tb_pp_mo m on true')
+    # 결정 #94: IS NOT DISTINCT FROM 별칭.열 — 12-17 Claude D-SC02-14 거절(scope_denied ['p'])
+    assert ledger.table_schemas('select 1 from ksx."ProductionOrder" p join fs on fs."S" is not distinct from p."S" '
+                                'left join ext."ProductionOrderExt" e on e."S" IS DISTINCT FROM po."S"') == {"ksx", "ext"}
     assert "erp" in ledger.table_schemas("select substring(x from 2) from erp.tb_pp_mo")
 
 def test_round4_in_literal_list_only():
@@ -436,7 +439,8 @@ def test_decision69_find_inferred_events():
         rows = out["rows"]
         assert len(rows) == 2 and {r["transaction"] for r in rows} == {"DL2610080247_1", "PR261008SP1_1"}
         assert all(r["lot"] == "E261003A1" and r["rule_id"] == "R-031" and r["event"].startswith("보류 LOT") for r in rows)
-        assert "HeldLotTransactionEvent" in seen[0] and "graph/inferred/" in seen[0] and "LeakHoldEvent" not in seen[0]
+        # 결정 #103: 연결을 따르려고 모든 사건 종류를 읽고, 종류·규칙 조건은 출발 사건(행)에만 건다
+        assert "HeldLotTransactionEvent" in seen[0] and "graph/inferred/" in seen[0] and "GRAPH ?g2" in seen[0]
         assert any("SOP" in b for b in out["provenance"]["basis"]["R-031"])          # 근거 SOP 조항
         assert len(ontology.find_inferred_events(_ctx(["P1", "P2"]), kind="보류", subject="PR261008SP1")["rows"]) == 1
         assert _code(ontology.find_inferred_events, _ctx(["P1"]), rule="R-001") == "not_found"   # 사건을 만들지 않는 규칙
@@ -444,11 +448,50 @@ def test_decision69_find_inferred_events():
     finally:
         ontology.run_scoped = orig
 
-if __name__ == "__main__":     # 맨 끝에 둔다 — 중간에 두면 그 아래 시험은 스크립트 실행(CI)에서 빠진다
-    for name, fn in list(globals().items()):
-        if name.startswith("test_"):
-            fn()
-            print("PASS", name)
+
+
+def test_decision103_event_links_and_chain():
+    """결정 #103: 사건 사이 연결(원인 후보 upstream·결과 downstream)과 기록된 불량을 돌려주고, subject를 주면 원인 쪽·결과 쪽
+    사건을 단계와 함께 따라간다(형제 사건으로 번지지 않게). 수주라인은 '수주-순번'으로(마지막 경로 '1'만으로는 모른다)."""
+    D = "https://data.impix.co.kr/"
+    I = ontology.INF
+    K = ontology.KSX
+    late1, late2 = D + "IMPIX/SalesOrder/SO1/line/1/late/R-101", D + "IMPIX/SalesOrder/SO2/line/1/late/R-101"
+    so, hold, spec = D + "IMPIX/ItemMaster/EWP/stockout/x", D + "IMPIX/Lot/E1/leak-hold/R-022", D + "IMPIX/Lot/H1/specout/y"
+    q1 = D + "IMPIX/ProductionPerformanceQuality/PP-1_1_CST_CST-POR"
+    T = lambda e, t, p, o: {"e": e, "t": I + t, "p": I + p, "o": o}
+    facts = [T(late1, "LateDeliveryEvent", "onSalesOrderLine", D + "IMPIX/SalesOrder/SO1/line/1"),
+             T(late1, "LateDeliveryEvent", "upstreamEvent", so),
+             T(late2, "LateDeliveryEvent", "onSalesOrderLine", D + "IMPIX/SalesOrder/SO2/line/1"),
+             T(late2, "LateDeliveryEvent", "upstreamEvent", so),
+             T(so, "StockoutEvent", "onItem", D + "IMPIX/ItemMaster/EWP"),
+             T(so, "StockoutEvent", "startDate", "2026-10-06"),
+             T(so, "StockoutEvent", "upstreamEvent", hold),
+             T(hold, "LeakHoldEvent", "onLot", D + "IMPIX/Lot/E1"),
+             T(hold, "LeakHoldEvent", "upstreamEvent", spec),
+             T(spec, "SpecOutLotEvent", "onLot", D + "IMPIX/Lot/H1"),
+             T(spec, "SpecOutLotEvent", "onEquipment", D + "IMPIX/Equipment/DCM-02"),
+             T(spec, "SpecOutLotEvent", "recordedDefect", q1)]
+    defect = [{"c": q1, "p": K + "defectTypeDetailCode", "o": D + "codelist/DefectTypeDetailCode/CST-POR"},
+              {"c": q1, "p": K + "defectTypeQuantity", "o": "6"}]
+    orig = ontology.run_scoped
+    ontology.run_scoped = lambda ctx, q, timeout=30: defect if "defectTypeQuantity" in q else facts
+    try:
+        rows = ontology.find_inferred_events(_ctx(["P1"]), rule="R-101")["rows"]
+        assert {r["sales_order_line"] for r in rows} == {"SO1-1", "SO2-1"}
+        assert all(r["upstream"] == ["품절: EWP 2026-10-06~"] for r in rows)
+        out = ontology.find_inferred_events(_ctx(["P1"]), subject="SO1")
+        got = [(r["rule_id"], (r.get("chain") or {}).get("relation"), (r.get("chain") or {}).get("depth")) for r in out["rows"]]
+        assert got == [("R-101", None, None), ("R-102", "원인 쪽", 1), ("R-022", "원인 쪽", 2), ("R-020", "원인 쪽", 3)], got
+        spec_row = out["rows"][-1]
+        assert spec_row["equipment"] == "DCM-02" and spec_row["recorded_defects"] == [{"defect_detail": "CST-POR", "quantity": "6"}]
+        assert "links" in out["provenance"] and "확정된 원인 아님" in out["provenance"]["links"]["upstream"]
+        # 품절에서 출발하면 결과 쪽으로 두 지연을 모두, 원인 쪽으로 보류·스펙아웃을
+        out = ontology.find_inferred_events(_ctx(["P1"]), subject="EWP")
+        rel = sorted((r["rule_id"], (r.get("chain") or {}).get("relation")) for r in out["rows"])
+        assert rel == [("R-020", "원인 쪽"), ("R-022", "원인 쪽"), ("R-101", "결과 쪽"), ("R-101", "결과 쪽"), ("R-102", None)], rel
+    finally:
+        ontology.run_scoped = orig
 
 
 def test_s9_6_v17_date_only_end_is_inclusive():
@@ -481,3 +524,105 @@ def test_decision73_null_optional_args_and_quantity_ids():
     for v in ("H261005A1", "EQ-003-01", "MO261005001", "LKT-01 시험압력", "A100", "1100"):
         assert registry.quantity_as_id({"lotID": v, "parameterID": v}) is None
     assert registry.quantity_as_id({"limit": "200EA"}) is None              # ID 인자만
+
+
+def test_decision75_ground_question_offline_parts():
+    # 결정 #75 P1: 질문 연결 — 그래프·Fuseki 없이도 명사 정보·코드 이름·SOP 연결표·정제 결정 연결은 된다(그래프 부분은 notes로)
+    from ksxmcp import ground
+    ctx = SimpleNamespace(cache={}, cfg=SimpleNamespace(ent="IMPIX"), path=lambda p: os.path.join(ROOT, p),
+                          mcp={}, scope=Scope.from_claims({"enterpriseId": "IMPIX", "siteId": "HQ", "plants": ["P1", "P2"]}, BASE))
+    info = ground.noun_info(ctx)
+    assert info["Equipment"]["id_props"] == ["equipmentID"] and info["Equipment"]["master"]
+    assert info["OperationEquipment"]["link"] and info["EquipmentParameter"]["master"]
+    assert ground._line_info(info, "RoutingLine")["link"] and not ground._line_info(info, "TraceParameter")
+    ts = ground.terms("다이캐스팅기는 어느 공정에 쓰이나")
+    assert "다이캐스팅기" in ts and "공정" in ts
+    codes = ground.code_hits(ctx, ground.terms("다이캐스팅 설비"))
+    assert any(c["code"] == "CST-DCM" for c in codes), codes
+    docs = ground.link_docs(ctx, ground.terms("다이캐스팅 작업"), set())
+    assert docs and docs[0]["doc_id"] == "SOP-DC-001" and "Operation:P100" in docs[0]["links"]
+    cl = ground.link_cleansing(ctx, ground.terms("LKT-02 측정값"), {"LKT-02"}, {"TraceParameter"})
+    assert [c["rule_id"] for c in cl] == ["R05"], cl
+    q = "ERP에 없는 오더 번호를 단 LOT"
+    cl = ground.link_cleansing(ctx, ground.terms(q), set(), {"Lot"}, ground.phrases(q))
+    assert "R04" in [c["rule_id"] for c in cl] and all(c["why"].startswith("구절") for c in cl), cl
+    q = "MES에서는 보류인데 ERP에서 입고·출하된 LOT은?"        # 약어(ERP·MES·LOT)만 겹치는 정제 결정은 붙이지 않는다
+    assert ground.link_cleansing(ctx, ground.terms(q), set(), {"Lot", "ProductIncoming", "OperationStart"}, ground.phrases(q)) == []
+    assert "에서" not in ground.terms(q) and "보류" in ground.terms(q)
+    # 그래프가 없으면 연결 없이 안내(전체가 멈추지 않음)
+    notes = []
+    ents, _ = ground.link_entities(ctx, "DCM-01 설비", ground.terms("DCM-01 설비"), [], notes)
+    assert ents == {} and notes and "속성 그래프" in notes[0]
+    txt = ground.render({"entities": [{"label": "Operation", "ko": "공정", "id": "P100", "name": "주조"}],
+                         "relations": [{"from": "Equipment:DCM-01", "rel": "refEquipment", "to": "OperationEquipment:P100/DCM-01"}],
+                         "documents": [{"doc_id": "SOP-DC-001", "version": 3, "title": "다이캐스팅 작업표준", "why": ["제목: 다이캐스팅"]}]})
+    assert "공정 P100(주조)" in txt and "SOP-DC-001 v3" in txt and "—refEquipment→" in txt
+
+
+def test_decision75_ground_tool_hidden_from_model():
+    sys.path.insert(0, os.path.join(ROOT, "services/ksxchat"))
+    from ksxchat.hub import openai_tools
+    from ksxmcp import registry
+    names = [t["function"]["name"] for t in openai_tools(registry.schemas(ROOT))]
+    assert "ksx_ontology__ground_question" not in names and "ksx_ontology__graph_path" in names
+
+
+def test_decision75_ground_noise_rules():
+    # P1 PC 확인(2026-12-15): 흔한 말·폐포 관계·확장 개체의 정제 결정·출력 순서
+    from ksxmcp import ground
+    ctx = SimpleNamespace(cache={"ground_names_Department": [{"name": "공정기술팀"}, {"name": "생산관리팀"}],
+                                 "ground_names_Routing": [{"name": "A100 조립 공정"}],
+                                 "ground_names_Operation": [{"name": "주조 공정"}],
+                                 "ground_names_Equipment": [{"name": f"다이캐스팅기 {i}호"} for i in range(5)],
+                                 ("kpi_results", "2026-10-20 23:50"): {}})            # 튜플 키(KPI 캐시)가 있어도 깨지지 않음
+    assert ground._common_words(ctx, ["공정", "다이캐스팅"]) == {"공정"}
+    assert ground.NOISY_REL.search("refParentDepartmentClosure") and ground.NOISY_REL.search("component")
+    assert not ground.NOISY_REL.search("refOperation")
+    txt = ground.render({"entities": [{"label": "Equipment", "ko": "설비", "id": "LKT-02", "direct": True},
+                                      {"label": "Operation", "ko": "공정", "id": "A200", "direct": False}],
+                         "relations": [{"from": f"Department:D{i}", "rel": "refParentDepartment", "to": "Department:D1"} for i in range(200)],
+                         "inferred_events": [{"rule_id": "R-022", "event": "누설 불량 보류 대상", "events": 4, "on_linked": 4,
+                                              "why": "연결된 개체가 대상", "basis": []}]}, max_chars=400)
+    assert txt.startswith("· 추론 사건: R-022") and "질문의 개체: 설비 LKT-02" in txt
+
+
+def test_decision75_ground_27_review_rules():
+    # 27문항 연결 점검(2026-12-15): 분류는 가장 구체적인 것, 이름은 절반 이상 덮을 때, 짧은 구절 제외
+    from ksxmcp import ground
+    hits = [{"group": "ItemLargeClass", "code": "MEC", "name": "하우징"}, {"group": "ItemMediumClass", "code": "MEC-HSG", "name": "하우징"},
+            {"group": "EquipmentErrorCode", "code": "EQ-007", "name": "공구마모"}]
+    assert [h["code"] for h in ground.most_specific(hits)] == ["MEC-HSG", "EQ-007"]
+    ctx = SimpleNamespace(cache={}, cfg=SimpleNamespace(ent="IMPIX"), path=lambda p: os.path.join(ROOT, p), mcp={},
+                          scope=Scope.from_claims({"enterpriseId": "IMPIX", "siteId": "HQ", "plants": ["P1", "P2"]}, BASE))
+    q = "CNC 가공 공정에 배정된 사용 중 설비와 대수는?"
+    assert ground.link_cleansing(ctx, ground.terms(q), set(), {"Equipment", "Operation"}, ground.phrases(q)) == []
+    q = "LOT 관리 대상 품목은?"                                      # '품목'·'품목은'을 둘로 세지 않음
+    assert ground.link_cleansing(ctx, ground.terms(q), set(), {"BOMLine", "ItemMaster"}, ground.phrases(q)) == []
+
+
+def test_decision75_ground_particles_and_generic_phrases():
+    from ksxmcp import ground
+    assert "포장" in ground.terms("최종 포장까지 가는")              # '까지' 조사
+    assert all(not p.startswith("사용") for p in ground.phrases("사용 중인 다이캐스팅기 목록"))
+    assert "ERP에 없" in ground.phrases("ERP에 없는 제조오더 번호")
+
+
+
+def test_decision97_due_status_name():
+    """결정 #97: R-100 납기 상태 '지연' → '납기 경과' — 기준일에 납기가 지났다는 뜻일 뿐 실제 출하 지연이 아니다."""
+    rq = open(os.path.join(ROOT, "ontologies/rules/R-100_otd_risk.rq"), encoding="utf-8").read()
+    assert 'IF(?due < ?base, "납기 경과", "임박")' in rq
+    ttl = open(os.path.join(ROOT, "ontologies/inference/inf.ttl"), encoding="utf-8").read()
+    assert "납기 경과" in ttl and "출하 기록" in ttl
+    from ksxmcp import ontology as O
+    assert "출하 기록" in O.EVENT_FIELD_NOTES["dueStatus"]
+
+if __name__ == "__main__":     # 맨 끝에 둔다 — 중간에 두면 그 아래 시험은 스크립트 실행(CI)에서 빠진다(2026-12-16: 아래 시험이 빠져 있었음)
+    import inspect
+    import pathlib
+    import tempfile
+    for name, fn in list(globals().items()):
+        if name.startswith("test_"):
+            kw = {"tmp_path": pathlib.Path(tempfile.mkdtemp())} if "tmp_path" in inspect.signature(fn).parameters else {}
+            fn(**kw)
+            print("PASS", name)

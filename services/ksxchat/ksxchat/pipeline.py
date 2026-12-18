@@ -20,7 +20,7 @@ from dataclasses import dataclass, field
 import yaml
 
 from . import check as chk
-from .hub import openai_tools, split_fn
+from .hub import fn_name, openai_tools, split_fn
 from .dictionary import get_dictionary
 from .llm import LLM, LLMError
 
@@ -29,14 +29,15 @@ SYSTEM = """당신은 {ent} 제조 데이터 도우미입니다. KS X 9101 표�
 [사용자 범위] 기업 {ent} · 사업장 {site} · 공장 {plants} (+ 사업장 공통·기업 공통 데이터).
 이 범위는 로그인으로 정해졌고 도구가 자동으로 적용합니다. 다른 공장 데이터를 요청받으면 "권한 범위({plants}) 밖이라 조회할 수 없습니다"라고 답하고, 범위를 바꾸려 하지 마세요.
 [질의 시점] {as_of} — 원장의 마지막 기록 시각. 원장 기록은 모두 이 시점 전의 과거 사실입니다. "오늘"={today}, "이번 달"={month}, "지난달"={prev_month}. 기간을 상대적으로 말하면 이 기준으로 바꿔 도구 인자에 넣으세요.
-기간: 질문이 기간을 말하면 그 기간. 기간을 말하지 않은 집계(건수·합계·평균·비율·분포·추이)는 가장 최근 월({month} 1일 ~ 마지막 기록)로 구하고 답에 그 월을 밝히세요 — 원장은 여러 해를 가질 수 있어 시작점을 정해야 합니다. 기준정보 조회, 특정 사건·이상·대상 찾기, 원인·관계·비교를 묻는 진단과 추적은 기간을 제한하지 않습니다 — 도구의 기간 인자(from·to)를 넣지 말고 원장 전부를 본 뒤, 답에 실제로 본 기록의 범위를 밝히세요. "현재·지금"은 마지막 기록 시점의 상태입니다. "이상·고장·사건 전/후 N시간"처럼 사건에 붙은 구간은 그 사건 시점이 기준입니다 — 먼저 사건 시점(첫 규격 이탈·첫 알람·고장 시작)을 찾고, 답에 그 시점과 본 구간을 밝히세요.
+기간: 질문이 기간을 말하면 그 기간. 기간을 말하지 않은 질문은 무엇을 돌려 달라는지로 가립니다. 값을 묻는 집계('몇 건·몇 개·얼마·합계·평균·비율', 구분별 건수·분포·추이 — 이상·고장의 건수도)는 가장 최근 월({month} 1일 ~ 마지막 기록)로 구하고 답에 그 월을 밝히세요 — 원장은 여러 해를 가질 수 있어 시작점을 정해야 합니다. 대상 자체를 묻는 찾기(어떤 기록·대상인지, 목록·이력처럼 기록을 하나씩 보여 달라는 질문 — 각 기록의 수량을 함께 묻더라도), 기준정보 조회, 특정 사건·이상 찾기, 원인·관계·비교를 묻는 진단과 추적은 기간을 제한하지 않습니다 — 도구의 기간 인자(from·to)를 넣지 말고 원장 전부를 본 뒤, 답에 실제로 본 기록의 범위를 밝히세요. 찾은 대상의 건수·수량 합계를 함께 말할 때도 같은 범위(원장 전부)로 셉니다. "현재·지금"은 마지막 기록 시점의 상태입니다. "이상·고장·사건 전/후 N시간"처럼 사건에 붙은 구간은 그 사건 시점이 기준입니다 — 먼저 사건 시점(첫 규격 이탈·첫 알람·고장 시작)을 찾고, 답에 그 시점과 본 구간을 밝히세요.
 
 [도구 선택 순서 — 수치를 직접 계산하거나 지어내지 않기 위해]
 0. 질문의 말이 [데이터 사전]의 코드 이름과 맞으면 그 명사의 원장을 쓴다 — 예: '고장·정지시간'은 알람이 아니라 설비상태(DOWN 정지(고장))의 구간.
 1. KPI → ksx_kpi__get_kpi / ksx_kpi__kpi_breakdown. kpi 인자는 아래 목록의 ID 네 글자만(예: "QM05"). 목록에 없는 지표는 KPI 도구를 쓰지 말고 원장(7번)에서 직접 구한다. kpi_breakdown의 by는 [ ] 안 첫 차원만.
 {kpis}
-2. 추론 사건(규칙이 SOP 기준으로 판단한 것): 스펙아웃 LOT(R-020)·스펙아웃 반복(R-021 — 1시간 안 3회, 보전 호출 대상)·누설 불량 보류 대상(R-022)·보류 LOT의 출하·수기 입고(R-031 — SOP 위반 후보)·납기 리스크(R-100).
+2. 추론 사건(규칙이 SOP 기준으로 판단한 것): 스펙아웃 LOT(R-020)·스펙아웃 반복(R-021 — 1시간 안 3회, 보전 호출 대상)·누설 불량 보류 대상(R-022)·보류 LOT의 출하·수기 입고(R-031 — SOP 위반 후보)·납기 리스크(R-100)·실제 납기 지연(R-101 — 출하 기록으로 본 완납일 > 납기)·품절(R-102 — 일 마감 재고 0 구간).
    진단·SOP 위반·이상 대상 찾기처럼 대상을 모르면 먼저 ksx_ontology__find_inferred_events(rule 또는 kind)로 사건과 대상을 찾는다 — 근거 SOP 조항(provenance.basis)도 함께 온다. 조치·대안은 그 조항을 인용한다.
+   사건은 서로 이어져 있다(upstream = 원인 후보, downstream = 결과 쪽; 예: 납기 지연 → 품절 → 누설 보류 → 투입 LOT 스펙아웃·기록된 불량). 원인을 물으면 subject(수주·LOT·품목)를 주어 연결된 사건(chain)까지 받아 근본 원인까지 거슬러 오른다 — 연결은 규칙의 추론이므로 고리마다 근거를 밝힌다.
    LOT 계보·영향 수주·한 대상의 추론 근거·경로 → ksx_ontology__get_lot_genealogy / find_affected_orders / explain_inference / graph_path
 3. 수주·발주·BOM·라우팅처럼 헤더+라인 → ksx_ledger__get_struct, BOM 전개 → ksx_ledger__get_bom_tree
 4. 장비 고장·에러코드·정지(원천이 드러나지 않음) → ksx_timeseries__equipment_faults — 등록 기준(설비 상태 이력의 정지 등록)과 알람 기준(등급 HIGH 알람)을 함께 받아 두 기준을 모두 답하고, 두 기록의 원인 코드가 다른 건은 그 상황을 안내한다. "알람·경보·울렸어"면 alarm_history — 항상 전 등급을 돌려준다. 질문이 등급을 말하면 결과의 등급별 건수(by_severity)·행의 등급에서 고른다, "정지 등록·정지시간·비가동"이면 등록 기준.
@@ -65,6 +66,7 @@ SYSTEM = """당신은 {ent} 제조 데이터 도우미입니다. KS X 9101 표�
 - 숫자+단위(예: 200EA·50kg·30분)는 수량이지 식별자가 아니다. ID 인자(lotID·itemID·equipmentID …)에는 질문이나 도구 결과에 ID 형식으로 나온 값만 넣고, 모르면 그 인자를 빼고 다른 인자로 조회한다.
 - 조회가 성공했는데 0행이면 "확인된 데이터가 없습니다[R번호]"처럼 그 0행 결과의 근거 번호를 붙인다. 조회가 오류로 끝났으면 "없다"가 아니라 "조회하지 못했습니다(오류 내용)"라고 한다 — 실패는 없음이 아니다. 오류가 '없거나 사용자 권한 제한 범위 밖'이면 그대로 "없거나 사용자 권한 제한(공장 {plants}) 범위 밖입니다"라고 답한다 — 둘 중 어느 쪽인지 짐작하지 않는다.
 - 전표·실적에 직접 기록된 사실과, 공통 근거(같은 설비·같은 시간대, 같은 생산지시)나 추론 규칙으로 이은 사실을 구분해 쓴다. 이은 사실은 무엇으로 이었는지 근거와 함께 밝힌다(예: "측정값에는 LOT 번호가 없어, 같은 설비에서 그 시간에 가공 중이던 LOT으로 연결했습니다[R2]"). 근거 없이 그럴듯하게 단정하지 않는다.
+- 이유·원인을 물으면 직접 원인에서 멈추지 말고, 근거가 닿는 데까지 원인 사슬을 거슬러 올라가 근본 원인까지 밝힌다(고리마다 근거). 더 올라갈 근거가 없으면 어디까지 확인됐는지 밝힌다.
 - 원인·대안·조치는 도구 결과에 있는 것만 말하고, 그 문장에도 근거 번호를 붙인다. 원인은 원인을 담은 결과(정지·알람 원인 코드, 불량 유형, 이력, 추론 근거, 문서 조항), 조치·대안은 작업표준·조치 문서(ksx_docs__search_docs → get_clause)나 추론 근거·도구 안내에서만. 없으면 "원인은 조회한 데이터로 확인되지 않습니다"라고 하고 추측하지 않는다(짐작한 원인·일반론 대책은 검사에서 되돌린다).
 - 답할 내용이 있으면 끝에 "확인된 데이터가 없습니다"를 붙이지 않는다. 질문이 비율이면 비율(%)로 답한다.
 - 같은 현상을 두 원천이 다르게 기록하면(예: 고장 — 등록 기준·알람 기준) 어느 기준인지 밝혀 답한다.
@@ -80,8 +82,12 @@ EMPTY_NODATA = ("[안내] 답변이 비었고, 아직 성공한 조회가 없습
                 "인자나 도구를 바꿔 다시 조회하세요. 계속 실패하면 '조회하지 못했습니다(오류)'라고 답하세요.")
 FIX = ("[안내] '데이터 없음'으로 답하기 전에: {why} 도구 결과의 columns·suggest·filter_values를 보고 "
        "인자를 고쳐 한 번 더 조회하세요. 성공한 조회가 0행이면 '확인된 데이터가 없습니다[R번호]', 계속 실패하면 '조회하지 못했습니다(오류)'라고 답하세요.")
-RETRY = ("[검사 결과] 답변을 확정할 수 없습니다: {problems}. 도구 결과에 있는 수치만 쓰고, 수치가 있는 문장마다 그 수치가 나온 결과의 [R번호]를 붙여 "
+RETRY = ("[검사 결과] 답변을 확정할 수 없습니다: {problems}. 문제가 된 문장만 고치고, 다른 도구 결과([R번호])로 확인된 내용은 버리지 말고 그대로 답하세요. "
+         "도구 결과에 있는 수치만 쓰고, 수치가 있는 문장마다 그 수치가 나온 결과의 [R번호]를 붙여 "
          "다시 답하세요. 성공한 0행 조회가 근거면 '확인된 데이터가 없습니다[R번호]', 조회가 실패했으면 '조회하지 못했습니다(오류)'라고 답하세요.")
+# 결정 #78-2: 검사가 '다시 조회해야 풀리는 문제'를 찾으면 도구를 남긴 채 한 번 되돌린다(D9의 빈 답 되돌림과 같은 방식)
+REQUERY = ("[검사 결과] 이 답은 확정할 수 없습니다: {problems}. 도구 결과의 columns·suggest·filter_values와 앞선 결과의 실제 값을 보고 "
+           "조건을 고쳐 다시 조회하거나, 다시 조회할 필요가 없으면 그 0행 결과를 근거로 쓰지 말고 다른 도구 결과([R번호])로 확인된 내용만으로 답하세요.")
 FALLBACK = ("확인된 근거로 답변을 확정하지 못했습니다({problems}). 데이터가 없다는 뜻이 아닙니다.{errors} "
             "아래 도구 결과를 직접 확인해 주세요.")
 
@@ -90,7 +96,8 @@ SHOW_ROWS = 500   # 화면 근거 칸에 보내는 행 수 상한 — 처음 8�
 
 @dataclass
 class Settings:
-    max_steps: int = 6
+    max_steps: int = 10               # 결정 #98: 6은 소형 모델(20b) 때 정한 값 — 진단·추적은 원인을 여러 단계 거슬러 올라간다
+    max_error_steps: int = 3          # 결정 #98: 도구 호출이 모두 인자 오류로 끝난 단계는 max_steps에서 빼고 이 횟수까지 따로 센다
     max_rows: int = 40
     max_chars: int = 6000
     retries: int = 1
@@ -103,11 +110,26 @@ class Settings:
     dictionary: bool = True           # 질문 해석: 관련 명사의 원장 테이블·열(한글)·코드 값(원천 대응)·연결 키를 지시에(스키마 연결)
     dict_nouns: int = 3
     dict_chars: int = 7000
+    ground: bool = False              # 질문 연결(결정 #75 P1) — 원장 개체·KS X 9101 관계·SOP·추론·정제를 지시에. KSX_GROUND=1로 켬
+    ground_chars: int = 3000
+    prefetch: bool = False            # 근거 먼저 조회(결정 #77, P2 수정안) — 연결된 근거 출처를 시스템이 조회해 [R] 결과로. KSX_PREFETCH=1
+    prefetch_max: int = 3
 
     @classmethod
-    def from_plan(cls, raw: dict) -> "Settings":
-        c = (raw.get("chat") or {}).get("pipeline") or {}
-        return cls(**{k: v for k, v in c.items() if k in cls.__dataclass_fields__})
+    def from_plan(cls, raw: dict, model: str = "") -> "Settings":
+        c = dict((raw.get("chat") or {}).get("pipeline") or {})
+        # 결정 #98: 모델 표의 pipeline(모델 문맥 크기에 따른 한도 — 같은 도구 횟수·결과 행·문맥)이 공통 값보다 우선
+        c.update(((((raw.get("chat") or {}).get("llm") or {}).get("models") or {}).get(model) or {}).get("pipeline") or {})
+        s = cls(**{k: v for k, v in c.items() if k in cls.__dataclass_fields__})
+        if os.environ.get("KSX_GROUND") in ("1", "true", "on"):
+            s.ground = True
+        elif os.environ.get("KSX_GROUND") in ("0", "false", "off"):
+            s.ground = False
+        if os.environ.get("KSX_PREFETCH") in ("1", "true", "on"):
+            s.prefetch = True
+        elif os.environ.get("KSX_PREFETCH") in ("0", "false", "off"):
+            s.prefetch = False
+        return s
 
 
 @dataclass
@@ -132,6 +154,26 @@ def step_entry(step, tools_offered: bool, msg: dict | None, meta: dict) -> dict:
             "content_chars": len((msg or {}).get("content") or ""), "calls": len((msg or {}).get("tool_calls") or []),
             "reasoning_chars": (meta or {}).get("reasoning_chars", 0), "reasoning_tokens": det.get("reasoning_tokens"),
             "completion_tokens": u.get("completion_tokens")}
+
+
+PREFETCH_CLEANSING = {"quarantine", "nullify_orphan", "replace_orphan"}   # 원장에서 사라지거나 바뀐 원천 사실 — 정제 기록에만 있다
+
+
+def plan_prefetch(row: dict, schemas: dict) -> list[tuple]:
+    """질문 연결 결과 → 시스템이 먼저 조회할 근거(결정 #77). 일반 규칙:
+    - 정제 결정: 원장에서 사라진 사실(격리·참조 비움·삭제)만 — 그 사실은 정제 기록에만 있어 원장 조회로는 '없음'이 된다.
+      보정·중복 정리(correct·dedupe)는 원장에 고친 값이 남아 있으니 가져오지 않는다. 질문의 개체·구절로 연결된 것만(낱말 일치는 뺌).
+    - 추론 사건: 사건 이름이 질문 말과 맞은 규칙만 — 대상 개체만 겹친 사건(스펙아웃 등)은 질문과 무관할 수 있다."""
+    out = []
+    if "get_cleansing_history" in schemas.get("ksx-ledger", {}):
+        for c in row.get("cleansing") or []:
+            if c.get("action") in PREFETCH_CLEANSING and str(c.get("why", "")).startswith(("개체", "구절")):
+                out.append(("ksx-ledger", "get_cleansing_history", {"rule": c["rule_id"]}, f"정제 결정 {c['rule_id']}"))
+    if "find_inferred_events" in schemas.get("ksx-ontology", {}):
+        for e in row.get("inferred_events") or []:
+            if str(e.get("why", "")).startswith("사건 이름"):
+                out.append(("ksx-ontology", "find_inferred_events", {"rule": e["rule_id"]}, f"추론 사건 {e['rule_id']}"))
+    return out
 
 
 def route_server(schemas: dict, srv: str, tool: str) -> str:
@@ -204,7 +246,7 @@ class Pipeline:
         parts += ["※ " + r for r in d.biz_terms(question)]             # 매뉴얼 업무 용어(SOP 연결표) — 업무 말 → 원장 값
         return nouns, "\n".join(parts)
 
-    def system(self, hints: list[str], dictionary: str = "") -> str:
+    def system(self, hints: list[str], dictionary: str = "", grounded: str = "") -> str:
         today, month, prev = _months(self.as_of)
         nh = [x for x in hints if not x.startswith("값 ")]
         vh = [x[2:] for x in hints if x.startswith("값 ")]
@@ -212,6 +254,9 @@ class Pipeline:
         if vh:
             h += ("\n[질문의 말과 맞는 원장 개체 값 후보 — 명사:식별값(이름). 이름으로 LIKE 검색하기 전에 이 식별값으로 조회한다] "
                   + ", ".join(vh))
+        if grounded:
+            h += ("\n[질문 연결 — 구축한 지식(원장 개체·KS X 9101 관계·SOP·추론 사건·정제 결정)에서 이 질문과 이어진 것. "
+                  "도구 인자의 ID는 여기 개체의 식별값을 쓰고, 추론 사건·정제 결정·SOP가 있으면 근거 출처로 먼저 확인한다]\n" + grounded)
         if dictionary:
             h += ("\n[데이터 사전 — 이 질문과 관련된 원장 테이블. 열(한글 이름){표준 코드 값 이름 [원천 시스템 그룹 코드]}, 연결 키]\n"
                   "SQL·도구 인자는 여기 있는 테이블·열 이름과 맨 앞의 표준 코드 값만 쓴다. 질문의 말·현장 코드(예: 보류 H, 금형온도 상한 초과)는 "
@@ -271,12 +316,54 @@ class Pipeline:
             linked, dic = [], ""
             turn.trace.append({"dictionary_error": str(e)[:200]})
         m["dictionary"] = linked
-        yield {"type": "hints", "nouns": hints, "dictionary": linked}
-        msgs = [{"role": "system", "content": self.system(hints, dic)}] + (history or []) + [{"role": "user", "content": question}]
+        grounded, grow = "", None
+        if (self.s.ground or self.s.prefetch) and "ground_question" in self.hub.schemas.get("ksx-ontology", {}):
+            try:                                               # 결정 #75 P1: 구축한 자산 전체로 질문 연결(실패해도 계속)
+                g = await self.hub.call("ksx-ontology", "ground_question",
+                                        {"question": question, "values": [x[2:].split("(")[0] for x in hints if x.startswith("값 ")]})
+                if "error" not in g and g.get("rows"):
+                    row, prov = g["rows"][0], g.get("provenance") or {}
+                    grow = row
+                    grounded = (prov.get("text") or "")[: self.s.ground_chars] if self.s.ground else ""
+                    m["ground"] = {"entities": [f"{e['label']}:{e['id']}" for e in row.get("entities") or []][:30],
+                                   "documents": [d["doc_id"] for d in row.get("documents") or []],
+                                   "events": [e["rule_id"] for e in row.get("inferred_events") or []],
+                                   "cleansing": [c["rule_id"] for c in row.get("cleansing") or []],
+                                   "relations": len(row.get("relations") or []), "notes": prov.get("notes") or []}
+            except Exception as e:  # noqa: BLE001
+                turn.trace.append({"ground_error": str(e)[:200]})
+        yield {"type": "hints", "nouns": hints, "dictionary": linked, "ground": m.get("ground")}
+        msgs = [{"role": "system", "content": self.system(hints, dic, grounded)}] + (history or []) + [{"role": "user", "content": question}]
         text, final_meta, seen, ok = "", {}, {}, {}
-        for step in range(self.s.max_steps + 3):           # +2: 도구 없이 답함·빈 답 되돌림 각 한 번
-            tools = self.tools if step < self.s.max_steps and m.get("emptied") != 1 else None   # 마지막 단계는 도구 없이
-            if tools is None and step >= self.s.max_steps and turn.sources and not m.get("last"):
+        if self.s.prefetch and grow:
+            # 결정 #77(P2 수정안, 원칙 H3): 연결된 근거 출처를 시스템이 먼저 조회해 도구 결과([R1]…)로 넣는다 — 지시문의 글로 준
+            # 지식은 20b가 행동으로 옮기지 않았다(P1 측정: 연결 켬 12·11 / 끔 12·12). 모델은 받은 결과로 답하고 더 조회할 수 있다.
+            calls = plan_prefetch(grow, self.hub.schemas)[: self.s.prefetch_max]
+            if calls:
+                tcs = [{"id": f"pre{i}", "type": "function", "function": {"name": fn_name(srv, tool), "arguments": json.dumps(args, ensure_ascii=False)}}
+                       for i, (srv, tool, args, _) in enumerate(calls)]
+                msgs.append({"role": "assistant", "content": None, "tool_calls": tcs})
+                m["prefetch"] = []
+                for tc, (srv, tool, args, why) in zip(tcs, calls):
+                    yield {"type": "tool_call", "n": len(turn.sources) + 1, "server": srv, "tool": tool, "args": args, "prefetch": why}
+                    t1 = time.time()
+                    out = await self.hub.call(srv, tool, args)
+                    m["tools_ms"] += int((time.time() - t1) * 1000)
+                    src = {"n": len(turn.sources) + 1, "server": srv, "tool": tool, "args": args, "rows": out.get("rows") or [],
+                           "provenance": out.get("provenance"), "error": out.get("error"), "truncated": out.get("truncated"),
+                           "ms": out.get("elapsed_ms"), "prefetch": why}
+                    turn.sources.append(src)
+                    seen[json.dumps([srv, tool, args], sort_keys=True, ensure_ascii=False)] = src["n"]
+                    m["prefetch"].append(f"{tool}:{args.get('rule')}:{len(src['rows'])}")
+                    yield {"type": "tool_result", **{k: src[k] for k in ("n", "server", "tool", "error", "truncated", "ms")},
+                           "row_count": len(src["rows"]), "rows": src["rows"][:SHOW_ROWS], "provenance": src["provenance"]}
+                    msgs.append({"role": "tool", "tool_call_id": tc["id"],
+                                 "content": f"[R{src['n']}] {srv}.{tool} 결과(질문과 이어진 근거 — {why}): "
+                                            + chk.compact(out, self.s.max_rows, self.s.max_chars)})
+        used, err_steps = 0, 0                             # 결정 #98: 쓴 도구 단계 · 인자 오류만 난 단계(따로 셈)
+        for step in range(self.s.max_steps + self.s.max_error_steps + 8):   # +8: 넘친 오류 단계·도구 없이 답함·빈 답·다시 조회 되돌림·마지막 답
+            tools = self.tools if used < self.s.max_steps and m.get("emptied") != 1 else None   # 마지막 단계는 도구 없이
+            if tools is None and used >= self.s.max_steps and turn.sources and not m.get("last"):
                 m["last"] = 1
                 msgs.append({"role": "user", "content": LAST})
             self._trim(msgs)
@@ -335,7 +422,7 @@ class Pipeline:
                     msgs += [{"role": "assistant", "content": text or "(빈 답)"}, {"role": "user", "content": NUDGE}]
                     continue
                 why = self._why_retry(turn.sources, text)
-                if why and tools is not None and not m.get("fixed") and step < self.s.max_steps - 1:
+                if why and tools is not None and not m.get("fixed") and used < self.s.max_steps - 1:
                     m["fixed"] = 1                                     # 실측: 열 이름 오류 한 번·0행(코드 짐작) 뒤 바로 "데이터 없음"
                     if streamed:
                         yield {"type": "discard"}
@@ -347,7 +434,7 @@ class Pipeline:
                     # 오류를 보여 주고 다시 조회하게 한다. 도구를 빼는 것은 성공한 결과가 있을 때만(6회차 Q-SC03-19: not_found 뒤
                     # 도구를 빼서 회복할 길이 막힘 → 빈 답 세 번)
                     good = [s for s in turn.sources if not s.get("error")]
-                    if turn.sources and not good and tools is not None and step < self.s.max_steps - 1:
+                    if turn.sources and not good and tools is not None and used < self.s.max_steps - 1:
                         m["emptied"] = 2
                         last = turn.sources[-1]
                         why = f"마지막 도구 호출({last['tool']})이 {((last.get('error') or {}).get('code') or '오류')}였습니다."
@@ -356,11 +443,22 @@ class Pipeline:
                     m["emptied"] = 1 if good else 2                   # 빈 답(실측 6건) → 결과가 있으면 도구 없이 한 번 더
                     msgs += [{"role": "user", "content": EMPTY}]
                     continue
+                if text.strip() and tools is not None and not m.get("requeried") and used < self.s.max_steps - 1:
+                    rq = chk.requery_problems(chk.check(text, turn.sources, question)["problems"])
+                    if rq:
+                        m["requeried"] = 1                         # 결정 #78-2(측정) — 다시 조회로 되돌린 수
+                        turn.drafts.append({"text": text, "problems": rq})
+                        if streamed:
+                            yield {"type": "discard"}
+                            m["ttft_ms"] = None
+                        msgs += [{"role": "assistant", "content": text}, {"role": "user", "content": REQUERY.format(problems="; ".join(rq))}]
+                        continue
                 break
             if streamed:
                 yield {"type": "discard"}                      # 도구 호출 앞의 말은 답변이 아니다
                 m["ttft_ms"] = None
             msgs.append({"role": "assistant", "content": msg.get("content") or None, "tool_calls": calls})
+            step_ok = False
             for c in calls:
                 srv, tool = split_fn(c["function"]["name"])
                 try:
@@ -404,7 +502,25 @@ class Pipeline:
                        "row_count": len(src["rows"]), "rows": src["rows"][:SHOW_ROWS], "provenance": src["provenance"]}
                 msgs.append({"role": "tool", "tool_call_id": c["id"],
                              "content": f"[R{src['n']}] {srv}.{tool} 결과: " + chk.compact(out, self.s.max_rows, self.s.max_chars)})
+                if (out.get("error") or {}).get("code") != "invalid_args":
+                    step_ok = True
+            # 결정 #98: 모든 호출이 인자 오류(없는 열·문법·같은 호출 되풀이·횟수 한도)면 그 단계는 max_steps에서 빼고 따로 센다
+            if step_ok:
+                used += 1
+            else:
+                err_steps += 1
+                m["error_steps"] = err_steps
+                if err_steps > self.s.max_error_steps:
+                    used += 1
         result = chk.check(text, turn.sources, question)
+        if not result["ok"]:
+            # 결정 #89 ⑦(원칙 E5): 결론 밖 문장의 문제는 그 문장만 빼고 알림 — 다시 쓰게 하면 확인된 내용까지 잃는다
+            sv = chk.salvage(text, turn.sources, question)
+            if sv:
+                turn.drafts.append({"text": text, "problems": result["problems"]})
+                m["salvaged"] = len(sv["salvaged"])
+                text, result = sv["text"], sv
+        first_draft = text
         tries = 0
         while not result["ok"] and tries < self.s.retries:
             tries += 1
@@ -452,6 +568,15 @@ class Pipeline:
                 if text:
                     yield {"type": "delta", "text": text}
             result = chk.check(text, turn.sources, question)
+        if not result["ok"]:
+            # 결정 #89 ⑦ 초안 보존: 다시 쓴 답이 막혔으면 다시 쓴 답 → 처음 초안 순으로 문제 문장만 빼서 통과하는 답을 쓴다
+            st = chk.settle([text, first_draft], turn.sources, question)
+            if st["ok"]:
+                if text:
+                    turn.drafts.append({"text": text, "problems": result["problems"]})
+                m["salvaged"] = len(st.get("salvaged") or []) or m.get("salvaged", 0)
+                m["draft_kept"] = int(st.get("candidate") == 1)   # 다시 쓴 답 대신 처음 초안을 씀(측정)
+                result = st
         if result["ok"] and result.get("text"):
             text = result["text"]                               # 근거 번호를 붙인 답(E1 — 형식은 고쳐서 확정)
         turn.check, turn.verified = result, result["ok"]
@@ -471,6 +596,8 @@ class Pipeline:
         turn.metrics = m
         self._log(turn)
         return {"type": "final", "answer": turn.answer, "verified": turn.verified, "check": turn.check, "metrics": m,
+                # 결정 #91: 버린 초안을 평가에도 — 없으면 '검사·흐름 오판'(E5) 계수가 늘 0이었다(대화 기록에만 있었음)
+                "drafts": [{"text": d["text"][:4000], "problems": d["problems"]} for d in turn.drafts],
                 "sources": [{k: s[k] for k in ("n", "server", "tool", "args", "error", "provenance")} | {"row_count": len(s["rows"])}
                             for s in turn.sources]}
 

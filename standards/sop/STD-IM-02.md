@@ -20,6 +20,7 @@ kpis:
 - CS01
 rules:
 - R-031
+- R-102
 params:
 - name: fifo_rule
   default: 선입선출

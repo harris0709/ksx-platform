@@ -458,8 +458,13 @@ services:
       QDRANT_API_KEY: ${QDRANT_API_KEY}
       EMBED_URL: ${EMBED_URL:-http://embed:80}
       RERANK_URL: ${RERANK_URL:-http://rerank:80}
-      KSX_LLM_URL: ${KSX_LLM_URL:-http://host.docker.internal:8000/v1}
+      KSX_LLM_URL: ${KSX_LLM_URL:-}           # 비우면 모델 표 url, 없으면 chat.llm.url(GPU 터널 8000) — 결정 #80
       KSX_LLM_MODEL: ${KSX_LLM_MODEL:-gpt-oss-20b}
+      KSX_LLM_SERVED: ${KSX_LLM_SERVED:-}     # 상용 API 모델 ID 바꾸기(예: openai-top의 실제 ID)
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}   # 상한 측정(결정 #80) — .env에만, 커밋 금지
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      KSX_GROUND: ${KSX_GROUND:-0}          # 질문 연결(결정 #75 P1) — KSX_GROUND=1 docker compose … 로 켬
+      KSX_PREFETCH: ${KSX_PREFETCH:-0}      # 근거 먼저 조회(결정 #77) — KSX_PREFETCH=1 docker compose … 로 켬
       KSX_KC_INTERNAL: http://keycloak:8080
     extra_hosts:
       - "host.docker.internal:host-gateway"

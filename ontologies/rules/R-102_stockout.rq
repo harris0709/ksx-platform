@@ -1,0 +1,83 @@
+PREFIX ksx: <https://ontology.impix.co.kr/ksx9101/1.0/>
+PREFIX inf: <https://ontology.impix.co.kr/inference/>
+PREFIX ksxq: <https://ontology.impix.co.kr/quality/>
+PREFIX ext: <https://ontology.impix.co.kr/ext/impix/1.0/>
+PREFIX xsd: <http://www.w3.org/2001/XMLSchema#>
+# R-102 품절(이벤트, 결정 #103): 품목·창고의 일 마감 재고가 0 이하로 떨어진 구간마다 사건 하나 — 시작일(직전 마감 재고 > 0)·
+#   회복일(다음 마감 재고 > 0인 첫날, 없으면 열린 구간)·품절 일수(회복일 − 시작일, 열리면 마지막 기록까지).
+#   원인 후보: 시작일 전 ${stockout_lookback_days}일부터 품절 구간 끝까지 같은 품목 LOT이 보류된 사건(R-022, 보류된 LOT)을 잇는다 — 보류 LOT은
+#   입고하지 않으므로 그만큼 재고가 덜 들어온다(근거: 산업 표준 STD-IM-02 6절 "보류 LOT은 입고·출하하지 않는다").
+#   결과: 품절 구간 안에 요청 납기가 든 같은 품목의 실제 납기 지연(R-101)은 이 품절을 원인 후보로 잇는다.
+#   방향은 모두 결과 → 원인(inf:upstreamEvent). 원인을 확정하지 않는다 — '원인 후보'.
+CONSTRUCT {
+  ?evt a inf:StockoutEvent ; inf:onItem ?item ; inf:onWarehouse ?wh ; inf:startDate ?ds ; inf:recoveryDate ?dr ;
+       inf:stockoutDays ?days ; inf:ruleId "R-102" ;
+       inf:windowDays ?win ; inf:inflowPerDay ?inR ; inf:baselineInflowPerDay ?inB ; inf:outflowPerDay ?outR .
+  ?evt inf:upstreamEvent ?hold .
+  ?late inf:upstreamEvent ?evt .
+}
+WHERE {
+  { SELECT ?item ?wh ?ds WHERE {
+      ?s a ext:InventorySnapshot ; ksx:refItem ?item ; ksx:refWarehouse ?wh ; ext:inventorySnapshotDate ?ds ; ksx:inventoryQuantity ?q .
+      FILTER (xsd:decimal(?q) <= 0)
+      FILTER NOT EXISTS { ?s ksxq:violates ?v }
+      # 시작일: 직전 기록이 0 이하가 아니다(직전 기록이 없거나 > 0)
+      OPTIONAL { { SELECT ?item ?wh ?ds (MAX(?dp) AS ?prev) WHERE {
+          ?s1 a ext:InventorySnapshot ; ksx:refItem ?item ; ksx:refWarehouse ?wh ; ext:inventorySnapshotDate ?ds ; ksx:inventoryQuantity ?q1 .
+          FILTER (xsd:decimal(?q1) <= 0)
+          ?s2 a ext:InventorySnapshot ; ksx:refItem ?item ; ksx:refWarehouse ?wh ; ext:inventorySnapshotDate ?dp .
+          FILTER (?dp < ?ds) } GROUP BY ?item ?wh ?ds } }
+      OPTIONAL { ?s3 a ext:InventorySnapshot ; ksx:refItem ?item ; ksx:refWarehouse ?wh ; ext:inventorySnapshotDate ?prev ; ksx:inventoryQuantity ?qp }
+      FILTER (!BOUND(?prev) || xsd:decimal(?qp) > 0)
+    } }
+  OPTIONAL { { SELECT ?item ?wh ?ds (MIN(?dn) AS ?dr) WHERE {
+      ?s4 a ext:InventorySnapshot ; ksx:refItem ?item ; ksx:refWarehouse ?wh ; ext:inventorySnapshotDate ?ds ; ksx:inventoryQuantity ?q4 .
+      FILTER (xsd:decimal(?q4) <= 0)
+      ?s5 a ext:InventorySnapshot ; ksx:refItem ?item ; ksx:refWarehouse ?wh ; ext:inventorySnapshotDate ?dn ; ksx:inventoryQuantity ?q5 .
+      FILTER (?dn > ?ds && xsd:decimal(?q5) > 0) } GROUP BY ?item ?wh ?ds } }
+  OPTIONAL { { SELECT ?item ?wh ?ds (ROUND(SUM(xsd:decimal(?iq)) / COUNT(DISTINCT ?id)) AS ?inR) WHERE {   # 직전 입고(기록일 평균)
+      ?z1 a ext:InventorySnapshot ; ksx:refItem ?item ; ksx:refWarehouse ?wh ; ext:inventorySnapshotDate ?ds ; ksx:inventoryQuantity ?zq1 .
+      FILTER (xsd:decimal(?zq1) <= 0)
+      ?pi a ksx:ProductIncoming ; ksx:refItem ?item ; ksx:refWarehouse ?wh ; ksx:inventoryTransactionDate ?id ; ksx:itemUnitQuantity ?iq .
+      FILTER NOT EXISTS { ?pi ksxq:violates ?v1 }
+      FILTER (?id <= ?ds)
+      BIND (IF(?id = ?ds, 0, xsd:integer(STRBEFORE(STRAFTER(STR(?ds - ?id), "P"), "D"))) AS ?k1)
+      FILTER (?k1 <= ${stockout_window_days})
+    } GROUP BY ?item ?wh ?ds } }
+  OPTIONAL { { SELECT ?item ?wh ?ds (ROUND(SUM(xsd:decimal(?bq)) / COUNT(DISTINCT ?bd)) AS ?inB) WHERE {   # 평소 입고(그 앞 기간)
+      ?z2 a ext:InventorySnapshot ; ksx:refItem ?item ; ksx:refWarehouse ?wh ; ext:inventorySnapshotDate ?ds ; ksx:inventoryQuantity ?zq2 .
+      FILTER (xsd:decimal(?zq2) <= 0)
+      ?pb a ksx:ProductIncoming ; ksx:refItem ?item ; ksx:refWarehouse ?wh ; ksx:inventoryTransactionDate ?bd ; ksx:itemUnitQuantity ?bq .
+      FILTER NOT EXISTS { ?pb ksxq:violates ?v2 }
+      FILTER (?bd < ?ds)
+      BIND (xsd:integer(STRBEFORE(STRAFTER(STR(?ds - ?bd), "P"), "D")) AS ?k2)
+      FILTER (?k2 > ${stockout_window_days} && ?k2 <= ${stockout_window_days} + ${stockout_baseline_days})
+    } GROUP BY ?item ?wh ?ds } }
+  OPTIONAL { { SELECT ?item ?wh ?ds (ROUND(SUM(xsd:decimal(?oq)) / COUNT(DISTINCT ?od)) AS ?outR) WHERE {  # 직전 출고(반품 제외, 기록일 평균)
+      ?z3 a ext:InventorySnapshot ; ksx:refItem ?item ; ksx:refWarehouse ?wh ; ext:inventorySnapshotDate ?ds ; ksx:inventoryQuantity ?zq3 .
+      FILTER (xsd:decimal(?zq3) <= 0)
+      ?po a ksx:ProductRelease ; ksx:refItem ?item ; ksx:refWarehouse ?wh ; ksx:inventoryTransactionDate ?od ; ksx:salesQuantity ?oq .
+      FILTER NOT EXISTS { ?po ksx:returnIndicator true }
+      FILTER NOT EXISTS { ?po ksxq:violates ?v3 }
+      FILTER (?od <= ?ds)
+      BIND (IF(?od = ?ds, 0, xsd:integer(STRBEFORE(STRAFTER(STR(?ds - ?od), "P"), "D"))) AS ?k3)
+      FILTER (?k3 <= ${stockout_window_days})
+    } GROUP BY ?item ?wh ?ds } }
+  BIND (${stockout_window_days} AS ?win)
+  BIND (COALESCE(?dr, "${today}"^^xsd:date) AS ?until)
+  BIND (IF(?until = ?ds, 0, xsd:integer(STRBEFORE(STRAFTER(STR(?until - ?ds), "P"), "D"))) + IF(BOUND(?dr), 0, 1) AS ?days)
+  BIND (IRI(CONCAT(STR(?item), "/stockout/", STR(?ds), "/", MD5(STR(?wh)))) AS ?evt)
+  OPTIONAL {                                          # 원인 후보: 시작일 전 lookback일부터 품절 구간 끝까지 보류된 같은 품목 LOT
+    ?hold a inf:LeakHoldEvent ; inf:onLot ?lot ; inf:onOperation ?op ; inf:lotHeld true .
+    ?lot ksx:refItem ?item .
+    ?pp a ksx:ProductionPerformance ; ksx:refLot ?lot ; ksx:refOperation ?op ; ksx:executionEndDateTime ?t .
+    BIND (xsd:date(SUBSTR(STR(?t), 1, 10)) AS ?td)
+    FILTER (?td <= ?until)
+    FILTER (?td >= ?ds || xsd:integer(STRBEFORE(STRAFTER(STR(?ds - ?td), "P"), "D")) <= ${stockout_lookback_days})
+  }
+  OPTIONAL {                                          # 결과: 품절 구간 안 요청 납기의 같은 품목 실제 납기 지연
+    ?late a inf:LateDeliveryEvent ; inf:onSalesOrderLine ?sol ; inf:dueDate ?due .
+    ?sol ksx:refItem ?item .
+    FILTER (?due >= ?ds && ?due <= ?until)
+  }
+}

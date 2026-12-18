@@ -53,9 +53,9 @@ def test_generated_current():
 def test_manifest():
     c = cfg()
     man = yaml.safe_load(open(os.path.join(c.dbt_dir, "publish", "impix.yml"), encoding="utf-8"))
-    assert len(man["models"]) == 61                                         # + CommonCodeMaster(S2 공통코드 확정본, 2026-12-05)
+    assert len(man["models"]) == 62                                         # + CommonCodeMaster(S2 공통코드 확정본, 2026-12-05)
     tables = {t["table"] for m in man["models"] for t in m["targets"]}
-    assert len(tables) == len(man["order"]) == 72
+    assert len(tables) == len(man["order"]) == 73   # + ext.Scrap(결정 #89)
     lots = [m["model"] for m in man["models"] if m["noun"] == "Lot"]
     assert sorted(lots) == ["Lot", "Lot_legacy", "Lot_material", "Lot_shipped"]
     alarm = next(m for m in man["models"] if m["model"] == "Alarm")
@@ -112,16 +112,16 @@ def test_topo_order():
 
 
 def test_scope_rls_sql():
-    """S9 D-5: 표준·확장 테이블 98개 전부에 범위 RLS — 공장·기업 공통·사업장·기업·부모 행(*Ext) 정책을 DDL에서 판정."""
+    """S9 D-5: 표준·확장 테이블 99개 전부에 범위 RLS — 공장·기업 공통·사업장·기업·부모 행(*Ext) 정책을 DDL에서 판정."""
     import yaml
     from ksxload.rls import build_sql, tables_from_ddl
     texts = [open(os.path.join(ROOT, f), encoding="utf-8").read() for f in ("ontologies/ddl/ksx.sql", "ontologies/ddl/ext_impix.sql")]
     common = set(yaml.safe_load(open(os.path.join(ROOT, "ksxgen.yaml"), encoding="utf-8"))["common_graph_nouns"])
     sql, kinds = build_sql(texts, common)
     tabs = tables_from_ddl(texts)
-    assert sum(kinds.values()) == len(tabs) == 98, kinds
+    assert sum(kinds.values()) == len(tabs) == 99, kinds   # 확장 명사 Scrap(폐기, 결정 #89)
     assert kinds["기업 공통"] == 3 and kinds["사업장"] == 1 and kinds["기업"] == 1 and kinds["부모 행"] == 17
-    assert sql.count("CREATE POLICY scope_isolation") == 98 and sql.count("ENABLE ROW LEVEL SECURITY") == 98
+    assert sql.count("CREATE POLICY scope_isolation") == 99 and sql.count("ENABLE ROW LEVEL SECURITY") == 99
     lot = next(l for l in sql.splitlines() if l.startswith('CREATE POLICY scope_isolation ON ksx."Lot" '))
     assert "\"PlantID\" = \"SiteID\" OR \"PlantID\" = ANY(" in lot and "app.plant_ids" in lot
     item = next(l for l in sql.splitlines() if l.startswith('CREATE POLICY scope_isolation ON ksx."ItemMaster" '))

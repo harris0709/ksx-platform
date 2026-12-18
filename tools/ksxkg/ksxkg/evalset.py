@@ -242,6 +242,8 @@ def tools_for(q: dict) -> list[str]:
     if nouns & {"Lot", "LotInventory", "ProductRelease"}:
         t += ["ksx-ledger.lot_quantity"]           # LOT 양품·잔량·재고(2026-12-04 컨설턴트 정의)      # 생산량: MES 마지막 공정 기준 + ERP 생산입고(2026-12-03 컨설턴트 결정 (나))
     t += ["ksx-ledger.sql_query", "ksx-ledger.get_struct", "ksx-ledger.get_bom_tree"]   # 원장 전용 도구도 원장 조회
+    if src == "none" or q.get("expect") in ("abstain", "abstain_or_empty"):
+        t += ["ksx-docs.search_docs", "ksx-docs.get_clause"]   # 결정 #110: 근거(SOP·계약)가 있는지 문서로 찾는 보류 문항 — 문서 검색도 맞는 도구
     return t
 
 
@@ -265,6 +267,8 @@ def check_item(q: dict) -> list[str]:
         err.append(f"variant {q.get('variant')!r}")
     if q.get("source") == "none" and q.get("expect") != "abstain":
         err.append("source none이면 expect abstain")
+    if q.get("expect") == "abstain" and q.get("source") == "none" and q["origin"] == "dev_new" and not q.get("proof_sql"):
+        err.append("보류 정답에 근거 없음 확인 조회(proof_sql) 없음(결정 #89)")
     if q["origin"] == "isolation":
         if not (q.get("scope") or {}).get("plants"):
             err.append("격리: scope.plants 없음")
@@ -352,6 +356,16 @@ def build(cfg: Config, write: bool = False) -> bool:
     t0 = datetime.now()
     answers, failed = {}, []
     for s, q in every:
+        if q.get("proof_sql"):
+            # 결정 #89(C3 보강): 보류가 정답인 문항은 '근거가 없다'를 조회로 확인해 둔다 — 0행이어야 보류가 정답.
+            # 행이 나오면 원장에 근거가 생긴 것이므로 보류가 아니라 그 내용이 정답(정답 명세를 고칠 일)
+            try:
+                pr = run(cfg.batch, bind(q["proof_sql"], p))
+                if pr:
+                    failed.append((q["id"], f"근거 없음 확인 조회(proof_sql)가 {len(pr)}행 — 원장에 근거가 있으면 보류가 정답이 아님: "
+                                            + json.dumps(normalize(pr)[:3], ensure_ascii=False)[:150]))
+            except DbError as x:
+                failed.append((q["id"], "proof_sql " + str(x).splitlines()[0][:200]))
         if not q.get("sql"):
             continue
         try:

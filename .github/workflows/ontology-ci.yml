@@ -34,7 +34,7 @@ jobs:
           PGPASSWORD=ci psql -h localhost -p 5434 -U postgres -v ON_ERROR_STOP=1 -q -c "CREATE EXTENSION IF NOT EXISTS age"
           for n in 1 2; do PGPASSWORD=ci psql -h localhost -p 5434 -U postgres -v ON_ERROR_STOP=1 -q -o /dev/null -f ontologies/graph/age_schema.sql; done
           PGPASSWORD=ci psql -h localhost -p 5434 -U postgres -At -c "select kind, count(*) from ag_catalog.ag_label l join ag_catalog.ag_graph g on l.graph = g.graphid where g.name = 'ksx_graph' group by 1 order by 1" | tee age.txt
-          grep -q "^v|89$" age.txt && grep -q "^e|99$" age.txt   # 노드 81 + 추론 7 · 관계 70 + 추론 28 + AGE 기본 라벨 각 1(2026-12-04 R-021·R-022·R-031)
+          grep -q "^v|92$" age.txt && grep -q "^e|104$" age.txt   # 노드 82 + 추론 9 · 관계 70 + 추론 33 + AGE 기본 라벨 각 1(2026-12-04 R-021·R-022·R-031, 2026-12-18 확장 명사 Scrap #89, 사건 연결 #103)
       - name: OPA 정책 시험(회사·사업장·공장 경계, S9 D-5)
         run: docker run --rm -v "$PWD/infra/docker-compose/opa/policies:/policies:ro" openpolicyagent/opa:1.0.0 test /policies -v
       - name: 웹 콘솔 데이터 최신 여부
@@ -44,7 +44,7 @@ jobs:
       - name: ksxkg 회귀 시험(S5 사업장 그래프 배정·N-Quads 분할·Ontop 합본)
         run: python tests/coverage/test_ksxkg.py
       - name: ksxmcp 회귀 시험(S9 ③ 범위·생성 질의 검사·KPI 규칙·도구 스키마)
-        run: python tests/coverage/test_ksxmcp.py
+        run: pip install "jsonschema>=4.20" && python tests/coverage/test_ksxmcp.py   # #78: 실행 블록을 끝으로 옮겨 드러난 #73 시험(registry)이 jsonschema를 쓴다
       - name: ksxchat 회귀 시험(S9 ④ 답변 검사·토큰 검증·도구 이름·시스템 지시)
         run: pip install "PyJWT[crypto]>=2.8" "mcp>=1.9,<3" "jsonschema>=4.20" && python tests/coverage/test_ksxchat.py
       - name: 산업 표준 SOP·기업 적용본 (sopkit check — 원본 유효성·적용본 최신·S1 차이 보고서)

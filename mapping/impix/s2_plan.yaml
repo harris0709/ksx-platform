@@ -721,6 +721,22 @@ specs:
       CorrectiveActionDateTime: car_cls_dt
       CorrectiveActionStatusCode: { transform: const(COMPLETED), note: "종결일 있음 = 완료" }
     rest: "CorrectiveActionRequest 명세에서 판정"
+  - noun: Scrap
+    source: qms.qm_scrap
+    base: { PlantID: "xref(plant, plant_cd)" }
+    note: "결정 #86·#89(2026-12-18 컨설턴트): 원천 원본 기록은 모두 원장에 — 폐기는 자재불출(GoodsIssue)이 아니므로(S9 D-7) 확장 명사로. 불량 수량은 생산품질실적, 폐기는 그 처분 거래"
+    map:
+      ScrapID: scrap_no
+      ScrapDate: scrap_dt
+      OperationID: proc_cd
+      ItemID: item_cd
+      LotID: lot_no
+      DefectTypeCode: { from: defect_cd, code: "DEFECT_CD:TYPE" }
+      DefectTypeDetailCode: { from: defect_cd, code: DEFECT_CD }
+      ScrapQuantity: scrap_qty
+      ScrapUnitCostAmount: unit_cost
+      ScrapAmount: scrap_amt
+      CurrencyCode: { transform: const(KRW) }
   - noun: QualityCost
     source: qms.qm_qcost
     base: { PlantID: const(HQ) }   # S9 D-8: 원천에 공장 구분 없음 → 사업장 공통
@@ -743,7 +759,6 @@ tables:
   mes.tm_line:    { disposition: 식별 대응, note: "MES 라인 ↔ ERP 라인(erp_line_cd) — 라인 원장은 ERP(Line)" }
   mes.tm_item:    { disposition: 제외, note: "품목 원장은 ERP(tb_mm_item) — MES는 동기화 사본(Q001 중복은 ERP 품목 안의 대소문자·공백 차이 — S3 R01, 2026-12-14 정정)" }
   mes.tb_prod_rslt: { disposition: 제외, note: "일 집계(파생) — 생산실적은 LOT 착·완공(trk_in/out)에서 매핑, S6 검증 기준값으로만 사용" }
-  qms.qm_scrap:   { disposition: 제외, note: "공정 불량 폐기(S9 D-7) — 자재불출(GoodsIssue)이 아님. 불량 수량은 생산품질실적(ProductionPerformanceQuality), 불량금액은 공정 단계 표준원가(StandardCost_stage)로 원장에서 산출. QMS 폐기 단가·금액은 원천(stg) 비교용" }
   erp.tb_pp_wc:   { disposition: 조인 원천, note: "ERP 작업장 — Operation(MES 공정)에 흡수, 작업장유형은 공정유형과 중복" }
   mes.tb_qc_insp:
     exclude:

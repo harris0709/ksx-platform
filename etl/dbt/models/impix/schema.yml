@@ -1922,6 +1922,52 @@ models:
     quote: true
     tests:
     - not_null
+- name: Scrap
+  description: Scrap ← qms.qm_scrap — mapping/impix/qms/Scrap.yaml
+  tests:
+  - ksx_unique_key:
+      columns:
+      - EnterpriseID
+      - ScrapID
+  columns:
+  - name: EnterpriseID
+    quote: true
+    tests:
+    - not_null
+  - name: SiteID
+    quote: true
+    tests:
+    - not_null
+  - name: PlantID
+    quote: true
+    tests:
+    - not_null
+  - name: ScrapID
+    quote: true
+    tests:
+    - not_null
+  - name: ScrapDate
+    quote: true
+    tests:
+    - not_null
+  - name: ItemID
+    quote: true
+    tests:
+    - not_null
+  - name: ScrapQuantity
+    quote: true
+    tests:
+    - not_null
+  - name: _src__DefectTypeCode
+    quote: true
+    tests:
+    - ksx_code_mapped:
+        group: DEFECT_CD:TYPE
+  - name: _src__DefectTypeDetailCode
+    quote: true
+    tests:
+    - ksx_code_mapped:
+        group: DEFECT_CD
 - name: SupplierInspectionResult
   description: SupplierInspectionResult ← qms.qm_iqc — mapping/impix/qms/SupplierInspectionResult.yaml
   tests:

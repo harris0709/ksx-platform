@@ -20,7 +20,7 @@ def test_every_triples_map_has_graph():
     import glob
     files = sorted(glob.glob(os.path.join(ONTO, "mappings", "rml", "*.rml.ttl")))
     tms = read_rml(files, {})
-    assert len(tms) == 114
+    assert len(tms) == 115   # 확장 명사 Scrap(폐기, 결정 #89)
     assert all(" AS kg_graph FROM (" in t.sql for t in tms)
     noplant = [t for t in tms if " AS plantid" not in t.sql.split(" AS kg_graph FROM (", 1)[1]]
     joined = [t for t in noplant if "LEFT JOIN" in t.sql]
@@ -32,7 +32,7 @@ def test_every_triples_map_has_graph():
     common = [t for t in tms if os.path.basename(t.file) in (
         "ItemMaster.rml.ttl", "VendorPartyMaster.rml.ttl", "CustomerPartyMaster.rml.ttl", "IMPIX_CustomerPartyMasterExt.rml.ttl")]
     assert len(common) == 4 and all("CASE" not in t.sql.split(" FROM (", 1)[0] for t in common)
-    assert len({c for t in tms for c in t.classes}) == 76 + 5
+    assert len({c for t in tms for c in t.classes}) == 76 + 6   # 확장 명사 Scrap(결정 #89)
 
 
 def test_graph_sql():
@@ -169,7 +169,8 @@ def test_s7_rules_and_plan():
         n = os.path.basename(f)
         assert _re.fullmatch(r"(A-\d{3}_\w+|R-(00[1-9]|0[1-3]\d|[12]\d\d)_[a-z0-9_]+)\.rq", n), n
     assert all('inf:ruleId "' + os.path.basename(f).split("_")[0] + '"' in open(f, encoding="utf-8").read()
-               for f in files if "Event" in open(f, encoding="utf-8").read() and os.path.basename(f).startswith("R-"))
+               for f in files if _re.search(r"a inf:\w+Event\b", open(f, encoding="utf-8").read().split("WHERE")[0])
+               and os.path.basename(f).startswith("R-"))      # 사건을 만드는 규칙만(R-023은 사건 사이 연결만 — 결정 #103)
     texts = [I.render(open(f, encoding="utf-8").read(), prm) for f in files]
     assert all("${" not in t for t in texts)
     plan = yaml.safe_load(open(os.path.join(ROOT, "mapping", "impix", "s7_plan.yaml"), encoding="utf-8"))
@@ -184,6 +185,46 @@ def test_s7_rules_and_plan():
         prepareQuery(t)
     for c in cases:
         prepareQuery(I.PREFIXES.format(ns="https://ontology.impix.co.kr/ksx9101/1.0/") + "SELECT DISTINCT ?x WHERE { " + c["select"] + " }")
+
+
+def test_decision103_causal_link_rules():
+    """결정 #103: 사건 사이 연결 규칙 — R-023(투입 LOT 스펙아웃)·R-101(실제 납기 지연, 취소 수주 제외)·R-102(품절, 보류·지연 연결).
+    근거 조항이 있고, 방향은 결과 → 원인 후보(inf:upstreamEvent)."""
+    import yaml as _y
+    rules = os.path.join(ONTO, "rules")
+    basis = _y.safe_load(open(os.path.join(rules, "basis.yaml"), encoding="utf-8"))
+    assert basis["R-023"][0]["standard"] == "STD-WI-DC" and basis["R-101"][0]["standard"] == "STD-SD-01"
+    assert basis["R-102"][0] == {"standard": "STD-IM-02", "section": "6"}
+    assert _y.safe_load(open(os.path.join(rules, "params.yaml"), encoding="utf-8"))["stockout_lookback_days"] == 7
+    r101 = open(os.path.join(rules, "R-101_late_delivery.rq"), encoding="utf-8").read()
+    assert "/CANCELLED" in r101 and "returnIndicator" in r101 and "inf:outcomeEvent" in r101
+    r102 = open(os.path.join(rules, "R-102_stockout.rq"), encoding="utf-8").read()
+    assert "?evt inf:upstreamEvent ?hold" in r102 and "?late inf:upstreamEvent ?evt" in r102
+    r023 = open(os.path.join(rules, "R-023_upstream_cause.rq"), encoding="utf-8").read()
+    assert "inf:upstreamEvent" in r023 and "inf:recordedDefect" in r023 and 'FILTER (?rid != "R-020")' in r023
+    plan = _y.safe_load(open(os.path.join(ROOT, "mapping", "impix", "s7_plan.yaml"), encoding="utf-8"))
+    ids = {c["id"]: c for c in plan["evaluate"]["cases"]}
+    assert {"E20", "E21", "E22", "E23"} <= set(ids) and len(ids["E21"]["expected"]) == 6
+    assert not any("SO260923002" in x for x in ids["E21"]["expected"])            # 취소 수주
+
+
+def test_decision104_stockout_flow_and_gold():
+    """결정 #104: 품절 사건에 재고가 0이 된 까닭(직전 입고·평소 입고·출고 일평균)을 기록된 수치로(B7),
+    Q-SC07-16 정답 기준은 원장대로 10-10 요청분 10-12 완납(F6 정답 오류)."""
+    import yaml as _y
+    rules = os.path.join(ONTO, "rules")
+    prm = _y.safe_load(open(os.path.join(rules, "params.yaml"), encoding="utf-8"))
+    assert prm["stockout_window_days"] == 3 and prm["stockout_baseline_days"] == 14
+    r102 = open(os.path.join(rules, "R-102_stockout.rq"), encoding="utf-8").read()
+    for t in ("inf:inflowPerDay", "inf:baselineInflowPerDay", "inf:outflowPerDay", "ksx:ProductIncoming", "returnIndicator"):
+        assert t in r102, t
+    plan = _y.safe_load(open(os.path.join(ROOT, "mapping", "impix", "s7_plan.yaml"), encoding="utf-8"))
+    e24 = [c for c in plan["evaluate"]["cases"] if c["id"] == "E24"][0]
+    assert "2026-10-06:194/387/346" in e24["expected"]
+    gold = _y.safe_load(open(os.path.join(ROOT, "mapping", "impix", "s9", "eval", "gold", "SC07.yaml"), encoding="utf-8"))
+    rub = " ".join(gold["Q-SC07-16"]["rubric"])
+    assert "10-12 완납(이틀)" in rub and "완납일 또는 늦은 일수" in rub and "일요일" not in rub   # 결정 #105: 설명은 비고로
+    assert "포장 양품(= 제품입고)" in rub and "10-03~07" not in rub   # 결정 #106: 기간은 설명(비고)
 
 
 def test_inference_vocabulary():
@@ -256,7 +297,7 @@ def test_split_nquads():
 def test_ontop_merged_files():
     obda = open(os.path.join(ONTO, "ontop", "ksx.obda"), encoding="utf-8").read()
     ttl = open(os.path.join(ONTO, "ontop", "ksx.ttl"), encoding="utf-8").read()
-    assert obda.startswith("[PrefixDeclaration]") and obda.count("mappingId\t") == 84 + 22
+    assert obda.startswith("[PrefixDeclaration]") and obda.count("mappingId\t") == 84 + 23
     assert "impix:\t" in obda and obda.rstrip().endswith("]]")
     assert "owl:imports <" not in ttl and "impix:StandardCost a owl:Class" in ttl
 
@@ -321,7 +362,7 @@ def test_s8_plan_and_documents():
     assert s["dim"] == 1024 and s["model"] == "BAAI/bge-m3" and s["eval"]["k"] == 5 and s["eval"]["threshold"] == 0.9
     cards = S.load_cards(cfg, s)
     items = S.noun_card_items(cfg, s, cards)
-    assert len(items) == 73 and items["BOM"]["payload"]["layer"] == "core" and items["CustomerComplaint"]["payload"]["layer"] == "ext"
+    assert len(items) == 74 and items["BOM"]["payload"]["layer"] == "core" and items["CustomerComplaint"]["payload"]["layer"] == "ext"
     assert "BOMLine" in items["BOM"]["text"] and cards["BOMLine"] is cards["BOM"]
     cases = s["eval"]["cases"]
     by = {}
@@ -466,7 +507,7 @@ def test_s8_age_schema_labels_and_grants():
     import re
     age = open(os.path.join(ONTO, "graph", "age_schema.sql"), encoding="utf-8").read()
     arrays = [re.findall(r"'(\w+)'", a) for a in re.findall(r"FOREACH x IN ARRAY ARRAY\[(.*?)\] LOOP", age)]
-    assert [len(a) for a in arrays] == [81, 70, 7, 28]                 # + R-021·R-022·R-031 이벤트(2026-12-04)
+    assert [len(a) for a in arrays] == [82, 70, 9, 33]                 # + R-021·R-022·R-031 이벤트(2026-12-04) · + Scrap(결정 #89) · + 실제 납기 지연·품절과 사건 연결 5(결정 #103)
     assert {"OTDRiskEvent", "SpecOutLotEvent", "RiskCause"} <= set(arrays[2])
     assert {"derivedFrom", "consumedLot", "component", "onLot", "onSalesOrderLine"} <= set(arrays[3])
     vl, iv = derive.inference_labels(open(os.path.join(ONTO, "inference", "inf.ttl"), encoding="utf-8").read())
@@ -630,11 +671,6 @@ def test_decision66_questions_use_business_terms():
            for t in [q["question"]] + list(q.get("rubric") or []) for m in src.finditer(t)]
     assert not bad, bad
 
-if __name__ == "__main__":
-    for name, fn in list(globals().items()):
-        if name.startswith("test_"):
-            fn()
-            print("PASS", name)
 
 
 def test_all_eval_items_pass_structure_check():
@@ -645,3 +681,14 @@ def test_all_eval_items_pass_structure_check():
     bad = [(q["id"], m) for name in ("s1", "dev_new", "causal", "isolation", "contract") for q in sets[name]
            if not q.get("retired") for m in EV.check_item(q)]
     assert not bad, bad
+
+
+if __name__ == "__main__":     # 맨 끝에 둔다 — 중간에 두면 그 아래 시험은 스크립트 실행(CI)에서 빠진다(2026-12-16: 아래 시험이 빠져 있었음)
+    import inspect
+    import pathlib
+    import tempfile
+    for name, fn in list(globals().items()):
+        if name.startswith("test_"):
+            kw = {"tmp_path": pathlib.Path(tempfile.mkdtemp())} if "tmp_path" in inspect.signature(fn).parameters else {}
+            fn(**kw)
+            print("PASS", name)

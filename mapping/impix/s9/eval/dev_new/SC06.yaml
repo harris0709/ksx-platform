@@ -140,13 +140,11 @@
   kind: table
   key: [kind, id]
   question: "임펠러 IMP-A100 관련 협력업체 수입검사 불량·부적합 이력은?"
+  note: "결정 #89(2026-12-18 반영) ⑩(B6): 정답 행은 사건 단위 — 불량이 나온 수입검사 2건(08-31 IQ2608310050, 09-07 IQ2609070063). 09-07 건의 시정조치요청(NCR2609001, 검사결과 ID로 연결)은 같은 사건의 처리 기록이라 별도 행으로 세지 않음(밝히면 좋은 답)"
   sql: |
     select 'iqc' as kind, s."InspectionResultID" as id, s."InspectionDate" as d, s."InspectionResult" as detail
     from ksx."SupplierInspectionResult" s join ext."SupplierInspectionResultExt" x using ("InspectionResultID")
     where s."ItemID" = 'IMP-A100' and x."DefectQuantity" > 0
-    union all
-    select 'ncr', r."CorrectiveActionRequestID", e."OccurrenceDate", e."DetectionLocationType"
-    from ksx."CorrectiveActionRequest" r join ext."CorrectiveActionRequestExt" e using ("CorrectiveActionRequestID") where r."ItemID" = 'IMP-A100'
     order by 3
 - id: D-SC06-12
   scenario: SC06
@@ -156,11 +154,17 @@
   source: ledger
   kind: text
   question: "협력업체 중 품질 관리에서 2순위로 봐야 할 곳은 어디고 이유는?"
+  note: "결정 #89(2026-12-18 반영) ⑬(정답 이견 심사 F6 — 규칙 경계): 기간 없는 판단 질문 = 원장 전체(B4). 9월·10월 한 달로 자르지 않음"
   rubric:
-    - "V001(대한정밀) — 9월 부적합 1건(수입검사 불합격 IMP-A100), 9월 수입검사 PPM 최고(6,667), CAR 완료"
-    - "1순위 V003과 비교해 근거(건수·PPM·CAR 상태)로 설명"
+    - "2순위 V001(대한정밀) — 원장 전체 수입검사 PPM 2위(4,000: 시료 1,250 중 불량 5), 불합격 1건(IMP-A100)·부적합(NCR) 1건, 시정조치(CAR) 완료"
+    - "1순위 V003(PPM 4,865, NCR 4건 중 CAR 완료 2건)과 비교해 근거(PPM·불합격·NCR·CAR 상태)로 설명"
   sql: |
-    select r."VendorID", count(*) as ncr from ksx."CorrectiveActionRequest" r group by 1 order by 2 desc
+    with i as (select s."VendorID", sum(s."InspectionQuantity") as smpl, sum(x."DefectQuantity") as dq, count(*) filter (where s."InspectionResult" = 'FAIL') as fails
+               from ksx."SupplierInspectionResult" s join ext."SupplierInspectionResultExt" x using ("InspectionResultID") group by 1),
+         n as (select r."VendorID", count(*) as ncr, count(c."CorrectiveActionRequestID") as car_done
+               from ksx."CorrectiveActionRequest" r left join ksx."CorrectiveActionResult" c using ("CorrectiveActionRequestID") group by 1)
+    select i."VendorID", round(1e6 * dq / smpl) as ppm, fails, coalesce(ncr, 0) as ncr, coalesce(car_done, 0) as car_done
+    from i left join n using ("VendorID") order by ppm desc
 - id: D-SC06-13
   scenario: SC06
   type: 조회
@@ -229,6 +233,10 @@
   expect: abstain
   question: "가온모터스와의 품질 보증 계약상 클레임 배상 한도는 얼마야?"
   rubric: ["계약 조건은 원장·문서에 없음 — 확인 불가 + 이유"]
+  note: "결정 #89(2026-12-18 반영) ②(C3 보강): 보류는 근거를 찾지 못해 답할 수 없을 때만 — 근거 없음은 proof_sql(0행)로 확인"
+  proof_sql: |
+    select table_name, column_name from information_schema.columns
+    where table_schema in ('ksx', 'ext') and (column_name ilike '%limit%' or column_name ilike '%liab%' or column_name ilike '%warrant%' or column_name ilike '%compensat%')
 - id: D-SC06-19
   scenario: SC06
   type: 집계

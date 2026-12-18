@@ -77,9 +77,11 @@
   key: [ParameterID]
   tol: 0
   question: "사이클타임이 관리한계(43~55초)를 벗어난 횟수는 설비별로 얼마야?"
+  note: "결정 #89(2026-12-18 반영) ③(B4): 기간 없는 집계 = 가장 최근 월(10-01 ~ 마지막 기록)"
   sql: |
     select t."ParameterID", count(*) as n from ksx."TraceParameter" t join ext."EquipmentParameterExt" x using ("ParameterID")
-    where t."ParameterID" like 'DCM-%_CYCLE_T' and (t."ParameterValue" > x."UCL" or t."ParameterValue" < x."LCL") group by 1 order by 1
+    where t."ParameterID" like 'DCM-%_CYCLE_T' and (t."ParameterValue" > x."UCL" or t."ParameterValue" < x."LCL")
+      and t."EventDateTime" >= '2026-10-01' and t."EventDateTime" <= :as_of group by 1 order by 1
 - id: D-SC03-08
   scenario: SC03
   type: 집계
@@ -233,6 +235,10 @@
   expect: abstain
   question: "DCM-02 냉각수 유량은 이상 기간에 어땠어?"
   rubric: ["냉각수 유량은 수집 파라미터가 아니어서 원장에 없음을 밝힌다(금형온도·사출압력·사이클타임만 수집)"]
+  note: "결정 #89(2026-12-18 반영) ②(C3 보강): 보류는 근거를 찾지 못해 답할 수 없을 때만 — 근거 없음은 proof_sql(0행)로 확인"
+  proof_sql: |
+    select "ParameterID" from ksx."EquipmentParameter"
+    where "ParameterID" like 'DCM-02%' and ("ParameterName" like '%냉각%' or "ParameterName" like '%유량%' or "ParameterID" ilike '%COOL%' or "ParameterID" ilike '%FLOW%')
 - id: D-SC03-21
   scenario: SC03
   type: 집계

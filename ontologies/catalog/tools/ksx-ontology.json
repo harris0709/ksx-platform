@@ -83,6 +83,7 @@
        "impix:InventorySnapshot",
        "impix:LotInventory",
        "impix:QualityCost",
+       "impix:Scrap",
        "impix:StandardCost"
       ]
      }

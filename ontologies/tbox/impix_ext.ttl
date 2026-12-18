@@ -34,6 +34,10 @@ impix:LotInventory a owl:Class ; rdfs:subClassOf ksx:Noun ;
     rdfs:label "로트별재고"@ko, "LotInventory"@en ;
     skos:definition "창고·품목의 현재고를 로트와 입고일 단위로 나눈 재고를 의미한다. 재고 경과일(장기 체화)·선입선출 판단의 근거가 된다."@ko ;
     ksx:businessArea "재고관리(확장)"@ko ; ksx:physicalTable "ext.LotInventory" .
+impix:Scrap a owl:Class ; rdfs:subClassOf ksx:Noun ;
+    rdfs:label "폐기"@ko, "Scrap"@en ;
+    skos:definition "공정에서 불량으로 판정된 제품·반제품을 폐기 처리한 기록(폐기일·공정·품목·로트·불량유형·수량·금액)을 의미한다. 불량 수량은 생산품질실적에 있고, 폐기는 그 불량품의 처분 거래다."@ko ;
+    ksx:businessArea "품질관리(확장)"@ko ; ksx:physicalTable "ext.Scrap" .
 
 ### 확장 속성(표준 공유 속성은 Core 정의를 그대로 쓰고 여기서 다시 선언하지 않는다)
 impix:standardCostID a owl:DatatypeProperty ; rdfs:range xsd:string ;
@@ -111,6 +115,21 @@ impix:sourceDocumentReference a owl:DatatypeProperty ; rdfs:range xsd:string ;
 impix:inventorySnapshotDate a owl:DatatypeProperty ; rdfs:range xsd:date ;
     rdfs:label "재고기준일"@ko, "InventorySnapshotDate"@en ;
     ksx:sourceAttribute "InventorySnapshotDate" .
+impix:scrapID a owl:DatatypeProperty ; rdfs:range xsd:string ;
+    rdfs:label "폐기식별자"@ko, "ScrapID"@en ;
+    ksx:sourceAttribute "ScrapID" .
+impix:scrapDate a owl:DatatypeProperty ; rdfs:range xsd:date ;
+    rdfs:label "폐기일"@ko, "ScrapDate"@en ;
+    ksx:sourceAttribute "ScrapDate" .
+impix:scrapQuantity a owl:DatatypeProperty ; rdfs:range xsd:decimal ;
+    rdfs:label "폐기수량"@ko, "ScrapQuantity"@en ;
+    ksx:sourceAttribute "ScrapQuantity" .
+impix:scrapUnitCostAmount a owl:DatatypeProperty ; rdfs:range xsd:decimal ;
+    rdfs:label "폐기단위원가"@ko, "ScrapUnitCostAmount"@en ;
+    ksx:sourceAttribute "ScrapUnitCostAmount" .
+impix:scrapAmount a owl:DatatypeProperty ; rdfs:range xsd:decimal ;
+    rdfs:label "폐기금액"@ko, "ScrapAmount"@en ;
+    ksx:sourceAttribute "ScrapAmount" .
 impix:salesPlanType a owl:ObjectProperty ; rdfs:range skos:Concept ; ksx:codeGroup "SalesPlanType" ;
     rdfs:label "판매계획유형"@ko, "SalesPlanType"@en ;
     ksx:sourceAttribute "SalesPlanType" .

@@ -219,6 +219,8 @@ def table_schemas(bare: str) -> set[str]:
     """FROM·JOIN 뒤 테이블의 스키마 이름. 함수 안의 FROM(EXTRACT(EPOCH FROM r."RunTime") · SUBSTRING(x FROM 2) · TRIM(… FROM x))은
     테이블 참조가 아니다 — 3회차 Q-SC02-05: 별칭 r을 스키마로 보고 거절(scope_denied ['r'])."""
     nofn = re.sub(r'\b(extract|substring|trim|overlay)\s*\(([^()]*?)\bfrom\b', r'\1(\2,', bare, flags=re.I)
+    # 결정 #94: 'IS [NOT] DISTINCT FROM 별칭.열'의 FROM도 테이블 참조가 아니다 — 12-17 Claude D-SC02-14 별칭 p·po를 스키마로 보고 거절
+    nofn = re.sub(r'\bdistinct\s+from\b', 'distinct_from', nofn, flags=re.I)
     return {m.group(1).lower() for m in re.finditer(r'\b(?:from|join)\s+"?([A-Za-z_]\w*)"?\s*\.', nofn, re.I)}
 
 

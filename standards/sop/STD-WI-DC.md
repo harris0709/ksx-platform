@@ -21,6 +21,7 @@ kpis:
 rules:
 - R-020
 - R-021
+- R-023
 params:
 - name: mold_temp_spec
   default: 180~240

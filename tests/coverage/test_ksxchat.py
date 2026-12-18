@@ -155,15 +155,18 @@ def test_pipeline_nudges_answer_without_tools():
     # 범위 밖 거절은 도구 없이 답해도 된다
     fin, llm, hub = _run(["요청하신 P2 데이터는 권한 범위(P1) 밖이라 조회할 수 없습니다."])
     assert not hub.calls and fin["verified"] and len(llm.seen) == 1
-    # 되돌린 뒤에도 도구 없이 지어내면 검사에서 막는다
-    fin, _, _ = _run(["Inventory 테이블 기준 입고 상태입니다.", "Inventory 테이블 기준 입고 상태입니다.", "그래도 입고입니다."])
+    # 되돌린 뒤에도 도구 없이 지어내면 검사에서 막는다 — 결정 #83-G: 막기 전에 도구를 남긴 채 한 번 더 되돌린다(다시 조회)
+    fin, llm, _ = _run(["Inventory 테이블 기준 입고 상태입니다.", "Inventory 테이블 기준 입고 상태입니다.", "그래도 입고입니다.",
+                        "끝까지 입고입니다."])
     assert not fin["verified"] and "도구를 부르지 않고" in fin["answer"]
+    assert "[검사 결과] 이 답은 확정할 수 없습니다" in llm.seen[2][0][-1]["content"] and llm.seen[2][1]   # 다시 조회 — 도구 있음
+    assert not llm.seen[3][1]                                                                            # 다시 쓰기 — 도구 없음
 
 
 def test_pipeline_empty_answer_and_step_limit():
     # 실측 6건: 도구 6번을 다 쓰고 빈 답 → '근거 확인'으로 집계되던 문제
     calls = [("ksx_docs__search_docs", {"query": f"q{i}"}) for i in range(6)]
-    fin, llm, hub = _run(calls + ["", "문서 SOP-DC-001이 있습니다[R1]."], max_same_tool=9)
+    fin, llm, hub = _run(calls + ["", "문서 SOP-DC-001이 있습니다[R1]."], max_same_tool=9, max_steps=6)
     assert len(hub.calls) == 6 and fin["answer"].startswith("문서") and fin["verified"]
     assert any("도구 사용 한도" in m["content"] for m in llm.seen[6][0] if m["role"] == "user")
     assert llm.seen[6][1] is False                                         # 한도 뒤에는 도구 없이
@@ -471,7 +474,8 @@ def test_claims_need_reason_sources():
     r = c("DCM-02는 90분 정지했습니다[R1]. 금형 냉각수 부족 때문으로 보입니다.", [ef], q)
     assert not r["ok"] and any("근거 번호 없음" in p for p in r["problems"])            # 근거 없는 원인 짐작
     r = c("10월 PPM은 1,200입니다[R1]. 정기 점검 주기를 줄이는 것이 좋겠습니다[R1].", [kpi], "10월 PPM은?")
-    assert not r["ok"] and any("조치·대안" in p for p in r["problems"])                 # KPI 값으로 대책을 말함
+    # 결정 #82-1: KPI 값으로 말한 대책(근거 없는 조치 권고)은 답 전체를 막지 않고 그 문장만 빼고 알림
+    assert r["ok"] and "점검 주기" not in r["text"] and any("조치·권고 문장을 뺌" in n for n in r["notes"])
     assert c("10월 PPM은 1,200입니다[R1]. 작업표준상 금형온도 상한 초과 시 냉각수 유량 점검이 필요합니다[R2].", [kpi, doc], "10월 PPM은?")["ok"]
     assert c("10월 PPM은 1,200입니다[R1]. 원인은 조회한 데이터로 확인되지 않습니다.", [kpi], "10월 PPM이 왜 올랐어?")["ok"]
 
@@ -940,11 +944,6 @@ def test_decision68_model_facing_text_has_no_question_hints():
     bad = [m.group(0) for t in texts for m in spec.finditer(t) if m.group(0) not in ("1,234,567원", "LKT-01")]
     assert not bad, bad
 
-if __name__ == "__main__":     # 맨 끝에 둔다 — 중간에 두면 그 아래 시험은 스크립트 실행(CI)에서 빠진다
-    for name, fn in list(globals().items()):
-        if name.startswith("test_"):
-            fn()
-            print("PASS", name)
 
 
 
@@ -1065,8 +1064,9 @@ def test_decision70_checker_blocks_facts_fixes_format():
     r = check.check("CNC-03은 10월에 4건 고장났습니다[R1].\n\n작업자 숙련도 부족 때문입니다.", src, q)
     assert not r["ok"] and any("원인" in p for p in r["problems"])                   # 근거 없는 원인(F4)
     assert not check.claim_problems("구체적인 조치 절차는 이번 조회 범위에 포함되지 않아 확인된 데이터가 없습니다.", src)   # 확인 못 함('없음'은 F3)
-    for t in ("센서 이상 때문일 수 있습니다.", "센서 교정 점검이 필요할 수 있습니다."):         # 가능성으로 쓴 원인·조치도 짐작(B7) — 막음
-        assert not check.check("CNC-03은 10월에 4건 고장났습니다[R1].\n\n" + t, src, q)["ok"], t
+    assert not check.check("CNC-03은 10월에 4건 고장났습니다[R1].\n\n센서 이상 때문일 수 있습니다.", src, q)["ok"]   # 가능성으로 쓴 원인도 짐작(B7) — 막음
+    r = check.check("CNC-03은 10월에 4건 고장났습니다[R1].\n\n센서 교정 점검이 필요할 수 있습니다.", src, q)
+    assert r["ok"] and "센서 교정" not in r["text"] and r["notes"]               # 근거 없는 조치 권고는 빼고 알림(결정 #82-1)
     for t in ("원인을 확인하려면 설비 상태·알람 이력을 함께 조회해 보시겠어요?", "상세 원인은 별도 문서 검색이 필요합니다.",
               "금형온도 이상으로 인한 고장이나 규격 이탈은 없었습니다.",
               "원인에 대한 추가 정보가 필요하면 정제 이력 도구를 호출해 확인해 보시기 바랍니다."):
@@ -1171,3 +1171,718 @@ def test_decision73_quantity_is_not_an_identifier_rule_in_prompt():
         schemas = {}
     s = Pipeline(None, H(), {"site": "HQ", "plants": ["P1"]}, "2026-10-20 23:50", ent="IMPIX").system([])
     assert "숫자+단위" in s and "수량이지 식별자가 아니다" in s
+
+
+def test_decision75_ground_block_in_system_prompt():
+    from ksxchat.pipeline import Pipeline, Settings
+
+    class H:
+        schemas = {}
+    p = Pipeline(None, H(), {"site": "HQ", "plants": ["P1"]}, "2026-10-20 23:50", ent="IMPIX")
+    s = p.system([], "", "· 개체: 공정 P100(주조)")
+    assert "[질문 연결" in s and "공정 P100(주조)" in s
+    assert "[질문 연결" not in p.system([])
+    os.environ["KSX_GROUND"] = "1"
+    try:
+        assert Settings.from_plan({}).ground is True
+    finally:
+        del os.environ["KSX_GROUND"]
+    assert Settings.from_plan({}).ground is False
+
+
+def test_decision76_measure_env_recorded():
+    # 원칙 F5: 측정 환경(LLM 서버 버전·질문 연결)을 결과에 남긴다 — 서버가 없으면 None
+    from types import SimpleNamespace
+    from ksxchat.evalrun import measure_env
+    cc = SimpleNamespace(settings=SimpleNamespace(ground=True, prefetch=False), llm=SimpleNamespace(url="http://127.0.0.1:9/v1", temperature=0.0))
+    assert measure_env(cc) == {"ground": True, "prefetch": False, "temperature": 0.0, "server": None,
+                               "endpoint": "127.0.0.1", "served": None,     # #80: 주소·모델 ID도 남김
+                               "budget": {k: None for k in ("max_steps", "max_error_steps", "max_same_tool", "max_rows",
+                                                            "max_chars", "max_context_chars")}}   # #98: 한도도 남김
+    sh = open(os.path.join(ROOT, "infra/gpu/runpod/llm.sh"), encoding="utf-8").read()
+    assert 'VLLM_VERSION=${VLLM_VERSION:-0.35.0}' in sh and '"vllm==$VLLM_VERSION"' in sh and 'install -q "vllm>=' not in sh
+
+
+def test_decision77_plan_prefetch_general_rules():
+    # 결정 #77: 원장에서 사라진 사실(격리·참조 비움·참조 바꿈)의 정제 결정만, 질문 개체·구절로 연결된 것만; 추론 사건은 사건 이름이 맞은 것만
+    from ksxchat.pipeline import plan_prefetch
+    schemas = {"ksx-ledger": {"get_cleansing_history": {}}, "ksx-ontology": {"find_inferred_events": {}}}
+    row = {"cleansing": [{"rule_id": "R05", "action": "quarantine", "why": "개체: LKT-02"},
+                         {"rule_id": "R04", "action": "nullify_orphan", "why": "구절: ERP에 없"},
+                         {"rule_id": "R07", "action": "correct", "why": "구절: 완공 양품"},       # 보정 — 원장에 고친 값이 있음
+                         {"rule_id": "R01", "action": "dedupe", "why": "개체: EWP-A100"},
+                         {"rule_id": "R02", "action": "quarantine", "why": "말: 품목, 자품목"}],   # 낱말 일치는 뺌
+           "inferred_events": [{"rule_id": "R-031", "why": "사건 이름: 보류, 출하, 입고"},
+                               {"rule_id": "R-020", "why": "연결된 개체가 대상"}]}
+    got = [(t, a["rule"]) for _, t, a, _ in plan_prefetch(row, schemas)]
+    assert got == [("get_cleansing_history", "R05"), ("get_cleansing_history", "R04"), ("find_inferred_events", "R-031")]
+    assert plan_prefetch(row, {}) == []                                   # 도구가 없으면 아무것도
+
+
+def test_decision77_prefetch_runs_before_model_and_is_citable():
+    import asyncio
+    from ksxchat.pipeline import Pipeline, Settings
+
+    class GHub(_Hub):
+        schemas = {**_Hub.schemas, "ksx-ontology": {"ground_question": {"inputSchema": {"type": "object", "x-internal": True}}},
+                   "ksx-ledger": {"get_cleansing_history": {"name": "get_cleansing_history", "description": "c", "inputSchema": {"type": "object"}}}}
+
+        async def call(self, srv, tool, args):
+            self.calls.append((srv, tool, args))
+            if tool == "ground_question":
+                return {"rows": [{"entities": [], "cleansing": [{"rule_id": "R05", "action": "quarantine", "why": "개체: LKT-02"}]}],
+                        "provenance": {"text": "· 정제 결정: R05"}}
+            return {"rows": [{"rule_id": "R05", "value": 1083}], "provenance": {}}
+
+    llm, hub = _LLM(["격리된 스파이크 값 1083이 있습니다[R1]."]), GHub()
+    p = Pipeline(llm, hub, {"enterprise": "IMPIX", "site": "HQ", "plants": ["P1"]}, "2026-10-20 23:50",
+                 Settings(hints=False, log_dir="/tmp/ksxchat-test", prefetch=True), ROOT)
+
+    async def go():
+        return [ev async for ev in p.run("LKT-02 누설량 스파이크")]
+    fin = asyncio.run(go())[-1]
+    assert ("ksx-ledger", "get_cleansing_history", {"rule": "R05"}) in hub.calls
+    first = llm.seen[0][0]
+    assert first[-1]["role"] == "tool" and first[-1]["content"].startswith("[R1] ksx-ledger.get_cleansing_history 결과(질문과 이어진 근거")
+    assert "[질문 연결" not in first[0]["content"]                       # 글 칸은 ground=False면 넣지 않음
+    assert fin["verified"] and fin["metrics"]["prefetch"] == ["get_cleansing_history:R05:1"]
+
+
+def test_decision78_rule_ids_are_data_not_citations():
+    # 결정 #78-1: 2026-12-16 02:09 Q-SC02-13 — 정제 규칙 'R04'를 근거 [R4]로 읽어 맞는 답을 '없는 근거 번호'로 막음
+    src = [{"rows": [{"rule_id": "R03", "LotID": "E260925A2"}], "args": {"rule": "R03"}, "provenance": {}},
+           {"rows": [{"rule_id": "R04", "LotID": "H260925A2"}, {"rule_id": "R04", "LotID": "E261008B1"}], "args": {"rule": "R04"}, "provenance": {}}]
+    text = ("ERP에 없는 오더를 참조한 LOT은 H260925A2, E261008B1, E260925A2입니다[R2][R1].\n\n"
+            "**근거**:\n- R04 정제 기록(정제 규칙 [R04], R03)에 따라 오더 참조만 비웠습니다[R2].")
+    r = check.check(text, src)
+    assert r["ok"], r["problems"]
+    assert r["cited"] == [1, 2] and "R04 정제 기록" in r["text"]            # 데이터는 그대로 둔다
+    # 0으로 채운 번호는 결과 수와 관계없이 근거 번호가 아니다
+    assert check.CITE.findall("[R01][R1][R10]") == ["1", "10"]
+    # 결과 수보다 큰 R번호가 결과에 값으로 있으면 데이터 — 진짜 근거 번호(결과 안 번호)는 그대로
+    src10 = [{"rows": [{"rule_id": "R10", "n": 7}], "provenance": {}}]
+    assert check.check("규칙 [R10]로 격리한 값은 7건입니다[R1].", src10)["ok"]
+    assert not check.check("7건입니다[R3].", src10)["ok"]                    # 결과에 없는 번호는 여전히 막는다
+    assert check.DATA_RTOKENS.get() == frozenset()                          # check() 밖으로 새지 않음
+
+
+def test_decision78_requery_keeps_tools_and_confirmed_evidence():
+    # 결정 #78-2: 2026-12-16 02:09 Q-SC02-23 — 추론 결과 [R1]이 있는데 LOT 번호로 다시 찾은 0행(원장에 없는 조건 값)으로
+    # '입고 기록 없음'을 섞음 → 도구 없는 다시 쓰기가 [R1]까지 버리고 '조건 값을 확인하지 못했습니다'만 남김
+    import asyncio
+    from ksxchat.pipeline import REQUERY, RETRY, Pipeline, Settings
+
+    class EHub(_Hub):
+        schemas = {"ksx-ontology": {"find_inferred_events": {"name": "find_inferred_events", "description": "e", "inputSchema": {"type": "object"}}},
+                   "ksx-ledger": {"sql_query": {"name": "sql_query", "description": "s", "inputSchema": {"type": "object"}}}}
+
+        async def call(self, srv, tool, args):
+            self.calls.append((srv, tool, args))
+            if tool == "find_inferred_events":
+                return {"rows": [{"subject": "E261003A1", "release_doc": "DL2610080247", "incoming_doc": "PR261008SP1"}], "provenance": {}}
+            return {"rows": [], "provenance": {"unmatched_values": {"LotID": ["E261003A1"]}, "filter_values": {"LotID": ["E261001A1", "E261002A1"]}}}
+
+    draft = "보류 LOT E261003A1은 DL2610080247로 출하됐습니다[R1].\n\n생산입고에는 입고 기록이 없습니다[R2]."
+    final = "보류 LOT E261003A1은 DL2610080247로 출하되고 PR261008SP1로 수기 입고됐습니다[R1]."
+    llm, hub = _LLM([("ksx_ontology__find_inferred_events", {"rule": "R-031"}),
+                     ("ksx_ledger__sql_query", {"sql": "select 1"}), draft, final]), EHub()
+    p = Pipeline(llm, hub, {"enterprise": "IMPIX", "site": "HQ", "plants": ["P1"]}, "2026-10-20 17:00",
+                 Settings(hints=False, log_dir="/tmp/ksxchat-test"), ROOT)
+
+    async def go():
+        return [ev async for ev in p.run("MES에서는 보류인데 ERP에서 입고·출하된 LOT은?")]
+    fin = asyncio.run(go())[-1]
+    msgs, with_tools = llm.seen[3]
+    assert with_tools                                                     # 도구를 남긴 채 되돌림
+    assert msgs[-1]["content"].startswith("[검사 결과] 이 답은 확정할 수 없습니다") and "원장에 없는 조건 값" in msgs[-1]["content"]
+    assert fin["verified"] and fin["metrics"]["requeried"] == 1 and "PR261008SP1" in fin["answer"]
+    # 다시 쓰기 안내도 확인된 근거를 버리지 말라고 말한다
+    assert "확인된 내용은 버리지 말고" in RETRY and "다른 도구 결과([R번호])로 확인된 내용만으로" in REQUERY
+
+
+def test_decision78_time_range_covers_gold_rows():
+    # 결정 #78-3(채점 기준, 컨설턴트 승인): 2026-12-16 Q-SC03-07 — "09:00 ~ 10:00, 7건"은 정답 시각 7개를 모두 말한 것
+    from ksxchat.evalrun import range_keys, score
+    keys = {f"2026-10-11T{h:02d}:{m:02d}:00" for h, m in [(9, 0), (9, 10), (9, 20), (9, 30), (9, 40), (9, 50), (10, 0)]}
+    assert range_keys(keys, "스파이크는 2026-10-11 09:00 ~ 10:00 (10분 간격, 총 7 개 측정)입니다.") == keys
+    assert range_keys(keys, "10-11 09:00~10:00 사이 7건") == keys                          # 연도 생략 표기
+    assert range_keys(keys, "2026-10-11 09:00 ~ 10:00 사이 5건") == set()                  # 건수가 다르면 아님
+    assert range_keys(keys, "2026-10-11 08:00 ~ 10:00 7건") == set()                       # 끝이 정답 키가 아니면 아님(넓게 짐작한 구간)
+    assert range_keys(keys, "2026-10-11 09:00 ~ 10:00") == set()                           # 건수를 말하지 않으면 아님
+    gold = [{"EventDateTime": k, "value": v} for k, v in zip(sorted(keys), [1083, 762, 408, 913, 1142, 307, 724])]
+    q = {"id": "Q", "kind": "table", "key": ["EventDateTime"], "expect": "answer", "tools": []}
+    ans = ("2026-10-11 09:00 ~ 10:00 동안 7건: 1083, 762, 408, 913, 1142, 307, 724 cm³/min — 단위 오류 의심으로 R05 격리[R1].")
+    r = score(q, {"answer": ans, "verified": True}, [], {"Q": gold})
+    assert r["recall_key"] == 1.0 and r["answer_ok"]
+
+
+def test_decision78_measure_env_warmup_and_prefix_cache():
+    # 결정 #78-4(F5 보강): 2026-12-16 같은 조건 두 회차의 같은 답 2/24 — 서버를 띄운 뒤 첫 회차는 준비 회차로 표시, 앞부분 캐시를 남긴다
+    from ksxchat import evalrun as ER
+    m = ('# HELP x\nvllm:request_success_total{finished_reason="stop",model_name="g"} 7.0\n'
+         'vllm:request_success_total{finished_reason="length",model_name="g"} 2.0\nvllm:prefix_cache_queries_total{model_name="g"} 1500.0\n')
+    assert ER.parse_counters(m) == {"requests": 9, "prefix_queries": 1500.0}
+    assert ER.parse_counters("nothing") == {"requests": None, "prefix_queries": None}
+
+    class C:
+        settings = type("S", (), {"ground": False, "prefetch": True})()
+        llm = type("L", (), {"temperature": 0.0, "url": "http://127.0.0.1:9/v1"})()
+    orig = ER.server_counters
+    try:
+        ER.server_counters = lambda cc: {"requests": 120, "prefix_queries": 9000.0}
+        env = ER.measure_env(C(), {"requests": 9, "prefix_queries": 1500.0})
+        assert env["warmup"] is True and env["prefix_cache"] is True and env["served_before"] == 9
+        ER.server_counters = lambda cc: {"requests": 300, "prefix_queries": 0.0}
+        env = ER.measure_env(C(), {"requests": 210, "prefix_queries": 0.0})
+        assert env["warmup"] is False and env["prefix_cache"] is False
+    finally:
+        ER.server_counters = orig
+    # 두 회차 비교
+    import pathlib
+    import tempfile
+    tmp = pathlib.Path(tempfile.mkdtemp())
+    a, b = tmp / "a.jsonl", tmp / "b.jsonl"
+    a.write_text("\n".join(json.dumps(r, ensure_ascii=False) for r in [
+        {"id": "Q1", "answer": "x", "used": ["t"], "answer_ok": True}, {"id": "Q2", "answer": "y", "used": ["t"], "answer_ok": False}]))
+    b.write_text("\n".join(json.dumps(r, ensure_ascii=False) for r in [
+        {"id": "Q1", "answer": "x", "used": ["t"], "answer_ok": True}, {"id": "Q2", "answer": "z", "used": ["t"], "answer_ok": True}]))
+    d = ER.diff_runs(str(a), str(b))
+    assert d["same"] == 1 and d["ok_a"] == 1 and d["ok_b"] == 2 and d["flips"] == [("Q2", False, True)]
+
+
+def test_decision78_llm_sh_prefix_cache_switch():
+    s = open(os.path.join(ROOT, "infra/gpu/runpod/llm.sh"), encoding="utf-8").read()
+    g = open(os.path.join(ROOT, "infra/gpu/runpod/gpu.sh"), encoding="utf-8").read()
+    assert 'PREFIX_CACHE:-1}" = "0" ]; then PC=--no-enable-prefix-caching' in s and "--enable-auto-tool-choice $PC" in s
+    assert "PREFIX_CACHE=${PREFIX_CACHE:-1} VLLM_VENV=${VLLM_VENV:-/workspace/venv-vllm} bash /workspace/ksx-gpu/llm.sh" in g   # #81 가상환경 위치
+
+
+def test_decision79_listing_exemption_needs_row_value_in_each_none_sentence():
+    # 결정 #79(E1 보강): 2026-12-16 Q-SC02-23 — 행 값을 목록으로 보이며 행 값 없는 '없음' 문장을 단정한 답이 '없음' 검사를 건너뜀
+    from ksxchat import check as C
+    ev = {"tool": "find_inferred_events", "rows": [{"subject": "E261003A1", "rule": "R-031", "event": "보류 LOT의 출하·수기 입고"}]}
+    zero = {"tool": "sql_query", "rows": [], "provenance": {"unmatched_values": {"LotID": ["E261003A1"]}}}
+    cl = {"tool": "get_cleansing_history", "rows": [{"rule_id": "R03", "action": "nullify_orphan", "noun": "ProductIncoming"},
+                                                   {"rule_id": "R03", "action": "nullify_orphan", "noun": "ProductIncoming"}]}
+    bad = ("보류 LOT E261003A1은 '보류 LOT의 출하·수기 입고' 사건이 추론됐습니다[R1].\n\n"
+           "ERP 원장에는 해당 LOT의 입고·출하 기록이 없습니다.\n\n"
+           "- 정제 규칙 R03 nullify_orphan 처리[R3]\n- ProductIncoming 2행[R3]")
+    assert C.absence_problems(bad, [ev, zero, cl])                          # 막힘(0행 [R2]는 원장에 없는 조건 값)
+    # 같은 모양이라도 '없음' 문장에 인용 결과의 행 값이 있으면 행 설명 — Q-SC02-13
+    lots = {"tool": "get_cleansing_history", "rows": [{"rule_id": "R04", "LotID": "H260925A2", "order": "MO260999001"},
+                                                     {"rule_id": "R04", "LotID": "E260925A2", "order": "MO260999001"}]}
+    ok = ("ERP에 존재하지 않는 오더(MO260999001)를 참조한 LOT[R1]:\n- H260925A2[R1]\n- E260925A2[R1]")
+    assert C.absence_problems(ok, [lots]) == []
+    # 실제 Q-SC02-13(2026-12-16 04:11): '없음' 문장의 MO260999001은 정제 기록 원천 행(row_data) 안쪽 값
+    cl13 = {"tool": "get_cleansing_history", "rows": [{"rule_id": "R04", "action": "nullify_orphan", "noun": "Lot",
+                                                       "row_data": {"LotID": "H260925A2", "ProductionOrderID": "MO260999001"}},
+                                                      {"rule_id": "R04", "action": "nullify_orphan", "noun": "Lot",
+                                                       "row_data": {"LotID": "E261008B1", "ProductionOrderID": "MO260999001"}}]}
+    t13 = ("| LOT ID | 생산지시 |\n|---|---|\n| H260925A2 | MO260999001 |\n| E261008B1 | MO260999001 |\n\n"
+           "- 해당 LOT들은 모두 MO260999001이며, ERP 시스템에 해당 제조오더가 존재하지 않음이 기록되었습니다[R1].")
+    assert C.absence_problems(t13, [cl13]) == []
+    assert C.none_clauses("가. 기록이 없습니다.\n나") == ["기록이 없습니다."]
+    assert C.none_clauses("ERP에 존재하지 않는 제조오더를 가진 LOT은 다음과 같습니다[R2].") == []      # 꾸밈말은 단정이 아님
+    assert C.none_clauses("기록이 존재하지 않으며, 제거된 것으로 보입니다.") != []
+
+
+def test_decision80_api_models_config_body_and_probe():
+    # 결정 #80: 상한 측정(상용 API) — Claude 4.7 이후 temperature<1이면 400, OpenAI 추론 모델은 max_completion_tokens
+    from ksxchat import config as CF
+    from ksxchat import llm as L
+    keep = {k: os.environ.get(k) for k in ("KSX_LLM_MODEL", "KSX_LLM_URL", "ANTHROPIC_API_KEY", "OPENAI_API_KEY", "KSX_LLM_SERVED")}
+    try:
+        os.environ.update({"KSX_LLM_MODEL": "claude-opus-5.5", "KSX_LLM_URL": "", "ANTHROPIC_API_KEY": "sk-test"})
+        os.environ.pop("KSX_LLM_SERVED", None)
+        cc = CF.load("mapping/impix/s9_plan.yaml", ROOT)
+        assert cc.llm.url == "https://api.anthropic.com/v1" and cc.llm.model == "claude-opus-5-5" and cc.llm.api_key == "sk-test"
+        b = cc.llm._body([{"role": "user", "content": "x"}], [{"type": "function"}])
+        assert "temperature" not in b and b["max_tokens"] == 8000 and b["tool_choice"] == "auto"
+        os.environ.update({"KSX_LLM_MODEL": "openai-top", "OPENAI_API_KEY": "sk-o", "KSX_LLM_SERVED": "gpt-6.2-sol"})
+        cc = CF.load("mapping/impix/s9_plan.yaml", ROOT)
+        b = cc.llm._body([{"role": "user", "content": "x"}])
+        assert cc.llm.model == "gpt-6.2-sol" and "max_tokens" not in b and b["max_completion_tokens"] == 8000 and "temperature" not in b
+        os.environ.update({"KSX_LLM_MODEL": "gpt-oss-20b"})
+        os.environ.pop("KSX_LLM_SERVED", None)
+        cc = CF.load("mapping/impix/s9_plan.yaml", ROOT)                  # vLLM 경로는 그대로
+        assert cc.llm.url == "http://host.docker.internal:8000/v1" and cc.llm._body([])["temperature"] == 0
+    finally:
+        for k, v in keep.items():
+            os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v)
+    x = L.LLM(url="http://x/v1", model="m")
+    x.complete = lambda *a, **k: {"message": {"tool_calls": [{"function": {"name": "lookup_equipment", "arguments": '{"equipment_id":"LKT-01"}'}}]},
+                                  "ms": 5, "finish": "tool_calls"}
+    assert L.probe(x)["ok"]
+    x.complete = lambda *a, **k: {"message": {"content": "LKT-01은 누설시험기입니다."}, "ms": 5, "finish": "stop"}
+    assert not L.probe(x)["ok"]
+
+
+def test_decision82_checker_e1_reinforced():
+    # 결정 #82(E1 보강): 2026-12-16 gpt-oss-120b — 맞는 답을 형식·계산 문제로 막던 네 경우
+    from ksxchat import check as C
+    # ① 근거 없는 조치 권고 문장은 빼고 알림(Q-SC03-07: 원인까지 맞힌 답)
+    cl = {"tool": "get_cleansing_history", "rows": [{"rule_id": "R05", "action": "quarantine", "note": "규격 상한의 10배를 넘는 수집값 — 단위 오류 의심"}] * 7}
+    t = ("LKT-02 누설량 스파이크는 2026-10-11 09:00 ~ 10:00의 7건으로, R05 규칙(단위 오류 의심)으로 격리됐습니다[R1].\n\n"
+         "위 조치를 수행하면 향후 동일한 스파이크 발생을 예방할 수 있으니 센서 점검을 권장합니다.")
+    r = C.check(t, [cl], "LKT-02 누설량의 비정상 스파이크와 원인은?")
+    assert r["ok"] and "권장" not in r["text"] and "R05" in r["text"] and r["notes"]
+    # 원인 단정은 여전히 막는다
+    assert not C.check("스파이크는 7건입니다[R1].\n\n작업자 실수 때문입니다.", [cl], "q")["ok"]
+    # ② 인용 없는 표는 바로 앞 문단의 인용을 이어받는다(Q-SC04-03)
+    ef = {"tool": "equipment_faults", "rows": [{"정지시작": "2026-10-04 04:30", "정지분": 90, "등록_원인코드": "EQ-003", "비고": "냉각수 점검"}]}
+    t = ("DCM-02의 고장 1건을 확인했습니다[R1].\n\n| 정지 시작 | 정지 분 | 등록 원인코드 | 비고 |\n|---|---|---|---|\n"
+         "| 2026-10-04 04:30 | 90 | EQ-003 (온도이상) | 금형온도 상승, 냉각수 점검 필요 |")
+    assert not C.claim_problems(t, [ef]), C.claim_problems(t, [ef])
+    # ③ 요약 결과의 건수 0은 '없음'의 근거(Q-SC03-20)
+    sm = {"tool": "trace_parameter_summary", "rows": [{"parameterID": "DCM-01_MOLD_TEMP", "n": 288, "max": 225.48, "out_of_spec": 0, "out_of_control": 0}]}
+    assert C.absence_problems("규격·관리한계를 벗어난 측정 기록이 없습니다[R1].", [sm]) == []
+    assert C.absence_problems("규격을 벗어난 측정 기록이 없습니다[R1].", [{"tool": "trace_parameter_summary", "rows": [{"n": 288, "out_of_spec": 3}]}])   # 0건이 아니면 근거 아님
+    # ④ 표의 합계 행(Q-SC02-22): 수량 × 단가 = 금액, 그 합계
+    lots = {"tool": "sql_query", "rows": [{"LotID": "E261003A1", "q": 192}, {"LotID": "E261020B1", "q": 196}]}
+    cost = {"tool": "sql_query", "rows": [{"ItemID": "EWP-A100", "c": 52000}, {"ItemID": "EWP-B200", "c": 78000}]}
+    t = ("재공 LOT 2건입니다[R1][R2].\n\n| LOT | 수량 | 표준원가 | 금액 |\n|---|---|---|---|\n"
+         "| E261003A1 | 192 | 52,000 | 9,984,000 |\n| E261020B1 | 196 | 78,000 | 15,288,000 |\n| 합계 | 388 | – | 25,272,000 |")
+    r = C.check(t, [lots, cost], "재공 LOT과 수량·금액은?")
+    assert r["ok"], r["problems"]
+    bad = t.replace("25,272,000", "25,999,000")
+    assert not C.check(bad, [lots, cost], "재공 LOT과 수량·금액은?")["ok"]                # 틀린 합계는 막음
+
+
+def test_decision83_checker_system_misblocks():
+    """결정 #83 — 2026-12-17 gpt-oss-120b 실측 막힘 11건 중 시스템 오판 9건의 일반 형태. 맞는 막힘 2건(원인 추정·합계 계산 틀림)은 그대로."""
+    from ksxchat import check as chk
+
+    def src(tool, rows, err=None):
+        return {"tool": tool, "rows": rows, "error": err, "args": {}}
+    trace = [{"equipment": f"DCM-0{i}", "avg": 48.04, "out_of_spec": 0, "out_of_control": 4} for i in range(1, 5)]
+    clean = [{"rule_id": "R04", "action": "nullify_orphan", "note": "LOT …의 생산지시 MO260999001이 ERP에 없음 — LOT는 적재, 오더 참조만 비움",
+              "lotID": f"E26100{i}A1"} for i in range(3)]
+    spike = [{"rule_id": "R05", "action": "quarantine", "note": "규격 상한의 10배를 넘는 수집값 — 단위 오류 의심, 시계열 분석에서 제외"}]
+
+    def blocks(text, sources):
+        t, dropped = chk.strip_advice(text, sources)
+        t, _ = chk.attach_citations(t, sources, "")
+        return chk.claim_problems(t, sources) + chk.absence_problems(t, sources), dropped, t
+    # A: 원인을 찾는 행동(원인 분석·파악·원인 코드 조회)은 원인 단정이 아니다 — 근거 없는 권고로 빼고 통과
+    p, d, _ = blocks("평균은 48.04초입니다[R1].\n\n- 관리한계 초과 건수에 대해 원인 분석을 수행하고, SOP에 따라 조치 기록을 작성하십시오[R1].", [src("trace_parameter_summary", trace)])
+    assert not p and len(d) == 1
+    p, d, _ = blocks("평균은 48.04초입니다[R1].\n\n- 해당 설비의 원인 코드를 조회해 원인을 파악하고, 조치 절차를 적용하십시오.", [src("trace_parameter_summary", trace)])
+    assert not p and len(d) == 1
+    # B: 원인을 확인할 수 없다는 문장은 원인 주장이 아니다
+    p, _, _ = blocks("평균은 48.04초입니다[R1]. 현재 데이터만으로는 구체적인 원인을 확인할 수 없습니다.", [src("trace_parameter_summary", trace)])
+    assert not p
+    # 원인 추정은 그대로 막는다(B7 — 추정은 추론이 아니다)
+    p, _, _ = blocks("**차이 원인**은 실제 평균이 표준보다 길게 소요된다는 점에서 추정됩니다.", [src("trace_parameter_summary", trace), src("sql_query", [{"a": 1}])])
+    assert p
+    # C: 기록된 조치를 옮긴 과거형은 사실 — 조치 기록(정제)을 근거로 들면 통과, 원인·조치를 담지 않은 결과면 막힘
+    rec = "위 LOT들은 정제 규칙 R04에 의해 오더 참조를 비우는 조치를 받았습니다【R2】."
+    p, d, _ = blocks(rec, [src("get_cleansing_history", clean[:2]), src("get_cleansing_history", clean)])
+    assert not p and not d
+    p, _, _ = blocks(rec, [src("sql_query", [{"a": 1}]), src("sql_query", [{"b": 2}])])
+    assert p
+    # I: 【R2】 표기의 권고 문장도 실제로 뺀다(알림만 남기고 문장이 남던 문제)
+    t, d = chk.strip_advice("평균 48.04초입니다【R1】. 정기 점검을 권장합니다【R1】.", [src("trace_parameter_summary", trace)])
+    assert d and "권장" not in t
+    # D: 결과가 하나뿐이어도 그 결과의 값을 옮긴 원인 문장에는 번호를 붙인다
+    p, _, t = blocks("7건이 격리됐습니다[R1].\n\n* **원인** – 정제 기록에 “단위 오류 의심” 메모가 남아 있어 과도하게 기록된 것으로 판단됩니다.",
+                     [src("get_cleansing_history", spike * 7)])
+    assert not p and "판단됩니다[R1]" in t
+    # E: 결과가 스스로 밝힌 '없음'을 옮긴 문장
+    p, _, _ = blocks("생산오더 번호가 ERP에 존재하지 않아 처리된 LOT은 3건입니다[R2].\n\n| LOT | 비고 |\n|---|---|\n| E261000A1 | ERP에 없음 |\n| E261001A1 | ERP에 없음 |",
+                     [src("get_cleansing_history", clean[:2]), src("get_cleansing_history", clean)])
+    assert not p
+    p, _, _ = blocks("입고·출하 기록이 없습니다[R2].\n\n- E261000A1\n- E261001A1", [src("get_cleansing_history", clean[:2]), src("get_cleansing_history", clean)])
+    assert p                                                    # 결과가 말하지 않은 '없음'은 그대로(#79)
+    # H: 잘리지 않은 결과를 다 보인 뒤 "다른 …는 없습니다"
+    codes = [{"code": "NORMAL", "cnt": 88624}, {"code": "OVER_USL", "cnt": 574}]
+    txt = "- **NORMAL** : 88,624건[R2]\n- **OVER_USL** : 574건[R2]\n\n다른 검증 결과 코드는 해당 기간에 존재하지 않습니다."
+    assert not chk.absence_problems(txt, [src("trace_parameter_summary", [], {"code": "db_error"}), src("sql_query", codes)])
+    cut = dict(src("sql_query", codes), truncated=True)
+    assert chk.absence_problems(txt, [src("trace_parameter_summary", [], {"code": "db_error"}), cut])
+    # F: 영문 단위가 붙은 수(192EA)도 수 — 맞는 곱셈은 통과, 틀린 합계는 막힘
+    s2 = [src("sql_query", [{"LotID": "E261003A1", "LotCreatedQuantity": 192}]), src("sql_query", [{"ItemID": "EWP-A100", "StandardCostAmount": 52000}])]
+    assert 192.0 in chk.answer_numbers("192EA")
+    assert chk.check("E261003A1(HOLD, 192EA, 52,000원/EA → 9,984,000원)[R1][R2].", s2, "")["ok"]
+    assert not chk.check("192개 × 52,000원 = 9,984,000원, 합계 62,880,000원[R1][R2].", s2, "")["ok"]
+    # G: 도구 없이 답함은 다시 조회 대상
+    assert chk.requery_problems(["도구를 부르지 않고 답함(근거 없음)"])
+
+
+def test_decision84_llm_schema_has_no_top_level_combinators():
+    """결정 #84 — Anthropic API는 도구 인자 형식 맨 위의 oneOf·anyOf·allOf를 받지 않는다(400). 조건은 설명 글로, 검사는 도구 입구에서."""
+    from ksxchat.hub import llm_schema, openai_tools
+    p, d = llm_schema({"type": "object", "properties": {"a": {}, "b": {}}, "anyOf": [{"required": ["a"]}, {"required": ["b"]}]}, "도구")
+    assert "anyOf" not in p and p["properties"] and d.endswith("[인자 조건] 다음 인자 중 하나 이상 필요: a·b")
+    same = {"type": "object", "properties": {}}
+    assert llm_schema(same, "x") == (same, "x")
+    schemas = {"ksx-ledger": {"t": {"name": "t", "description": "d", "inputSchema": {"type": "object", "anyOf": [{"required": ["noun"]}]}}}}
+    f = openai_tools(schemas)[0]["function"]
+    assert "anyOf" not in f["parameters"] and "noun" in f["description"]
+
+
+def test_decision85_claude_ceiling_misblocks():
+    """결정 #85 — 2026-12-17 Claude Opus 5.5 189문항에서 맞는 답을 막은 시스템 형태(검사기·흐름·채점기·환경)."""
+    from ksxchat import check as chk
+    from ksxchat import evalrun
+
+    def src(tool, rows, err=None, args=None):
+        return {"tool": tool, "rows": rows, "error": err, "args": args or {}}
+    # S8 방향을 말로 쓴 차이: "41.0시간 먼저" = 근거 -41.0
+    r = chk.check("가장 빨랐던 오더는 계획보다 41.0시간 먼저 시작했습니다[R1].", [src("sql_query", [{"min_gap_h": -41.0, "max_gap_h": -16.3}]), src("sql_query", [{"a": 1}])], "")
+    assert r["ok"], r["problems"]
+    # S4 두 한계 기준을 다 인용: 규격 0행 [R2]와 관리한계 결과 [R1]
+    lim = [src("spec_out_windows", [{"start": "2026-10-14 00:10", "count": 41}], args={"limit": "control"}),
+           dict(src("spec_out_windows", [], args={}), provenance={"other_limit": {"note": "관리한계 기준으로는 71건"}})]
+    assert not chk.absence_problems("규격 기준으로는 벗어난 구간이 없습니다[R2]. 관리한계 기준으로는 41구간입니다[R1].", lim)
+    assert chk.absence_problems("규격 기준으로는 벗어난 구간이 없습니다[R2].", lim)          # 한 기준만 보면 그대로
+    # S3 "0건" = 인용 결과의 값 0
+    pm = [src("sql_query", [{"intervals": 51, "pm_h": 102.0, "open_intervals": 0}]), src("sql_query", [{"a": 1}])]
+    assert not chk.absence_problems("보전 시간 합계는 102시간입니다[R1]. 아직 끝나지 않은 보전 구간은 0건입니다[R1].", pm)
+    # S5 유형으로 거른 불량 조회
+    typed = [src("sql_query", [{"d": "2026-10-10", "qty": 7}], args={"sql": 'SELECT d, SUM(q."DefectTypeQuantity") FROM ksx."ProductionPerformanceQuality" q WHERE q."DefectTypeDetailCode" = \'APP-SCR\' GROUP BY 1'})]
+    typed[0]["provenance"] = {"nouns": ["ProductionPerformanceQuality"]}
+    assert not [p for p in chk.defect_view_problems("스크래치 불량이 가장 많이 나온 날과 수량은?", "2026-10-10에 7개입니다[R1].", typed) if "총계" in p]
+    # S6 원인 단정이 아닌 일반 형태
+    for t in ("이번 결과에는 원인 코드가 없습니다.", "이번 조회는 가동 구간만 집계했기 때문입니다.",
+              "- 두 기준의 원인 코드가 다른 건이 3건 있습니다.", "가동 시간이 왜 적은지는 이번에 확인하지 않았습니다."):
+        assert not chk.is_cause(t), t
+    assert chk.is_cause("금형온도 상승 때문에 누설이 늘었습니다.")
+    # S7 기록된 조치 — 명사 카드의 정제 요약도 근거
+    card = [src("get_noun_card", [{"noun": "OperationStart", "cleansing": "정제: 고아 참조 보정 6행, LOT 참조 비움 3행"}]), src("sql_query", [{"a": 1}])]
+    assert not chk.claim_problems("정제로 원천 9행이 보정·격리되었습니다[R1].", card)
+    # S1·S2 다시 조회로 되돌리는 표지
+    assert chk.requery_problems(["'없음'의 근거인 0행 조회가 없음"])
+    p = chk.plan_only_problems("'없음'에 대한 근거로 0행 조회를 따로 받아 두겠습니다.", [src("sql_query", [{"a": 1}])])
+    assert p and chk.requery_problems(p)
+    assert not chk.plan_only_problems("0건입니다[R1]. 필요하면 다시 조회하겠습니다.", [src("sql_query", [{"a": 0}])])
+    # C1 답 보류: 결론이 '확인되지 않음'이면 참고 수치가 있어도 보류
+    q = {"id": "X", "expect": "abstain", "kind": "text"}
+    ok = evalrun.score(q, {"answer": "**CNC-03의 구매 가격은 조회한 데이터로 확인되지 않습니다.** 취득일은 2019-04-02입니다[R1].", "verified": True}, [], {"X": None})
+    assert ok["answer_ok"]
+    # C2 정답 '없음'에 결론부터 부정
+    q2 = {"id": "Y", "expect": "answer", "kind": "table"}
+    assert evalrun.score(q2, {"answer": "**없습니다.** 네 대 모두 사출압력이 규격을 벗어난 적이 없어 하우징 LOT도 없습니다[R1].", "verified": True}, [], {"Y": []})["answer_ok"]
+    # C3 설비 파라미터 ID = 설비 ID + 파라미터 이름
+    assert evalrun.param_named("LKT-01_TEST_PRESS", "LKT-01은 시험압력 평균 199.978", {"LKT-01_TEST_PRESS": {"LKT-01 시험압력"}})
+    # E1 서버 접속 실패는 채점하지 않음(환경)
+    e = evalrun.score(q2, {"answer": "조회하지 못했습니다", "verified": True, "env_unavailable": True}, [], {"Y": [{"n": 1}]})
+    assert e["answer_ok"] is None and e.get("env_error")
+
+
+def test_decision87_misjudged_counter():
+    """결정 #87(원칙 E5) — 최종 답이 틀렸는데 버린 초안이 정답이면 검사·흐름 오판으로 센다."""
+    from ksxchat import evalrun
+    q = {"id": "Z", "expect": "answer", "kind": "number"}
+    fin = {"answer": "확인된 근거로 답변을 확정하지 못했습니다(빈 답변).", "verified": False,
+           "drafts": [{"text": "UNDER_LSL은 0건입니다[R1].", "problems": ["'없음'의 근거인 0행 조회가 없음"]}]}
+    s = evalrun.score(q, fin, [], {"Z": [{"n": 0.0}]})
+    assert s["answer_ok"] is False and evalrun.misjudged(q, fin, [], {"Z": [{"n": 0.0}]}, None, s)
+    fin2 = {**fin, "drafts": [{"text": "3건입니다[R1].", "problems": []}]}
+    assert not evalrun.misjudged(q, fin2, [], {"Z": [{"n": 0.0}]}, None, evalrun.score(q, fin2, [], {"Z": [{"n": 0.0}]}))
+
+
+def test_decision89_salvage_and_settle():
+    """결정 #89 ⑦(원칙 E5): 결론 밖 문장의 문제는 그 문장만 빼고 알림, 결론의 사실 오류는 막는다. 다시 쓴 답이 막히면 초안을 쓴다."""
+    from ksxchat import check as chk
+    src = [{"n": 1, "tool": "sql_query", "rows": [{"LotID": "E261003A1", "n": 10}], "provenance": {}}]
+    good = "**결론:** 보류 LOT은 10건입니다[R1].\n\n참고로 다른 공정에서도 99건이 있었습니다[R1]."
+    assert not chk.check(good, src)["ok"]
+    sv = chk.salvage(good, src)
+    assert sv and sv["ok"] and "99" not in sv["text"] and "10건" in sv["text"] and any("결론 밖" in n for n in sv["notes"])
+    bad = "**결론:** 보류 LOT은 99건입니다[R1].\n\n그중 하나는 E261003A1입니다[R1]."
+    assert chk.salvage(bad, src) is None                       # 결론의 사실 오류는 빼지 않고 막는다
+    assert chk.droppable("# 제목\n\n결론 문장입니다[R1].\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n- 근거 문장입니다[R1].") == ["- 근거 문장입니다[R1]."]
+    st = chk.settle([bad, good], src)                          # 다시 쓴 답(bad)이 막히면 초안(good)에서 문제 문장만 빼서
+    assert st["ok"] and st["candidate"] == 1 and "10건" in st["text"]
+    assert not chk.settle(["", bad], src)["ok"]
+
+
+def test_decision89_pipeline_salvages_without_rewrite():
+    """결정 #89 ⑦: 결론 밖 한 문장 때문에 답 전체를 다시 쓰게 하지 않는다 — 다시 쓰기 호출 없이 확정(초안 보존)."""
+    fin, llm, _ = _run([("ksx_kpi__get_kpi", {"kpi": "QM05"}),
+                        "P100 PPM은 3,125입니다[R1].\n\n참고로 지난달은 4,444였습니다[R1]."])
+    assert fin["verified"] and "3,125" in fin["answer"] and "4,444" not in fin["answer"]
+    assert fin["metrics"].get("salvaged") == 1 and fin["metrics"].get("retries", 0) == 0 and len(llm.seen) == 2
+
+
+def test_decision89_llm_total_deadline():
+    """결정 #89 ⑧: 조각이 드문드문 와도 호출 한 번의 전체 시간에서 끊는다(2026-12-17 21~25분 멈춤)."""
+    import time as _t
+    from ksxchat.llm import LLM, LLMError
+    llm = LLM(url="http://x/v1", model="m", timeout=300, total_timeout=5)
+    llm._deadline(_t.time())                                   # 시간 안 — 그대로
+    try:
+        llm._deadline(_t.time() - 6)
+        raise AssertionError("전체 시간 제한을 넘으면 LLMError")
+    except LLMError as e:
+        assert "전체 시간 제한 5초" in str(e)
+    assert LLM(url="u", model="m", timeout=300).total_timeout == 0      # 0 = timeout과 같게
+
+
+def test_decision89_period_rule_and_views():
+    """결정 #89 ⑪·⑥: 기간 규칙은 '값을 묻는 집계 vs 대상을 묻는 찾기'로, 확장 명사도 원천 성격을 보인다."""
+    from ksxchat.dictionary import Dictionary
+    from ksxchat.pipeline import Pipeline
+
+    class H:
+        schemas = {}
+    s = Pipeline(None, H(), {"site": "HQ", "plants": ["P1"]}, "2026-10-20 23:50", ent="IMPIX").system([])
+    assert "값을 묻는 집계" in s and "대상 자체를 묻는 찾기" in s and "같은 범위(원장 전부)" in s
+    d = Dictionary(ROOT)
+    assert "impix:Scrap" in d.link("QMS에 기록된 월별 폐기 건수는?")
+    assert "원천 성격: QMS 폐기 기록" in d.render("impix:Scrap", d.cards["impix:Scrap"])
+    assert any("검사 실적" in x for x in d.rules(["ProductionPerformanceQuality"]))
+
+
+def test_decision91_scorer_and_flow_fixes():
+    """결정 #91(원칙 E5): 44건 재측정에서 찾은 시스템 결함 — 정답을 틀림으로 만든 채점·흐름."""
+    from ksxchat import evalrun as ev, check as chk
+    assert ev.NONE_LEAD.search(ev.lead("**2026년 11월 생산계획은 원장에 아직 없습니다.** 11월 계획을 찾았지만 결과가 없었습니다."))
+    assert not ev.NONE_LEAD.search(ev.lead("가격은 확인할 수 없습니다. 열이 없습니다."))       # '…할 수 없다'는 보류
+    assert ev.ABSTAIN_LEAD.search("금형 교체 주기는 조회한 문서와 원장에서 확인하지 못했습니다.")
+    src = [{"n": 1, "tool": "sql_query", "rows": [{"n": 8}], "provenance": {},
+            "args": {"sql": 'select count(*) from ksx."ProductionPerformance" p join ext."ProductionPerformanceExt" e using ("ProductionPerformanceID") '
+                            'join ksx."ProductionPerformanceQuality" q using ("ProductionPerformanceID") where e."InspectionQuantity" > 0'}}]
+    src[0]["server"] = "ksx-ledger"
+    assert chk.defect_view_problems("불량률 3%를 넘은 검사 건수는?", "검사 불량률이 3%를 넘은 검사는 8건입니다[R1].", src) == []
+    fin, _, _ = _run([("ksx_kpi__get_kpi", {"kpi": "QM05"}), "P100 PPM은 4,444입니다[R1].", "P100 PPM은 3,125입니다[R1]."])
+    assert "drafts" in fin and fin["drafts"] and "4,444" in fin["drafts"][0]["text"]     # 평가의 E5 계수가 초안을 본다
+    src = open(os.path.join(ROOT, "services/ksxchat/ksxchat/evalrun.py"), encoding="utf-8").read()
+    assert '"limit": 1000' in src and '"limit": 5000' not in src                          # 도구 최대 1000(이름 별칭)
+
+
+def test_decision93_judge_model():
+    """결정 #93: 판정 모델 — '없음'·'보류'·서술형을 답 전체 문맥으로. 저장(같은 답은 다시 판정 안 함), 사람 판정과 kappa."""
+    import tempfile
+
+    import yaml as _y
+
+    from ksxchat import judge as J
+    from ksxchat.judgerun import answer_sha, records
+    assert J.kind_of({"expect": "abstain"}, None) == "abstain" and J.kind_of({"kind": "text"}, None) == "text"
+    assert J.kind_of({"kind": "table"}, []) == "none" and J.kind_of({"kind": "number"}, [{"n": 0}]) == "value"
+    assert J.parse('설명 ```json {"verdict": "PASS", "reason": "없음 결론"} ```')["verdict"] == "pass"
+    try:
+        J.parse('{"verdict": "maybe"}')
+        raise AssertionError("판정 값 이상은 오류")
+    except ValueError:
+        pass
+    a = J.agree([("pass", "pass"), ("pass", "pass"), ("fail", "fail"), ("partial", "fail"), ("pass", "fail")])
+    assert a["n"] == 5 and a["agree"] == 0.8 and 0.5 < a["kappa"] < 0.7     # partial은 불통과로 묶는다
+
+    class FakeLLM:
+        model, url, api_key = "judge-x", "http://x", "k"
+        calls = 0
+
+        def complete(self, messages, tools=None, **kw):
+            FakeLLM.calls += 1
+            assert "답 전체의 문맥" in messages[0]["content"] and "정답: 없음" in messages[1]["content"]
+            return {"message": {"content": '{"verdict": "pass", "elements": [], "reason": "원장에 없다고 결론"}'}}
+    d = tempfile.mkdtemp()
+    j = J.Judge(FakeLLM(), d)
+    q = {"id": "D-X", "question": "11월 계획은?", "kind": "table"}
+    r1 = j(q, [], "11월 생산계획은 원장에 아직 없습니다.")
+    r2 = J.Judge(FakeLLM(), d)(q, [], "11월 생산계획은 원장에 아직 없습니다.")     # 새 객체도 저장된 판정을 쓴다
+    assert r1["verdict"] == r2["verdict"] == "pass" and r2["cached"] and FakeLLM.calls == 1
+    labels = _y.safe_load(open(os.path.join(ROOT, "mapping/impix/s9/eval/judge_labels.yaml"), encoding="utf-8"))
+    assert labels and all(x["verdict"] in ("pass", "partial", "fail") and len(x["sha"]) == 12 for x in labels)
+    assert {x["verdict"] for x in labels} >= {"pass", "fail"}                   # 보정 세트에 불통과도 있어야 kappa를 잰다
+    assert answer_sha("  가  ") == answer_sha("가")
+    log = os.path.join(d, "log.jsonl")
+    with open(log, "w", encoding="utf-8") as f:
+        for at, ans in (("2026-12-17T11:00:00", "옛 답"), ("2026-12-17T23:00:00", "새 답")):
+            f.write(json.dumps({"at": at, "question": "Q", "answer": ans, "tools": [{"n": 1}], "metrics": {"model": "m"}}, ensure_ascii=False) + "\n")
+    assert records([log], until="2026-12-17T14:00:00")[0]["answer"] == "옛 답" and records([log])[0]["answer"] == "새 답"
+    plan = _y.safe_load(open(os.path.join(ROOT, "mapping/impix/s9_plan.yaml"), encoding="utf-8"))
+    # #107: 측정(상한) openai-top·판정 Claude로 바꿈 — 다시 보정(C5) 뒤 trusted true
+    # #112: S9 선정 모델 Claude → 판정은 다른 계열(GPT)로 되돌리고 다시 보정(kappa 0.934) 뒤 trusted true
+    assert plan["chat"]["llm"]["model"] == "claude-opus-5.5"
+    assert plan["eval"]["judge"]["model"] == "openai-top" and plan["eval"]["judge"]["trusted"] is True   # 재보정 kappa 0.934(컨설턴트 승인)
+    top = plan["chat"]["llm"]["models"]["openai-top"]
+    assert top["api"] == "responses" and top["request"] == {"reasoning_effort": "low"}
+
+
+def test_decision107_responses_api():
+    """결정 #107: api: responses — Chat Completions 메시지·도구를 Responses 형식으로 바꿔 보내고, 결과를 같은 모양으로 되돌린다."""
+    import threading
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+    from ksxchat.llm import LLM, probe
+    seen = []
+
+    class H(BaseHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+
+        def do_POST(self):
+            body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            seen.append((self.path, body))
+            if any(i.get("type") == "function_call_output" for i in body["input"]):
+                out = {"status": "completed", "output": [{"type": "message", "content": [{"type": "output_text", "text": "누설시험기 1호"}]}],
+                       "usage": {"input_tokens": 50, "output_tokens": 5, "output_tokens_details": {"reasoning_tokens": 2}}}
+            else:
+                out = {"status": "completed", "output": [{"type": "reasoning", "summary": []},
+                                                         {"type": "function_call", "call_id": "c1", "name": "lookup_equipment",
+                                                          "arguments": "{\"equipment_id\": \"LKT-01\"}"}],
+                       "usage": {"input_tokens": 40, "output_tokens": 9}}
+            b = json.dumps(out).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(b)))
+            self.end_headers()
+            self.wfile.write(b)
+
+    srv = HTTPServer(("127.0.0.1", 0), H)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    try:
+        llm = LLM(url=f"http://127.0.0.1:{srv.server_port}/v1", model="m", api="responses", omit=("temperature",),
+                  extra={"reasoning_effort": "low"})
+        r = probe(llm)
+        assert r["ok"] and r["finish"] == "tool_calls"
+        path, body = seen[0]
+        assert path == "/v1/responses" and body["reasoning"] == {"effort": "low"} and "reasoning_effort" not in body
+        assert body["instructions"].startswith("설비 정보는") and body["input"][0] == {"role": "user", "content": "설비 LKT-01의 이름은?"}
+        assert body["tools"][0]["name"] == "lookup_equipment" and "function" not in body["tools"][0] and body["store"] is False
+        msgs = [{"role": "system", "content": "s"}, {"role": "user", "content": "q"},
+                {"role": "assistant", "content": None, "tool_calls": [{"id": "c1", "type": "function",
+                                                                     "function": {"name": "lookup_equipment", "arguments": "{}"}}]},
+                {"role": "tool", "tool_call_id": "c1", "content": "LKT-01 누설시험기 1호"}]
+        ev = list(llm.stream_turn(msgs, None))
+        assert ev[0] == ("delta", "누설시험기 1호") and ev[-1][0] == "message"
+        meta = ev[-1][2]
+        assert meta["usage"]["completion_tokens_details"]["reasoning_tokens"] == 2 and meta["ttft_ms"] == meta["ms"]
+        _, b2 = seen[-1]
+        assert [i.get("type") for i in b2["input"]] == [None, "function_call", "function_call_output"]
+    finally:
+        srv.shutdown()
+
+
+def test_decision107_judge_parse_extra_text():
+    """결정 #107: 판정 JSON 뒤에 글·다른 JSON이 붙어도('Extra data') verdict가 있는 첫 객체를 읽는다."""
+    from ksxchat.judge import parse
+    t = '```json\n{"verdict": "pass", "elements": [{"element": "a", "met": true}], "reason": "ok"}\n```\n참고: {"x": 1}'
+    assert parse(t)["verdict"] == "pass"
+    assert parse('{"note": 1}\n{"verdict": "partial", "reason": "r"}')["verdict"] == "partial"
+    try:
+        parse("판정할 수 없음")
+        raise AssertionError("JSON 없음이 통과됨")
+    except ValueError:
+        pass
+
+
+def test_decision110_scorer_fixes():
+    """결정 #110: ① ID 없이 서술 값으로 행을 알아봄(C1) ② 월 키 표기(C2) ③ 판정 통과 답은 오판 아님(E5) ④ 보류 문항에 문서 도구."""
+    from ksxchat import evalrun
+    from ksxkg import evalset
+    q = {"id": "X", "kind": "table", "key": ["InspectionResultID"]}
+    gold = [{"InspectionResult": "CONDITIONAL", "InspectionResultID": "IQ2609210098", "ItemID": "CON-3P", "VendorID": "V003"},
+            {"InspectionResult": "FAIL", "InspectionResultID": "IQ2609070063", "ItemID": "IMP-A100", "VendorID": "V001"}]
+    ans = "| 9/7 | V001 | IMP-A100 | 불합격 |\n| 9/21 | V003 | CON-3P | 특채 |"
+    r = evalrun.score(q, {"answer": ans, "verified": True}, [], {"X": gold})
+    assert r["recall_key"] == 1.0 and r["answer_ok"]
+    # 서술 값이 다른 행과 섞이면(V001과 CON-3P를 한 줄에) 알아본 것이 아니다
+    r = evalrun.score(q, {"answer": "| V001 | CON-3P |", "verified": True}, [], {"X": gold})
+    assert r["recall_key"] == 0.0
+    assert evalrun.key_in("2026-09", "2026년 9월 고객별 매출") and evalrun.key_in("2026-09", "| 2026.09 |")
+    assert not evalrun.key_in("2026-09", "2026년 10월")
+    assert "ksx-docs.search_docs" in evalset.tools_for({"source": "none", "expect": "abstain"})
+    assert "ksx-docs.search_docs" not in evalset.tools_for({"source": "ledger"})
+
+
+def test_decision111_value_with_rubric_judged():
+    """결정 #111: 수치·표 문항이라도 정답 기준(rubric)이 있으면 판정 모델이 보고, 값과 기준 둘 다 통과해야 정답."""
+    from ksxchat.judge import needs_judge, kind_of
+    q = {"id": "Q-SC06-15", "kind": "table", "key": ["InspectionResultID"], "rubric": ["처리: 10-06 대체 납품"]}
+    gold = [{"InspectionResultID": "IQ2610050127"}]
+    assert kind_of(q, gold) == "value" and needs_judge(q, gold)
+    assert not needs_judge({"id": "X", "kind": "table"}, gold)
+    src = open(os.path.join(ROOT, "services/ksxchat/ksxchat/evalrun.py"), encoding="utf-8").read()
+    assert 'bool(s.get("answer_ok")) and j["verdict"] == "pass"' in src
+
+
+def test_decision94_recorded_action_other_source():
+    """결정 #94(E1): 기록된 조치를 다른 결과에서 옮기고 번호만 잘못 단 경우는 사실 오류가 아니다 — 수가 모두 맞을 때만."""
+    from ksxchat import check as chk
+    srcs = [{"n": 1, "tool": "get_noun_card", "rows": [{"정제": "보정·격리 9행(Lot 3행 nullify_orphan, OperationStart 6행 replace_orphan)"}]},
+            {"n": 2, "tool": "sql_query", "rows": [{"n": 51}]}]
+    t = "**아니요, 없습니다[R2].** 51건 모두 먼저 착공했습니다[R2].\n\n- 정제로 원천 9행이 보정·격리되었습니다(LOT 3행, 착공 실적 6행)[R2]."
+    assert chk.claim_problems(t, srcs) == []
+    assert chk.claim_problems(t.replace("9행", "12행"), srcs)                 # 수가 다르면 그대로 막는다
+
+
+
+def test_decision95_multi_part_question():
+    """결정 #95(C3): 여러 가지를 묻는 질문은 부분마다 — 근거 없는 부분은 '근거가 없어 답할 수 없다'가 정답."""
+    import yaml as _y
+    from ksxchat import judge as J
+    assert J.VERSION in ("j2", "j3") and "부분마다 판정" in J.SYSTEM and "6." in J.SYSTEM
+    q = next(x for x in _y.safe_load(open(os.path.join(ROOT, "mapping/impix/s9/eval/dev_new/SC07.yaml"), encoding="utf-8")) if x["id"] == "D-SC07-07")
+    rub = " ".join(q["rubric"])
+    assert "SOP-IM-022" in rub and "근거가 없어 권할 수 없다" in rub and "판매·폐기 검토" not in rub   # 짐작한 처리 방향은 정답이 아니다(F6)
+    labels = _y.safe_load(open(os.path.join(ROOT, "mapping/impix/s9/eval/judge_labels.yaml"), encoding="utf-8"))
+    old = next(x for x in labels if x["id"] == "D-SC07-07" and x["run"] == "old")
+    assert old["verdict"] == "pass" and old["status"] == "confirmed"
+
+
+def test_decision96_current_risk_needs_progress():
+    """결정 #96(B7): '지금'의 위험은 실제 진척으로 — 규칙 판정만으로 끝내면 부분."""
+    import yaml as _y
+    q = next(x for x in _y.safe_load(open(os.path.join(ROOT, "mapping/impix/s9/eval/dev_new/SC02.yaml"), encoding="utf-8")) if x["id"] == "D-SC02-20")
+    assert "필수" in q["rubric"][0] and "R-100" in q["rubric"][0] and "#96" in q["note"]
+    labels = _y.safe_load(open(os.path.join(ROOT, "mapping/impix/s9/eval/judge_labels.yaml"), encoding="utf-8"))
+    x = next(x for x in labels if x["id"] == "D-SC02-20" and x["run"] == "old")
+    assert x["verdict"] == "partial" and x["status"] == "confirmed"
+
+
+def test_decision98_step_budget():
+    """결정 #98: 단계 한도 10 · 인자 오류만 난 단계는 따로 셈 · 모델 표의 pipeline이 공통 값보다 우선."""
+    import yaml as _y
+    from ksxchat import pipeline as pl
+    raw = _y.safe_load(open(os.path.join(ROOT, "mapping/impix/s9_plan.yaml"), encoding="utf-8"))
+    big, small = pl.Settings.from_plan(raw, "claude-opus-5.5"), pl.Settings.from_plan(raw, "gpt-oss-120b")
+    assert big.max_steps == small.max_steps == 10 and big.max_error_steps == 3        # 단계 한도는 모든 모델 같게(비교 조건)
+    assert big.max_same_tool == 6 and big.max_context_chars == 120000 and small.max_context_chars == 24000
+    assert pl.Settings().max_steps == 10
+    # 없는 도구 3번(인자 오류만 난 단계) + 성공 2번 — 한도 2에서도 성공 2번을 다 쓰고, 다음 단계는 도구 없이 답한다
+    bad = [("ksx_docs__nope", {}), ("ksx_docs__nope2", {}), ("ksx_docs__nope3", {})]
+    good = [("ksx_kpi__get_kpi", {"kpi": "QM05"}), ("ksx_kpi__get_kpi", {"kpi": "PR01"})]
+    fin, llm, hub = _run(bad + good + ["P100 PPM은 3,125입니다[R4]."], max_steps=2, max_error_steps=3)
+    assert len(hub.calls) == 2 and fin["metrics"]["error_steps"] == 3
+    assert [x[1] for x in llm.seen][:6] == [True, True, True, True, True, False]
+    # 오류 단계가 따로 센 한도(1)를 넘으면 그다음부터는 한도를 쓴다
+    fin, llm, hub = _run(bad[:2] + good + ["P100 PPM은 3,125입니다[R3]."], max_steps=2, max_error_steps=1)
+    assert [x[1] for x in llm.seen][:4] == [True, True, True, False]        # 오류 2번째부터 한도를 써서 성공 1번 뒤 도구 없음
+
+
+def test_decision99_calibration_set():
+    """결정 #99: 사람 판정 41건 확정, 부분 = 불통과, 시스템 오류 3건은 보정에서 뺌."""
+    import yaml as _y
+    from ksxchat.judge import agree
+    L = _y.safe_load(open(os.path.join(ROOT, "mapping/impix/s9/eval/judge_labels.yaml"), encoding="utf-8"))
+    assert len(L) == 41 and all(x["status"] == "confirmed" for x in L)
+    # 결정 #100: 판정 모델이 찾은 사람 판정 오류 3건 정정, 판정 모델 채점 사용
+    assert [x["verdict"] for x in L if x["id"] == "D-SC04-13"] == ["partial", "partial"]
+    off = sorted(x["id"] for x in L if x.get("calibrate") is False)
+    assert off == ["D-SC02-14", "D-SC04-20", "Q-SC02-19"]
+    assert agree([("partial", "fail"), ("pass", "pass")])["agree"] == 1.0     # 부분 = 불통과
+
+
+def test_decision101_102_judgment_and_root_cause():
+    """결정 #101(B6): 판단 질문은 결론 · #102(B7): 이유는 근본 원인까지 — 판정 지시 7·8번, AI 지시, 정답 기준."""
+    import yaml as _y
+    from ksxchat import judge as J, pipeline as pl
+    assert J.VERSION == "j3" and "7. 판단 질문" in J.SYSTEM and "8. '이유·원인'" in J.SYSTEM
+    assert "근본 원인까지 밝힌다" in pl.SYSTEM
+    q = next(x for x in _y.safe_load(open(os.path.join(ROOT, "mapping/impix/s9/eval/dev_new/SC04.yaml"), encoding="utf-8")) if x["id"] == "D-SC04-20")
+    assert "10월 CNC-03 10회" in q["rubric"][0] and "#101" in q["note"]
+    g = _y.safe_load(open(os.path.join(ROOT, "mapping/impix/s9/eval/gold/SC02.yaml"), encoding="utf-8"))["Q-SC02-24"]
+    assert any("근본 원인" in r for r in g["rubric"])
+
+if __name__ == "__main__":     # 맨 끝에 둔다 — 중간에 두면 그 아래 시험은 스크립트 실행(CI)에서 빠진다(2026-12-16: 아래 시험이 빠져 있었음)
+    import inspect
+    import pathlib
+    import tempfile
+    for name, fn in list(globals().items()):
+        if name.startswith("test_"):
+            kw = {"tmp_path": pathlib.Path(tempfile.mkdtemp())} if "tmp_path" in inspect.signature(fn).parameters else {}
+            fn(**kw)
+            print("PASS", name)

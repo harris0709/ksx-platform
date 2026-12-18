@@ -19,6 +19,7 @@ kpis:
 - CS03
 rules:
 - R-010
+- R-101
 params:
 - name: order_review_hours
   default: 24

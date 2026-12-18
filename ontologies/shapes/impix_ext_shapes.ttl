@@ -145,6 +145,35 @@ impixs:LotInventoryShape a sh:NodeShape ; sh:targetClass impix:LotInventory ;
     sh:property [ sh:path ksx:refItem ; sh:class ksx:ItemMaster ; sh:minCount 1 ] ;
     sh:property [ sh:path ksx:refLot ; sh:class ksx:Lot ; sh:minCount 1 ] .
 
+impixs:ScrapShape a sh:NodeShape ; sh:targetClass impix:Scrap ;
+    sh:property [ sh:path ksx:enterpriseID ; sh:maxCount 1 ; sh:minCount 1 ; sh:datatype xsd:string ] ;
+    sh:property [ sh:path ksx:siteID ; sh:maxCount 1 ; sh:minCount 1 ; sh:datatype xsd:string ] ;
+    sh:property [ sh:path ksx:plantID ; sh:maxCount 1 ; sh:minCount 1 ; sh:datatype xsd:string ] ;
+    sh:property [ sh:path ksx:creatorID ; sh:maxCount 1 ; sh:datatype xsd:string ] ;
+    sh:property [ sh:path ksx:creationDateTime ; sh:maxCount 1 ; sh:datatype xsd:dateTime ] ;
+    sh:property [ sh:path ksx:modifierID ; sh:maxCount 1 ; sh:datatype xsd:string ] ;
+    sh:property [ sh:path ksx:modificationDateTime ; sh:maxCount 1 ; sh:datatype xsd:dateTime ] ;
+    sh:property [ sh:path ksx:note ; sh:maxCount 1 ; sh:datatype xsd:string ] ;
+    sh:property [ sh:path impix:scrapID ; sh:maxCount 1 ; sh:minCount 1 ; sh:datatype xsd:string ] ;
+    sh:property [ sh:path impix:scrapDate ; sh:maxCount 1 ; sh:minCount 1 ; sh:datatype xsd:date ] ;
+    sh:property [ sh:path ksx:operationID ; sh:maxCount 1 ; sh:datatype xsd:string ] ;
+    sh:property [ sh:path ksx:itemID ; sh:maxCount 1 ; sh:minCount 1 ; sh:datatype xsd:string ] ;
+    sh:property [ sh:path ksx:lotID ; sh:maxCount 1 ; sh:datatype xsd:string ] ;
+    sh:property [ sh:path ksx:defectTypeCode ; sh:maxCount 1 ; sh:class skos:Concept ] ;
+    sh:property [ sh:path ksx:defectTypeDetailCode ; sh:maxCount 1 ; sh:class skos:Concept ] ;
+    sh:property [ sh:path impix:scrapQuantity ; sh:maxCount 1 ; sh:minCount 1 ; sh:datatype xsd:decimal ; sh:minInclusive 0 ] ;
+    sh:property [ sh:path impix:scrapUnitCostAmount ; sh:maxCount 1 ; sh:datatype xsd:decimal ; sh:minInclusive 0 ] ;
+    sh:property [ sh:path impix:scrapAmount ; sh:maxCount 1 ; sh:datatype xsd:decimal ; sh:minInclusive 0 ] ;
+    sh:property [ sh:path ksx:currencyCode ; sh:maxCount 1 ; sh:class skos:Concept ] ;
+    sh:property [ sh:path ksx:refEnterprise ; sh:class ksx:Enterprise ; sh:minCount 1 ] ;
+    sh:property [ sh:path ksx:refSite ; sh:class ksx:Site ; sh:minCount 1 ] ;
+    sh:property [ sh:path ksx:refPlant ; sh:class ksx:Plant ; sh:minCount 1 ] ;
+    sh:property [ sh:path ksx:refCreator ; sh:class ksx:Personnel ] ;
+    sh:property [ sh:path ksx:refModifier ; sh:class ksx:Personnel ] ;
+    sh:property [ sh:path ksx:refOperation ; sh:class ksx:Operation ] ;
+    sh:property [ sh:path ksx:refItem ; sh:class ksx:ItemMaster ; sh:minCount 1 ] ;
+    sh:property [ sh:path ksx:refLot ; sh:class ksx:Lot ] .
+
 impixs:SalesPlanExtShape a sh:NodeShape ; sh:targetClass ksx:SalesPlan ;
     sh:property [ sh:path impix:salesPlanType ; sh:maxCount 1 ; sh:class skos:Concept ] ;
     sh:property [ sh:path ksx:customerID ; sh:maxCount 1 ; sh:datatype xsd:string ] ;

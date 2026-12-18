@@ -1,0 +1,24 @@
+# Scrap ← qms.qm_scrap (1:1) — automap 생성, 계획: s2_plan.yaml
+# 상태: draft(자동) → reviewed(데이터 엔지니어) → approved(도메인·현업)
+noun: Scrap
+layer: ext
+structure: '1:1'
+source: {system: QMS, table: qms.qm_scrap}
+base: {EnterpriseID: const(IMPIX), SiteID: const(HQ), PlantID: 'xref(plant, plant_cd)'}
+identity:
+- ScrapID
+attributes: {}
+extension:
+  ScrapID: {from: scrap_no, match: normalized, status: approved}
+  ScrapDate: {from: scrap_dt, match: normalized, transform: to_date8(scrap_dt), status: approved}
+  OperationID: {from: proc_cd, match: normalized, status: approved}
+  ItemID: {from: item_cd, match: normalized, transform: upper_trim(item_cd), status: approved}
+  LotID: {from: lot_no, match: normalized, status: approved}
+  DefectTypeCode: {from: defect_cd, match: manual, code: 'DEFECT_CD:TYPE -> DefectTypeCode', status: approved}
+  DefectTypeDetailCode: {from: defect_cd, match: manual, code: DEFECT_CD -> DefectTypeDetailCode, status: approved}
+  ScrapQuantity: {from: scrap_qty, match: normalized, status: approved}
+  ScrapUnitCostAmount: {from: unit_cost, match: manual, status: approved}
+  ScrapAmount: {from: scrap_amt, match: normalized, status: approved}
+  CurrencyCode: {match: const, transform: const(KRW), status: approved}
+excluded: []
+note: '결정 #86·#89(2026-12-18 컨설턴트): 원천 원본 기록은 모두 원장에 — 폐기는 자재불출(GoodsIssue)이 아니므로(S9 D-7) 확장 명사로. 불량 수량은 생산품질실적, 폐기는 그 처분 거래'

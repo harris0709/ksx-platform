@@ -1,0 +1,134 @@
+{
+ "noun": "impix:Scrap",
+ "ko": "폐기",
+ "clause": "기업 확장",
+ "table": "IMPIX 확장 명사",
+ "area": "품질관리(확장)",
+ "definition": "공정에서 불량으로 판정된 제품·반제품을 폐기 처리한 기록(폐기일·공정·품목·로트·불량유형·수량·금액)을 의미한다. 불량 수량은 생산품질실적에 있고, 폐기는 그 불량품의 처분 거래다.",
+ "layer": "impix",
+ "identity": [
+  "ScrapID"
+ ],
+ "struct": null,
+ "physical": {
+  "ext.Scrap": {
+   "uk": [
+    "EnterpriseID",
+    "ScrapID"
+   ]
+  }
+ },
+ "attributes": [
+  {
+   "en": "ScrapID",
+   "ko": "폐기식별자",
+   "type": "ID",
+   "in": "Scrap",
+   "property": "impix:scrapID"
+  },
+  {
+   "en": "ScrapDate",
+   "ko": "폐기일",
+   "type": "date",
+   "in": "Scrap",
+   "property": "impix:scrapDate"
+  },
+  {
+   "en": "OperationID",
+   "ko": "공정식별자",
+   "type": "IDREF",
+   "in": "Scrap",
+   "property": "ksx:operationID"
+  },
+  {
+   "en": "ItemID",
+   "ko": "품목식별자",
+   "type": "IDREF",
+   "in": "Scrap",
+   "property": "ksx:itemID"
+  },
+  {
+   "en": "LotID",
+   "ko": "로트식별자",
+   "type": "IDREF",
+   "in": "Scrap",
+   "property": "ksx:lotID"
+  },
+  {
+   "en": "DefectTypeCode",
+   "ko": "불량유형코드",
+   "type": "enum",
+   "in": "Scrap",
+   "property": "ksx:defectTypeCode"
+  },
+  {
+   "en": "DefectTypeDetailCode",
+   "ko": "불량유형상세코드",
+   "type": "enum",
+   "in": "Scrap",
+   "property": "ksx:defectTypeDetailCode"
+  },
+  {
+   "en": "ScrapQuantity",
+   "ko": "폐기수량",
+   "type": "float",
+   "in": "Scrap",
+   "property": "impix:scrapQuantity"
+  },
+  {
+   "en": "ScrapUnitCostAmount",
+   "ko": "폐기단위원가",
+   "type": "float",
+   "in": "Scrap",
+   "property": "impix:scrapUnitCostAmount"
+  },
+  {
+   "en": "ScrapAmount",
+   "ko": "폐기금액",
+   "type": "float",
+   "in": "Scrap",
+   "property": "impix:scrapAmount"
+  },
+  {
+   "en": "CurrencyCode",
+   "ko": "환종코드",
+   "type": "enum",
+   "in": "Scrap",
+   "property": "ksx:currencyCode"
+  }
+ ],
+ "references": [
+  {
+   "attr": "EnterpriseID, OperationID",
+   "target": "Operation",
+   "property": "ksx:refOperation",
+   "in": "Scrap"
+  },
+  {
+   "attr": "EnterpriseID, ItemID",
+   "target": "ItemMaster",
+   "property": "ksx:refItem",
+   "in": "Scrap"
+  },
+  {
+   "attr": "EnterpriseID, LotID",
+   "target": "Lot",
+   "property": "ksx:refLot",
+   "in": "Scrap"
+  }
+ ],
+ "codes": [
+  {
+   "attr": "DefectTypeCode",
+   "group": "DefectTypeCode"
+  },
+  {
+   "attr": "DefectTypeDetailCode",
+   "group": "DefectTypeDetailCode"
+  },
+  {
+   "attr": "CurrencyCode",
+   "group": "CurrencyCode"
+  }
+ ]
+}

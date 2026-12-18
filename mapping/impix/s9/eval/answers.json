@@ -675,11 +675,11 @@
 },
 {
 "OperationID": "A300",
-"avg_min": 81.5
+"avg_min": 81.4
 },
 {
 "OperationID": "A400",
-"avg_min": 26.0
+"avg_min": 25.9
 }
 ],
 "D-SC02-08": [
@@ -700,24 +700,9 @@
 ],
 "D-SC02-10": [
 {
-"LotID": "E261003A1",
-"amount": 9308000.0,
-"qty": 179.0
-},
-{
-"LotID": "E261005A1",
-"amount": 9048000.0,
-"qty": 174.0
-},
-{
-"LotID": "E261006A1",
-"amount": 8944000.0,
-"qty": 172.0
-},
-{
-"LotID": "E261007A1",
-"amount": 8996000.0,
-"qty": 173.0
+"amount": 36296000.0,
+"grp": "hold",
+"qty": 698.0
 }
 ],
 "D-SC02-11": [],
@@ -816,6 +801,7 @@
 "qty": 200.0
 }
 ],
+"D-SC02-21": [],
 "D-SC02-22": [
 {
 "n": 0.0
@@ -882,19 +868,19 @@
 "D-SC03-07": [
 {
 "ParameterID": "DCM-01_CYCLE_T",
-"n": 10.0
+"n": 4.0
 },
 {
 "ParameterID": "DCM-02_CYCLE_T",
-"n": 15.0
+"n": 11.0
 },
 {
 "ParameterID": "DCM-03_CYCLE_T",
-"n": 13.0
+"n": 8.0
 },
 {
 "ParameterID": "DCM-04_CYCLE_T",
-"n": 12.0
+"n": 8.0
 }
 ],
 "D-SC03-08": [
@@ -1152,71 +1138,71 @@
 "D-SC04-08": [
 {
 "EquipmentID": "ASM-01",
-"pm": 4.0
+"pm": 3.0
 },
 {
 "EquipmentID": "ASM-02",
-"pm": 4.0
+"pm": 3.0
 },
 {
 "EquipmentID": "CNC-01",
-"pm": 4.0
+"pm": 3.0
 },
 {
 "EquipmentID": "CNC-02",
-"pm": 4.0
+"pm": 3.0
 },
 {
 "EquipmentID": "CNC-03",
-"pm": 4.0
+"pm": 3.0
 },
 {
 "EquipmentID": "CNC-04",
-"pm": 4.0
+"pm": 3.0
 },
 {
 "EquipmentID": "CNC-05",
-"pm": 4.0
+"pm": 3.0
 },
 {
 "EquipmentID": "CNC-06",
-"pm": 4.0
+"pm": 3.0
 },
 {
 "EquipmentID": "DCM-01",
-"pm": 4.0
+"pm": 3.0
 },
 {
 "EquipmentID": "DCM-02",
-"pm": 4.0
+"pm": 3.0
 },
 {
 "EquipmentID": "DCM-03",
-"pm": 4.0
+"pm": 3.0
 },
 {
 "EquipmentID": "DCM-04",
-"pm": 4.0
+"pm": 3.0
 },
 {
 "EquipmentID": "LKT-01",
-"pm": 4.0
+"pm": 3.0
 },
 {
 "EquipmentID": "LKT-02",
-"pm": 4.0
+"pm": 3.0
 },
 {
 "EquipmentID": "PKG-01",
-"pm": 4.0
+"pm": 3.0
 },
 {
 "EquipmentID": "VIS-01",
-"pm": 4.0
+"pm": 3.0
 },
 {
 "EquipmentID": "WSH-01",
-"pm": 4.0
+"pm": 3.0
 }
 ],
 "D-SC04-09": [
@@ -1289,22 +1275,27 @@
 "D-SC04-13": [
 {
 "EquipmentState": "DOWN",
+"idle_reason_filled": 0.0,
 "n": 31.0
 },
 {
 "EquipmentState": "IDLE",
+"idle_reason_filled": 0.0,
 "n": 244.0
 },
 {
 "EquipmentState": "NONSCHED",
+"idle_reason_filled": 0.0,
 "n": 376.0
 },
 {
 "EquipmentState": "PM",
+"idle_reason_filled": 0.0,
 "n": 68.0
 },
 {
 "EquipmentState": "RUN",
+"idle_reason_filled": 0.0,
 "n": 526.0
 }
 ],
@@ -1609,166 +1600,16 @@
 ],
 "D-SC05-12": [
 {
-"EquipmentID": "DCM-01",
-"fg_lot": "E260922A2",
-"housing_lot": "H260922A2",
-"leak_pct": 1.01
+"EquipmentID": "DCM-01"
 },
 {
-"EquipmentID": "DCM-01",
-"fg_lot": "E260925A2",
-"housing_lot": "H260925A2",
-"leak_pct": 1.03
+"EquipmentID": "DCM-02"
 },
 {
-"EquipmentID": "DCM-01",
-"fg_lot": "E261006B1",
-"housing_lot": "H261006B1",
-"leak_pct": 1.01
+"EquipmentID": "DCM-03"
 },
 {
-"EquipmentID": "DCM-01",
-"fg_lot": "E261007A2",
-"housing_lot": "H261007A2",
-"leak_pct": 1.02
-},
-{
-"EquipmentID": "DCM-01",
-"fg_lot": "E261009B1",
-"housing_lot": "H261009B1",
-"leak_pct": 1.01
-},
-{
-"EquipmentID": "DCM-01",
-"fg_lot": "E261016A2",
-"housing_lot": "H261016A2",
-"leak_pct": 1.02
-},
-{
-"EquipmentID": "DCM-02",
-"fg_lot": "E260921A1",
-"housing_lot": "H260921A1",
-"leak_pct": 1.02
-},
-{
-"EquipmentID": "DCM-02",
-"fg_lot": "E260923A1",
-"housing_lot": "H260923A1",
-"leak_pct": 1.01
-},
-{
-"EquipmentID": "DCM-02",
-"fg_lot": "E260925A1",
-"housing_lot": "H260925A1",
-"leak_pct": 1.02
-},
-{
-"EquipmentID": "DCM-02",
-"fg_lot": "E260929A1",
-"housing_lot": "H260929A1",
-"leak_pct": 1.02
-},
-{
-"EquipmentID": "DCM-02",
-"fg_lot": "E261008A1",
-"housing_lot": "H261008A1",
-"leak_pct": 1.02
-},
-{
-"EquipmentID": "DCM-02",
-"fg_lot": "E261012A1",
-"housing_lot": "H261012A1",
-"leak_pct": 1.03
-},
-{
-"EquipmentID": "DCM-02",
-"fg_lot": "E261013A1",
-"housing_lot": "H261013A1",
-"leak_pct": 1.02
-},
-{
-"EquipmentID": "DCM-02",
-"fg_lot": "E261014A1",
-"housing_lot": "H261014A1",
-"leak_pct": 1.02
-},
-{
-"EquipmentID": "DCM-02",
-"fg_lot": "E261015A1",
-"housing_lot": "H261015A1",
-"leak_pct": 1.03
-},
-{
-"EquipmentID": "DCM-02",
-"fg_lot": "E261019A1",
-"housing_lot": "H261019A1",
-"leak_pct": 1.03
-},
-{
-"EquipmentID": "DCM-03",
-"fg_lot": "E260922B1",
-"housing_lot": "H260922B1",
-"leak_pct": 1.02
-},
-{
-"EquipmentID": "DCM-03",
-"fg_lot": "E260923A2",
-"housing_lot": "H260923A2",
-"leak_pct": 1.03
-},
-{
-"EquipmentID": "DCM-03",
-"fg_lot": "E260925B1",
-"housing_lot": "H260925B1",
-"leak_pct": 1.03
-},
-{
-"EquipmentID": "DCM-03",
-"fg_lot": "E261001B1",
-"housing_lot": "H261001B1",
-"leak_pct": 1.03
-},
-{
-"EquipmentID": "DCM-03",
-"fg_lot": "E261010B1",
-"housing_lot": "H261010B1",
-"leak_pct": 1.03
-},
-{
-"EquipmentID": "DCM-03",
-"fg_lot": "E261020A2",
-"housing_lot": "H261020A2",
-"leak_pct": 1.03
-},
-{
-"EquipmentID": "DCM-04",
-"fg_lot": "E260930A2",
-"housing_lot": "H260930A2",
-"leak_pct": 1.03
-},
-{
-"EquipmentID": "DCM-04",
-"fg_lot": "E261002B1",
-"housing_lot": "H261002B1",
-"leak_pct": 1.02
-},
-{
-"EquipmentID": "DCM-04",
-"fg_lot": "E261003A2",
-"housing_lot": "H261003A2",
-"leak_pct": 1.02
-},
-{
-"EquipmentID": "DCM-04",
-"fg_lot": "E261015A2",
-"housing_lot": "H261015A2",
-"leak_pct": 1.02
-},
-{
-"EquipmentID": "DCM-04",
-"fg_lot": "E261017B1",
-"housing_lot": "H261017B1",
-"leak_pct": 1.02
+"EquipmentID": "DCM-04"
 }
 ],
 "D-SC05-13": [
@@ -1811,14 +1652,6 @@
 {
 "OperationID": "A300",
 "insp": 8779.0
-},
-{
-"OperationID": "P200",
-"insp": 9570.0
-},
-{
-"OperationID": "P300",
-"insp": 9524.0
 }
 ],
 "D-SC05-16": [
@@ -1835,12 +1668,12 @@
 {
 "amount": 10350000.0,
 "n": 229.0,
-"ym": 202610.0
+"ym": "2026-10"
 },
 {
 "amount": 4320800.0,
 "n": 132.0,
-"ym": 202609.0
+"ym": "2026-09"
 }
 ],
 "D-SC05-18": [
@@ -1895,6 +1728,11 @@
 "DefectTypeDetailCode": "FUNC-NOP",
 "OperationID": "A300",
 "qty": 1.0
+}
+],
+"D-SC05-20": [
+{
+"reuse_pct": 0.0
 }
 ],
 "D-SC05-21": [
@@ -2051,22 +1889,43 @@
 "detail": "FAIL",
 "id": "IQ2609070063",
 "kind": "iqc"
-},
-{
-"d": "2026-09-07",
-"detail": "IQC",
-"id": "NCR2609001",
-"kind": "ncr"
 }
 ],
 "D-SC06-12": [
 {
 "VendorID": "V001",
-"ncr": 1.0
+"car_done": 1.0,
+"fails": 1.0,
+"ncr": 1.0,
+"ppm": 4000.0
+},
+{
+"VendorID": "V002",
+"car_done": 0.0,
+"fails": 0.0,
+"ncr": 0.0,
+"ppm": 1623.0
 },
 {
 "VendorID": "V003",
-"ncr": 4.0
+"car_done": 2.0,
+"fails": 1.0,
+"ncr": 4.0,
+"ppm": 4865.0
+},
+{
+"VendorID": "V004",
+"car_done": 0.0,
+"fails": 0.0,
+"ncr": 0.0,
+"ppm": 0.0
+},
+{
+"VendorID": "V005",
+"car_done": 0.0,
+"fails": 0.0,
+"ncr": 0.0,
+"ppm": 2000.0
 }
 ],
 "D-SC06-13": [
@@ -2307,10 +2166,13 @@
 ],
 "D-SC07-14": [
 {
-"LotID": "E261015A1"
+"LotID": "E261016A2"
 },
 {
-"LotID": "E261015A2"
+"LotID": "E261017A1"
+},
+{
+"LotID": "E261017A2"
 }
 ],
 "D-SC07-15": [
@@ -2343,10 +2205,15 @@
 "d": "2026-10-05"
 }
 ],
+"D-SC07-17": [
+{
+"qty": 9700.0
+}
+],
 "D-SC07-18": [
 {
 "CustomerID": "C001",
-"open_qty": 2243.0
+"open_qty": 2160.0
 },
 {
 "CustomerID": "C002",
@@ -4304,22 +4171,12 @@
 ],
 "Q-SC04-02": [
 {
-"EquipmentID": "CNC-05",
-"metric": "fails",
-"value": 4.0
-},
-{
 "EquipmentID": "DCM-02",
 "metric": "down_min",
 "value": 278.0
 },
 {
 "EquipmentID": "DCM-02",
-"metric": "fails",
-"value": 4.0
-},
-{
-"EquipmentID": "WSH-01",
 "metric": "fails",
 "value": 4.0
 }
@@ -4459,11 +4316,11 @@
 "Q-SC04-05": [
 {
 "ErrorCode": "EQ-001",
-"fails": 6.0
+"fails": 4.0
 },
 {
 "ErrorCode": "EQ-002",
-"fails": 6.0
+"fails": 4.0
 },
 {
 "ErrorCode": "EQ-003",
@@ -4471,11 +4328,11 @@
 },
 {
 "ErrorCode": "EQ-004",
-"fails": 3.0
+"fails": 1.0
 },
 {
 "ErrorCode": "EQ-005",
-"fails": 5.0
+"fails": 3.0
 },
 {
 "ErrorCode": "EQ-006",
@@ -4483,7 +4340,7 @@
 },
 {
 "ErrorCode": "EQ-007",
-"fails": 4.0
+"fails": 2.0
 }
 ],
 "Q-SC04-06": [
@@ -4887,22 +4744,27 @@
 "Q-SC04-18": [
 {
 "EquipmentState": "DOWN",
+"idle_reason_filled": 0.0,
 "n": 31.0
 },
 {
 "EquipmentState": "IDLE",
+"idle_reason_filled": 0.0,
 "n": 244.0
 },
 {
 "EquipmentState": "NONSCHED",
+"idle_reason_filled": 0.0,
 "n": 376.0
 },
 {
 "EquipmentState": "PM",
+"idle_reason_filled": 0.0,
 "n": 68.0
 },
 {
 "EquipmentState": "RUN",
+"idle_reason_filled": 0.0,
 "n": 526.0
 }
 ],

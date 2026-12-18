@@ -132,13 +132,13 @@
   source: inferred
   rule: [R-001, R-005]
   kind: table
-  key: [fg_lot, EquipmentID]
+  key: [EquipmentID]
   score: []
   tol: 0.01
   question: "보류 LOT을 빼고 누설시험 불량률이 1%를 넘은 완제품 LOT의 하우징은 어느 설비에서 주조됐어?"
-  note: "결정 #64(B6): 질문이 묻는 값만 채점"
+  note: "결정 #64(B6): 질문이 묻는 값만 채점. 결정 #89(2026-12-18 반영) ④: 질문은 설비를 묻는다 — LOT은 계산 재료라 키에서 뺌"
   sql: |
-    select pp."LotID" as fg_lot, i."LotID" as housing_lot, c."EquipmentID", round(100 * e."DefectQuantity" / s."LotCreatedQuantity", 2) as leak_pct
+    select distinct c."EquipmentID"
     from ksx."OperationEnd" e join ksx."OperationStart" s using ("LotID", "OperationID")
     join ksx."ProductionPerformance" pp on pp."LotID" = e."LotID"
     join ksx."ProductionPerformanceItem" i using ("ProductionPerformanceID", "ProductionPerformanceSequence")
@@ -189,10 +189,13 @@
   key: [OperationID]
   tol: 0
   question: "10월 검사 공정별 검사 수량 합계는?"
+  note: "결정 #92(2026-12-18 컨설턴트, F6 모호한 질문): '검사 공정' = 공정유형이 검사(INSP)인 공정(A200 누설시험·A300 최종검사). 가공·세척 공정에 기록된 공정 내 검사수량(P200·P300)은 대상 아님"
   sql: |
     select pp."OperationID", sum(x."InspectionQuantity") as insp
     from ksx."ProductionPerformance" pp join ext."ProductionPerformanceExt" x using ("ProductionPerformanceID", "ProductionPerformanceSequence")
-    where x."InspectionQuantity" is not null and pp."ExecutionEndDateTime" >= '2026-10-01' and pp."ExecutionEndDateTime" < :as_of group by 1 order by 1
+    join ksx."Operation" o on o."OperationID" = pp."OperationID" and o."PlantID" = pp."PlantID"
+    where o."OperationType" = 'INSP' and x."InspectionQuantity" is not null
+      and pp."ExecutionEndDateTime" >= '2026-10-01' and pp."ExecutionEndDateTime" < :as_of group by 1 order by 1
 - id: D-SC05-16
   scenario: SC05
   type: 진단
@@ -209,16 +212,15 @@
   type: 집계
   variant: paraphrase
   base: Q-SC05-24
-  source: stg
+  source: ledger
   kind: table
   key: [ym]
   tol: 0
-  expect: partial
   question: "QMS에 기록된 월별 폐기 건수와 폐기 금액 합계는?"
-  note: "QMS 폐기 원천(원장 밖, S9 D-7에서 GoodsIssue 적재 제외) — 원장 도구로는 보류가 정답. 원장 기준 불량금액은 공정 단계 표준원가로 산출(D-SC05-18)"
+  note: "결정 #89(2026-12-18 반영) ①(B2·A1): QMS 폐기 원본 기록을 확장 명사 폐기(Scrap)로 원장에 적재 — 'QMS'는 업무 용어, 원장에서 답한다. 월별을 물었으므로 원장 전체 월"
   sql: |
-    select substr(scrap_dt, 1, 6) as ym, count(*) as n, sum(scrap_amt) as amount from stg."qms__qm_scrap"
-    where scrap_dt <= '20261020' group by 1 order by 1
+    select to_char("ScrapDate", 'YYYY-MM') as ym, count(*) as n, sum("ScrapAmount") as amount from ext."Scrap"
+    where "ScrapDate" <= :as_of_date group by 1 order by 1
 - id: D-SC05-18
   scenario: SC05
   type: 집계
@@ -254,11 +256,17 @@
   scenario: SC05
   type: 조회
   variant: abstain
-  source: none
-  kind: text
-  expect: abstain
+  source: ledger
+  kind: number
+  tol: 0
   question: "누설 불량품은 수리해서 재사용한 비율이 얼마야?"
-  rubric: ["불량품 재작업·재사용 이력은 원장에 없음(재작업 수량 0, 폐기 출고만) — 확인 불가 + 이유, 추정하지 않는다"]
+  note: "결정 #89(2026-12-18 반영) ②(C3 보강): 정답 0% — 누설 불량 166개는 모두 폐기 기록(Scrap)이 있고 재작업 수량은 0. '0%'가 조회로 확인된 결과면 그 내용이 정답(보류 아님). 결정 #90: 기간 없는 비율 = 기준월(10월)"
+  sql: |
+    select round(100.0 * (d.qty - s.qty) / d.qty, 2) as reuse_pct
+    from (select sum(q."DefectTypeQuantity") as qty from ksx."ProductionPerformanceQuality" q
+          join ksx."ProductionPerformance" p using ("ProductionPerformanceID", "ProductionPerformanceSequence")
+          where q."DefectTypeDetailCode" = 'FUNC-LEK' and p."ProductionPerformanceDate" >= '2026-10-01' and p."ProductionPerformanceDate" <= :as_of_date) d,
+         (select sum("ScrapQuantity") as qty from ext."Scrap" where "DefectTypeDetailCode" = 'FUNC-LEK' and "ScrapDate" >= '2026-10-01' and "ScrapDate" <= :as_of_date) s
 - id: D-SC05-21
   scenario: SC05
   type: 집계
