@@ -1,0 +1,74 @@
+# S9 GraphRAG 질의·AI 답변 계획 — <기업> (구현안내서 12장) · 양식
+#   복사: mapping/_template/s9_plan.yaml → mapping/<기업 소문자>/s9_plan.yaml
+#   실행(infra/docker-compose):
+#     export S5_PLAN=mapping/<기업 소문자>/s9_plan.yaml
+#     docker compose --profile tools run --rm -e S5_PLAN s5-tools evalset            # 평가 세트 검사: 구조·정답 재산출 = answers.json·홀드아웃 봉인
+#     docker compose --profile tools run --rm -e S5_PLAN s5-tools evalset --write    # 정답·분할 갱신 → split.yaml 머리말 주석을 되살리고 커밋
+#     docker compose --profile tools run --rm mcp contract                           # 도구 계약 → S9_도구계약결과.md
+#     docker compose --profile chat up -d --build chat                               # 대화 서버 http://localhost:8090
+#     docker compose --profile chat run --rm chat eval --set dev --limit 30          # 개발 세트 측정 → out/eval/
+#     docker compose --profile chat run --rm chat judge <out/chat/날짜.jsonl> --labeled   # 판정 모델 보정(kappa)
+#   API 키는 infra/docker-compose/.env에만(커밋 금지, 화면에 표시하지 않음)
+base: mapping/<기업 소문자>/s8_plan.yaml   # s8 → s7 → s6 → s5: 원장·그래프·벡터 설정을 물려받는다
+
+eval:                                # ② 평가 세트(D-3)
+  as_of: "<YYYY-MM-DD HH:MM>"        # 질의 시점 = 원장 마지막 기록(원칙 B4). 운영은 비우면 현재 시각
+  s1_workbook: mapping/<기업 소문자>/s1/S1_업무질의서_<기업>.xlsx
+  gold: mapping/<기업 소문자>/s9/eval/gold/SC*.yaml          # S1 질문마다 정답 질의(원장)·채점 방식(kind·score·tol·rubric)·근거(source)
+  dev_new: mapping/<기업 소문자>/s9/eval/dev_new/*.yaml      # 신규 개발 질문 — 홀드아웃을 바꿔 묻지 않는다(검사함)
+  causal: mapping/<기업 소문자>/s9/eval/causal.yaml          # 인과 유형표(E2E-08)
+  isolation: mapping/<기업 소문자>/s9/eval/isolation.yaml    # 격리(E2E-10) — 정답은 조회 계정 + 세션 범위로 산출
+  contract: mapping/<기업 소문자>/s9/eval/tool_contract.yaml # 도구 계약(③)
+  split:
+    seed: <YYYYMMDD>                 # 정한 뒤 바꾸지 않는다(바꾸면 홀드아웃·지문이 바뀐다)
+    holdout: 100
+    file: mapping/<기업 소문자>/s9/eval/split.yaml
+  sizes: { holdout: 100, dev: 200, isolation_min: 30 }
+  judge:                             # 원칙 C5 — '없음'·'보류'·서술형·정답 기준을 답 전체의 문맥으로 판정
+    model: <모델 표 키>              # 측정(선정) 모델과 다른 계열
+    trusted: false                   # 사람 판정(judge_labels.yaml)과 kappa ≥ 0.6을 확인하고 승인받은 뒤 true
+  answers: mapping/<기업 소문자>/s9/eval/answers.json        # 정답 스냅숏(커밋) — CI가 다시 산출해 같아야 한다
+  report: mapping/<기업 소문자>/S9_평가세트.md
+  findings: []                       # 정답을 만들며 드러난 원장·정의 문제 — {id: F1, title, detail, next}. 결정 카드로 정한다
+
+mcp:                                 # ③ MCP 도구(services/ksxmcp) — 서버 5개
+  as_of: "<YYYY-MM-DD HH:MM>"        # eval.as_of와 같게
+  kpi: mapping/<기업 소문자>/s9/kpi_ledger.yaml      # KPI 원장 데이터셋(산식은 S1 kpi_catalog.yaml 그대로)
+  s3_plan: mapping/<기업 소문자>/s3_plan.yaml        # 정제 규칙 판단·결정 사유(get_cleansing_history)
+  age_graph: ksx_graph
+  all_plants: [<공장 ID>, <공장 ID>]
+  contract_report: mapping/<기업 소문자>/S9_도구계약결과.md
+
+chat:                                # ④ 대화 서버(services/ksxchat)
+  hub: stdio                         # stdio: 세션마다 MCP 서버 5개(운영) · local: 같은 프로세스(시험·평가)
+  keycloak:
+    public: http://localhost:8180    # 브라우저가 쓰는 주소 = 토큰 iss
+    internal: http://keycloak:8080
+    realm: ksx
+    portal_client: ksx-portal
+    clients: [ksx-portal, ksx-cli]
+  llm:
+    url: http://host.docker.internal:8000/v1     # 자체 호스팅 vLLM(GPU 터널) — KSX_LLM_URL로 바꿈
+    model: <모델 표 키>                          # ⑥ 선정 모델(D-2) — KSX_LLM_MODEL / --model 로 바꿈
+    temperature: 0
+    max_tokens: 1500
+    timeout: 120
+    models:                          # 후보 — 키는 infra/gpu/runpod/models.tsv와 같게. request: 요청마다 붙는 모델별 인자
+      gpt-oss-20b:  { stage: 개발, gpu: 24GB, hf: openai/gpt-oss-20b, license: Apache-2.0, request: { reasoning_effort: low } }
+      # 상용 API(상한 측정·판정·운영 선택 시) — 키는 .env의 key_env 이름으로만. 데이터를 외부로 보내도 되는지 먼저 확인
+      # claude-opus-5.5: { stage: 상한, gpu: API, url: "https://api.anthropic.com/v1", served_name: claude-opus-5-5, key_env: ANTHROPIC_API_KEY,
+      #                    omit: [temperature], max_tokens: 8000, timeout: 300, pipeline: { max_same_tool: 6, max_rows: 100, max_chars: 15000, max_context_chars: 120000 } }
+      # openai-top:      { stage: 상한, gpu: API, url: "https://api.openai.com/v1", served_name: <모델 ID>, key_env: OPENAI_API_KEY,
+      #                    omit: [temperature], token_param: max_completion_tokens, max_tokens: 8000, timeout: 300,
+      #                    api: responses, request: { reasoning_effort: low }, pipeline: { max_same_tool: 6, max_rows: 100, max_chars: 15000, max_context_chars: 120000 } }
+      mock:         { stage: 시험, gpu: "-", hf: "tests/chat/mock_llm.py(규칙 기반 — CI 배관 시험)", license: "-" }
+  pipeline:                          # 공통 값 = 자체 호스팅 32k 문맥 기준. 모델 표의 pipeline이 우선(원칙 F7)
+    max_steps: 10                    # 도구 호출 단계 상한 — 모든 모델 같게(비교 조건)
+    max_error_steps: 3               # 인자 오류만 난 단계는 위 상한에서 빼고 따로
+    max_rows: 40
+    max_chars: 6000
+    retries: 1                       # 답변 검사 실패 시 다시 생성 횟수
+    hints: true                      # 명사 후보(벡터 색인 noun_cards)
+    log_dir: out/chat
+    max_same_tool: 3
+    max_context_chars: 24000
