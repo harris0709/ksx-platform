@@ -1754,6 +1754,19 @@ def test_decision107_responses_api():
         srv.shutdown()
 
 
+def test_decision107_judge_parse_extra_text():
+    """결정 #107: 판정 JSON 뒤에 글·다른 JSON이 붙어도('Extra data') verdict가 있는 첫 객체를 읽는다."""
+    from ksxchat.judge import parse
+    t = '```json\n{"verdict": "pass", "elements": [{"element": "a", "met": true}], "reason": "ok"}\n```\n참고: {"x": 1}'
+    assert parse(t)["verdict"] == "pass"
+    assert parse('{"note": 1}\n{"verdict": "partial", "reason": "r"}')["verdict"] == "partial"
+    try:
+        parse("판정할 수 없음")
+        raise AssertionError("JSON 없음이 통과됨")
+    except ValueError:
+        pass
+
+
 def test_decision94_recorded_action_other_source():
     """결정 #94(E1): 기록된 조치를 다른 결과에서 옮기고 번호만 잘못 단 경우는 사실 오류가 아니다 — 수가 모두 맞을 때만."""
     from ksxchat import check as chk

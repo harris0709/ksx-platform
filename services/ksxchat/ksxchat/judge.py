@@ -102,10 +102,20 @@ class Judge:
 
 
 def parse(text: str) -> dict:
-    m = re.search(r"\{.*\}", text or "", re.S)
-    if not m:
-        raise ValueError("JSON 없음: " + (text or "")[:80])
-    js = json.loads(m.group(0))
+    # 결정 #107: Claude 판정은 JSON 뒤에 설명 글·두 번째 블록을 붙이기도 한다('Extra data' — 처음부터 마지막 '}'까지를 한 덩어리로
+    #   읽으면 실패). '{'마다 JSON 한 개만 읽어(raw_decode) verdict가 있는 첫 객체를 쓴다.
+    dec, js = json.JSONDecoder(), None
+    t = text or ""
+    for m in re.finditer(r"\{", t):
+        try:
+            obj, _ = dec.raw_decode(t, m.start())
+        except ValueError:
+            continue
+        if isinstance(obj, dict) and "verdict" in obj:
+            js = obj
+            break
+    if js is None:
+        raise ValueError("JSON 없음: " + t[:80])
     v = str(js.get("verdict") or "").lower()
     if v not in ("pass", "partial", "fail"):
         raise ValueError(f"판정 값 이상: {v}")
