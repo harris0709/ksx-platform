@@ -1695,9 +1695,9 @@ def test_decision93_judge_model():
     assert records([log], until="2026-12-17T14:00:00")[0]["answer"] == "옛 답" and records([log])[0]["answer"] == "새 답"
     plan = _y.safe_load(open(os.path.join(ROOT, "mapping/impix/s9_plan.yaml"), encoding="utf-8"))
     # #107: 측정(상한) openai-top·판정 Claude로 바꿈 — 다시 보정(C5) 뒤 trusted true
-    # #112: S9 선정 모델 Claude → 판정은 다른 계열(GPT)로 되돌리고, 호출 경로가 바뀌어 다시 보정 전까지 trusted false
+    # #112: S9 선정 모델 Claude → 판정은 다른 계열(GPT)로 되돌리고 다시 보정(kappa 0.934) 뒤 trusted true
     assert plan["chat"]["llm"]["model"] == "claude-opus-5.5"
-    assert plan["eval"]["judge"]["model"] == "openai-top" and plan["eval"]["judge"]["trusted"] is False
+    assert plan["eval"]["judge"]["model"] == "openai-top" and plan["eval"]["judge"]["trusted"] is True   # 재보정 kappa 0.934(컨설턴트 승인)
     top = plan["chat"]["llm"]["models"]["openai-top"]
     assert top["api"] == "responses" and top["request"] == {"reasoning_effort": "low"}
 
