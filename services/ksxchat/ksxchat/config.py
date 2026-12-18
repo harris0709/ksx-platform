@@ -39,7 +39,7 @@ def llm_for(raw: dict, name: str, env_override: bool = True) -> LLM:
                api_key=os.environ.get(mconf.get("key_env") or "KSX_LLM_API_KEY", "") or (env("KSX_LLM_API_KEY", "") or ""),
                temperature=float(lc.get("temperature", 0)), max_tokens=int(mconf.get("max_tokens") or lc.get("max_tokens", 1500)),
                timeout=int(mconf.get("timeout") or lc.get("timeout", 120)), total_timeout=int(mconf.get("total_timeout") or lc.get("total_timeout") or 0),
-               extra=dict(mconf.get("request") or {}), omit=tuple(mconf.get("omit") or ()), token_param=mconf.get("token_param") or "max_tokens")
+               extra=dict(mconf.get("request") or {}), omit=tuple(mconf.get("omit") or ()), token_param=mconf.get("token_param") or "max_tokens", api=mconf.get("api") or "chat")
 
 
 def load(plan: str, repo: str) -> ChatConfig:
@@ -56,7 +56,7 @@ def load(plan: str, repo: str) -> ChatConfig:
               api_key=os.environ.get(mconf.get("key_env") or "KSX_LLM_API_KEY", "") or os.environ.get("KSX_LLM_API_KEY", ""),
               temperature=float(lc.get("temperature", 0)), max_tokens=int(mconf.get("max_tokens") or lc.get("max_tokens", 1500)),
               timeout=int(mconf.get("timeout") or lc.get("timeout", 120)), total_timeout=int(mconf.get("total_timeout") or lc.get("total_timeout") or 0), extra=dict(mconf.get("request") or {}),
-              omit=tuple(mconf.get("omit") or ()), token_param=mconf.get("token_param") or "max_tokens")
+              omit=tuple(mconf.get("omit") or ()), token_param=mconf.get("token_param") or "max_tokens", api=mconf.get("api") or "chat")
     kc = c.get("keycloak") or {}
     public = os.environ.get("KSX_KC_PUBLIC") or kc.get("public", "http://localhost:8180")
     realm = kc.get("realm", "ksx")

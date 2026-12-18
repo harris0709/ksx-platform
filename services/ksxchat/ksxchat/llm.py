@@ -32,12 +32,85 @@ class LLM:
     # OpenAI 추론 모델은 max_tokens 대신 max_completion_tokens. 모델 표(chat.llm.models)의 omit·token_param으로 정한다.
     omit: tuple = ()
     token_param: str = "max_tokens"
+    # 결정 #107: 최근 OpenAI 모델(gpt-6.3-astra)은 Chat Completions에서 도구와 추론을 함께 못 쓰고 추론 'none'도 받지 않는다 —
+    #   모델 표 api: responses면 /v1/responses로 보낸다(메시지·도구 형식을 바꾸고 결과를 Chat Completions 모양으로 되돌림).
+    api: str = "chat"
+
+    # ---------------------------------------------------------------- Responses API(결정 #107)
+    @staticmethod
+    def _resp_input(messages: list[dict]) -> tuple[str, list[dict]]:
+        """Chat Completions 메시지 → (instructions, input 항목). 도구 호출·결과는 function_call·function_call_output으로."""
+        sys_txt, items = [], []
+        for m in messages:
+            role = m.get("role")
+            if role == "system":
+                sys_txt.append(m.get("content") or "")
+            elif role == "tool":
+                items.append({"type": "function_call_output", "call_id": m.get("tool_call_id") or "",
+                              "output": m.get("content") if isinstance(m.get("content"), str) else json.dumps(m.get("content"), ensure_ascii=False)})
+            elif role == "assistant":
+                if m.get("content"):
+                    items.append({"role": "assistant", "content": m["content"]})
+                for tc in m.get("tool_calls") or []:
+                    f = tc.get("function") or {}
+                    items.append({"type": "function_call", "call_id": tc.get("id") or "", "name": f.get("name") or "",
+                                  "arguments": f.get("arguments") or "{}"})
+            else:
+                items.append({"role": role or "user", "content": m.get("content") or ""})
+        return "\n\n".join(t for t in sys_txt if t), items
+
+    def _resp_body(self, messages, tools=None, **kw) -> dict:
+        instr, items = self._resp_input(messages)
+        b = {"model": self.model, "input": items, "max_output_tokens": kw.get("max_tokens", self.max_tokens), "store": False}
+        if instr:
+            b["instructions"] = instr
+        extra = dict(self.extra)
+        if "reasoning_effort" in extra:
+            b["reasoning"] = {"effort": extra.pop("reasoning_effort")}
+        b.update(extra)
+        if tools:
+            b["tools"] = [{"type": "function", "name": t["function"]["name"], "description": t["function"].get("description", ""),
+                           "parameters": t["function"].get("parameters") or {"type": "object", "properties": {}}} for t in tools]
+            tc = kw.get("tool_choice", "auto")
+            if isinstance(tc, dict):
+                tc = {"type": "function", "name": (tc.get("function") or {}).get("name") or tc.get("name")}
+            b["tool_choice"] = tc
+        return b
+
+    @staticmethod
+    def _resp_parse(js: dict) -> tuple[dict, dict, str, int]:
+        """Responses 결과 → (Chat Completions 모양 message, usage, finish, 추론 글자 수)."""
+        text, calls, reasoning = [], [], 0
+        for it in js.get("output") or []:
+            t = it.get("type")
+            if t == "message":
+                for c in it.get("content") or []:
+                    if c.get("type") in ("output_text", "text"):
+                        text.append(c.get("text") or "")
+            elif t == "function_call":
+                calls.append({"id": it.get("call_id") or it.get("id") or f"call_{len(calls)}", "type": "function",
+                              "function": {"name": it.get("name") or "", "arguments": it.get("arguments") or "{}"}})
+            elif t == "reasoning":
+                reasoning += sum(len(x.get("text") or "") for x in it.get("summary") or [])
+        msg = {"role": "assistant", "content": "".join(text)}
+        if calls:
+            msg["tool_calls"] = calls
+        u = js.get("usage") or {}
+        usage = {"prompt_tokens": u.get("input_tokens"), "completion_tokens": u.get("output_tokens"),
+                 "total_tokens": u.get("total_tokens"),
+                 "completion_tokens_details": {"reasoning_tokens": (u.get("output_tokens_details") or {}).get("reasoning_tokens")}}
+        if js.get("status") == "incomplete":
+            finish = "length"
+        else:
+            finish = "tool_calls" if calls else "stop"
+        return msg, usage, finish, reasoning
 
     def _req(self, body: dict) -> urllib.request.Request:
         h = {"Content-Type": "application/json"}
         if self.api_key:
             h["Authorization"] = f"Bearer {self.api_key}"
-        return urllib.request.Request(self.url.rstrip("/") + "/chat/completions", method="POST",
+        path = "/responses" if self.api == "responses" else "/chat/completions"
+        return urllib.request.Request(self.url.rstrip("/") + path, method="POST",
                                       data=json.dumps(body, ensure_ascii=False).encode(), headers=h)
 
     def _body(self, messages, tools=None, stream=False, **kw) -> dict:
@@ -60,8 +133,9 @@ class LLM:
     def complete(self, messages: list[dict], tools: list[dict] | None = None, **kw) -> dict:
         """한 번에 받기 → {message, usage, ms}. 도구 호출 단계에 쓴다."""
         t0 = time.time()
+        body = self._resp_body(messages, tools, **kw) if self.api == "responses" else self._body(messages, tools, **kw)
         try:
-            with urllib.request.urlopen(self._req(self._body(messages, tools, **kw)), timeout=self.timeout) as r:
+            with urllib.request.urlopen(self._req(body), timeout=self.timeout) as r:
                 buf = bytearray()
                 while True:
                     part = r.read(65536)
@@ -74,6 +148,10 @@ class LLM:
             raise LLMError(f"LLM {e.code}: {e.read().decode(errors='replace')[:400]}") from e
         except (urllib.error.URLError, TimeoutError) as e:
             raise LLMError(f"LLM 접속 실패({self.url}): {e}") from e
+        if self.api == "responses":
+            msg, usage, finish, reasoning = self._resp_parse(js)
+            return {"message": msg, "usage": usage, "ms": int((time.time() - t0) * 1000), "finish": finish,
+                    "reasoning_chars": reasoning}
         msg = js["choices"][0]["message"]
         return {"message": msg, "usage": js.get("usage") or {}, "ms": int((time.time() - t0) * 1000),
                 "finish": js["choices"][0].get("finish_reason")}
@@ -81,6 +159,14 @@ class LLM:
     def stream_turn(self, messages: list[dict], tools: list[dict] | None = None, **kw):
         """한 턴을 스트리밍으로: ("delta", 글 조각) … ("message", {content, tool_calls}, {usage, ttft_ms, ms, finish}).
         도구 호출 조각(delta.tool_calls)은 모아서 마지막 message에 넣는다. 추론(reasoning_content)은 버린다."""
+        if self.api == "responses":                   # 결정 #107: 스트리밍 없이 한 번에 받아 한 조각으로 낸다 — 첫 글자 시각 = 전체 시각(측정 환경에 기록)
+            r = self.complete(messages, tools, **kw)
+            msg = r["message"]
+            if msg.get("content"):
+                yield "delta", msg["content"]
+            yield "message", msg, {"usage": r["usage"], "ttft_ms": r["ms"], "ms": r["ms"], "finish": r["finish"],
+                                   "reasoning_chars": r.get("reasoning_chars", 0)}
+            return
         t0 = time.time()
         ttft, usage, finish = None, {}, None
         content, calls, reasoning = [], {}, 0

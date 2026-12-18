@@ -1697,7 +1697,61 @@ def test_decision93_judge_model():
     # #107: 측정(상한) openai-top·판정 Claude로 바꿈 — 판정 모델이 바뀌어 다시 보정 전까지 trusted false(C5)
     assert plan["eval"]["judge"]["model"] == "claude-opus-5.5" and plan["eval"]["judge"]["trusted"] is False
     top = plan["chat"]["llm"]["models"]["openai-top"]
-    assert top["request"] == {"reasoning_effort": "none"} and plan["eval"]["judge"]["model"] != "openai-top"
+    assert top["api"] == "responses" and top["request"] == {"reasoning_effort": "low"} and plan["eval"]["judge"]["model"] != "openai-top"
+
+
+def test_decision107_responses_api():
+    """결정 #107: api: responses — Chat Completions 메시지·도구를 Responses 형식으로 바꿔 보내고, 결과를 같은 모양으로 되돌린다."""
+    import threading
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+    from ksxchat.llm import LLM, probe
+    seen = []
+
+    class H(BaseHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+
+        def do_POST(self):
+            body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            seen.append((self.path, body))
+            if any(i.get("type") == "function_call_output" for i in body["input"]):
+                out = {"status": "completed", "output": [{"type": "message", "content": [{"type": "output_text", "text": "누설시험기 1호"}]}],
+                       "usage": {"input_tokens": 50, "output_tokens": 5, "output_tokens_details": {"reasoning_tokens": 2}}}
+            else:
+                out = {"status": "completed", "output": [{"type": "reasoning", "summary": []},
+                                                         {"type": "function_call", "call_id": "c1", "name": "lookup_equipment",
+                                                          "arguments": "{\"equipment_id\": \"LKT-01\"}"}],
+                       "usage": {"input_tokens": 40, "output_tokens": 9}}
+            b = json.dumps(out).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(b)))
+            self.end_headers()
+            self.wfile.write(b)
+
+    srv = HTTPServer(("127.0.0.1", 0), H)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    try:
+        llm = LLM(url=f"http://127.0.0.1:{srv.server_port}/v1", model="m", api="responses", omit=("temperature",),
+                  extra={"reasoning_effort": "low"})
+        r = probe(llm)
+        assert r["ok"] and r["finish"] == "tool_calls"
+        path, body = seen[0]
+        assert path == "/v1/responses" and body["reasoning"] == {"effort": "low"} and "reasoning_effort" not in body
+        assert body["instructions"].startswith("설비 정보는") and body["input"][0] == {"role": "user", "content": "설비 LKT-01의 이름은?"}
+        assert body["tools"][0]["name"] == "lookup_equipment" and "function" not in body["tools"][0] and body["store"] is False
+        msgs = [{"role": "system", "content": "s"}, {"role": "user", "content": "q"},
+                {"role": "assistant", "content": None, "tool_calls": [{"id": "c1", "type": "function",
+                                                                     "function": {"name": "lookup_equipment", "arguments": "{}"}}]},
+                {"role": "tool", "tool_call_id": "c1", "content": "LKT-01 누설시험기 1호"}]
+        ev = list(llm.stream_turn(msgs, None))
+        assert ev[0] == ("delta", "누설시험기 1호") and ev[-1][0] == "message"
+        meta = ev[-1][2]
+        assert meta["usage"]["completion_tokens_details"]["reasoning_tokens"] == 2 and meta["ttft_ms"] == meta["ms"]
+        _, b2 = seen[-1]
+        assert [i.get("type") for i in b2["input"]] == [None, "function_call", "function_call_output"]
+    finally:
+        srv.shutdown()
 
 
 def test_decision94_recorded_action_other_source():
