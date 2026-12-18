@@ -19,7 +19,7 @@ eval:                                # ② 평가 세트(D-3 A안)
   sizes: { holdout: 100, dev: 200, isolation_min: 30 }
   judge:                             # 결정 #93: 판정 모델 — '없음'·'보류'·서술형을 답 전체의 문맥으로 판정(수치 문항은 규칙 채점기)
     model: claude-opus-5.5           # 결정 #107: 측정(상한)을 openai-top으로, 판정을 Claude로 바꿈(Claude 사용량 — 측정은 도구 여러 번·긴 문맥, 판정은 한 번). 측정 모델과 다른 계열(C5)
-    trusted: false                   # 결정 #107: 판정 모델을 바꿨으니 사람 판정과 다시 보정(judge --labeled, kappa ≥ 0.6) 뒤 true. 이전: gpt-6.3-astra·j3 kappa 0.934(#104)
+    trusted: true                    # 결정 #107(컨설턴트 승인): Claude 판정 보정(2026-12-18 PC, j3) — 사람 판정 확정 36건 일치 91.7%·kappa 0.769(판정 실패 2 제외), 전체 39건 0.815, 규칙 19건 1.0. 이전: gpt-6.3-astra·j3 0.934(#104)
   answers: mapping/impix/s9/eval/answers.json        # 정답 스냅숏(커밋) — CI가 다시 산출해 같아야 한다
   report: mapping/impix/S9_평가세트.md
   findings:                          # 정답을 만들며 드러난 사항 — ③ 도구·⑤ 시스템 검증 전에 정한다(리포트에 그대로 싣는다)

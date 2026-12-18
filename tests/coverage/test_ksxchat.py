@@ -1694,8 +1694,8 @@ def test_decision93_judge_model():
             f.write(json.dumps({"at": at, "question": "Q", "answer": ans, "tools": [{"n": 1}], "metrics": {"model": "m"}}, ensure_ascii=False) + "\n")
     assert records([log], until="2026-12-17T14:00:00")[0]["answer"] == "옛 답" and records([log])[0]["answer"] == "새 답"
     plan = _y.safe_load(open(os.path.join(ROOT, "mapping/impix/s9_plan.yaml"), encoding="utf-8"))
-    # #107: 측정(상한) openai-top·판정 Claude로 바꿈 — 판정 모델이 바뀌어 다시 보정 전까지 trusted false(C5)
-    assert plan["eval"]["judge"]["model"] == "claude-opus-5.5" and plan["eval"]["judge"]["trusted"] is False
+    # #107: 측정(상한) openai-top·판정 Claude로 바꿈 — 다시 보정(C5) 뒤 trusted true
+    assert plan["eval"]["judge"]["model"] == "claude-opus-5.5" and plan["eval"]["judge"]["trusted"] is True   # 보정 kappa 0.769(컨설턴트 승인)
     top = plan["chat"]["llm"]["models"]["openai-top"]
     assert top["api"] == "responses" and top["request"] == {"reasoning_effort": "low"} and plan["eval"]["judge"]["model"] != "openai-top"
 
