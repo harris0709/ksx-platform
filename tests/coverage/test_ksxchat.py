@@ -1694,7 +1694,10 @@ def test_decision93_judge_model():
             f.write(json.dumps({"at": at, "question": "Q", "answer": ans, "tools": [{"n": 1}], "metrics": {"model": "m"}}, ensure_ascii=False) + "\n")
     assert records([log], until="2026-12-17T14:00:00")[0]["answer"] == "옛 답" and records([log])[0]["answer"] == "새 답"
     plan = _y.safe_load(open(os.path.join(ROOT, "mapping/impix/s9_plan.yaml"), encoding="utf-8"))
-    assert plan["eval"]["judge"]["model"] == "openai-top" and plan["eval"]["judge"]["trusted"] is True    # #100: kappa 0.657 보정 뒤 채점 사용
+    # #107: 측정(상한) openai-top·판정 Claude로 바꿈 — 판정 모델이 바뀌어 다시 보정 전까지 trusted false(C5)
+    assert plan["eval"]["judge"]["model"] == "claude-opus-5.5" and plan["eval"]["judge"]["trusted"] is False
+    top = plan["chat"]["llm"]["models"]["openai-top"]
+    assert top["request"] == {"reasoning_effort": "none"} and plan["eval"]["judge"]["model"] != "openai-top"
 
 
 def test_decision94_recorded_action_other_source():
@@ -1759,8 +1762,6 @@ def test_decision99_calibration_set():
     assert len(L) == 41 and all(x["status"] == "confirmed" for x in L)
     # 결정 #100: 판정 모델이 찾은 사람 판정 오류 3건 정정, 판정 모델 채점 사용
     assert [x["verdict"] for x in L if x["id"] == "D-SC04-13"] == ["partial", "partial"]
-    raw = _y.safe_load(open(os.path.join(ROOT, "mapping/impix/s9_plan.yaml"), encoding="utf-8"))
-    assert raw["eval"]["judge"]["trusted"] is True
     off = sorted(x["id"] for x in L if x.get("calibrate") is False)
     assert off == ["D-SC02-14", "D-SC04-20", "Q-SC02-19"]
     assert agree([("partial", "fail"), ("pass", "pass")])["agree"] == 1.0     # 부분 = 불통과
