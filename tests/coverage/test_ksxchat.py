@@ -1694,7 +1694,7 @@ def test_decision93_judge_model():
             f.write(json.dumps({"at": at, "question": "Q", "answer": ans, "tools": [{"n": 1}], "metrics": {"model": "m"}}, ensure_ascii=False) + "\n")
     assert records([log], until="2026-12-17T14:00:00")[0]["answer"] == "옛 답" and records([log])[0]["answer"] == "새 답"
     plan = _y.safe_load(open(os.path.join(ROOT, "mapping/impix/s9_plan.yaml"), encoding="utf-8"))
-    assert plan["eval"]["judge"]["model"] == "openai-top" and plan["eval"]["judge"]["trusted"] is False   # 보정 전에는 선별용
+    assert plan["eval"]["judge"]["model"] == "openai-top" and plan["eval"]["judge"]["trusted"] is True    # #100: kappa 0.657 보정 뒤 채점 사용
 
 
 def test_decision94_recorded_action_other_source():
