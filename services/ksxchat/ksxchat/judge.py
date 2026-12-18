@@ -87,7 +87,9 @@ class Judge:
 
     def __call__(self, q: dict, gold, answer: str) -> dict:
         kind = kind_of(q, gold)
-        k = _key(self.llm.model, q, gold, answer or "")
+        # 결정 #112: 같은 모델이라도 호출 방식·요청 인자(Responses API·추론 강도)가 바뀌면 다른 판정 환경 — 저장된 판정을 다시 쓰지 않는다
+        env = self.llm.model + "|" + getattr(self.llm, "api", "chat") + "|" + json.dumps(getattr(self.llm, "extra", {}) or {}, sort_keys=True)
+        k = _key(env if (getattr(self.llm, "api", "chat") != "chat" or getattr(self.llm, "extra", None)) else self.llm.model, q, gold, answer or "")
         if k in self.cache:
             return {**self.cache[k], "cached": True}
         user = (f"질문: {q.get('question') or q.get('q')}\n\n{_gold_text(q, gold, kind)}\n\n"
