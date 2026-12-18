@@ -533,6 +533,26 @@ def test_s8_templates():
     assert os.path.exists(os.path.join(ROOT, "docs", "S8_속성그래프벡터인덱스_실행가이드.docx"))
 
 
+def test_s9_templates():
+    """S9 양식: 계획·승인 기록·결정 카드·판단 원칙. 계획 양식의 설정 키가 IMPIX 계획과 같고, 판단 원칙 ID가 IMPIX 원칙과 같다. 실행 가이드(docx)와 원고."""
+    import re
+    import yaml
+    T = os.path.join(ROOT, "mapping", "_template")
+    for f in ("s9_plan.yaml", "S9_승인기록_양식.md", "S9_판단사항_결정카드_양식.md", "S9_판단원칙_양식.md"):
+        assert os.path.exists(os.path.join(T, f)), f
+    tp = yaml.safe_load(open(os.path.join(T, "s9_plan.yaml"), encoding="utf-8"))
+    ip = yaml.safe_load(open(os.path.join(ROOT, "mapping", "impix", "s9_plan.yaml"), encoding="utf-8"))
+    for k in ("eval", "mcp", "chat"):
+        assert set(tp[k]) == set(ip[k]), k
+    assert set(tp["chat"]["llm"]) == set(ip["chat"]["llm"]) and set(tp["chat"]["pipeline"]) == set(ip["chat"]["pipeline"])
+    assert tp["eval"]["judge"]["trusted"] is False                    # 원칙 C5: 보정·승인 전에는 점수에 쓰지 않는다
+    ids = lambda f: set(re.findall(r"^\| ([A-H]\d+) \|", open(f, encoding="utf-8").read(), re.M))
+    assert ids(os.path.join(T, "S9_판단원칙_양식.md")) == ids(os.path.join(ROOT, "mapping", "impix", "S9_판단원칙.md"))
+    assert os.path.exists(os.path.join(ROOT, "docs", "S9_GraphRAG질의AI답변_실행가이드.docx"))
+    g = open(os.path.join(ROOT, "docs", "src", "S9_GraphRAG질의AI답변_실행가이드.md"), encoding="utf-8").read()
+    assert "판단 원칙 --- 핵심" in g and "43개" in g
+
+
 def test_s8_full_compare():
     """전수 비교: 기대(지식 그래프) ↔ 실제(AGE)의 누락·초과·라벨·속성 값·관계 속성 차이를 하나하나 센다. agtype 숫자 표기도 읽는다."""
     from ksxkg import sync as S
