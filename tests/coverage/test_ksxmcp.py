@@ -562,6 +562,16 @@ def test_decision75_ground_particles_and_generic_phrases():
     assert "ERP에 없" in ground.phrases("ERP에 없는 제조오더 번호")
 
 
+
+def test_decision97_due_status_name():
+    """결정 #97: R-100 납기 상태 '지연' → '납기 경과' — 기준일에 납기가 지났다는 뜻일 뿐 실제 출하 지연이 아니다."""
+    rq = open(os.path.join(ROOT, "ontologies/rules/R-100_otd_risk.rq"), encoding="utf-8").read()
+    assert 'IF(?due < ?base, "납기 경과", "임박")' in rq
+    ttl = open(os.path.join(ROOT, "ontologies/inference/inf.ttl"), encoding="utf-8").read()
+    assert "납기 경과" in ttl and "출하 기록" in ttl
+    from ksxmcp import ontology as O
+    assert "출하 기록" in O.EVENT_FIELD_NOTES["dueStatus"]
+
 if __name__ == "__main__":     # 맨 끝에 둔다 — 중간에 두면 그 아래 시험은 스크립트 실행(CI)에서 빠진다(2026-12-16: 아래 시험이 빠져 있었음)
     import inspect
     import pathlib

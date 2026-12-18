@@ -461,6 +461,10 @@ EVENT_KINDS = {   # S7 추론 사건(규칙이 SOP 기준으로 판단한 것) �
 EVENT_FIELDS = {"onLot": "lot", "onEquipment": "equipment", "onParameter": "parameter", "onOperation": "operation",
                 "onProductionOrder": "production_order", "onSalesOrderLine": "sales_order_line", "transaction": "transaction",
                 "lot": "lot", "operation": "operation", "performance": "production_performance"}
+EVENT_FIELD_NOTES = {   # 결정 #97: 결과 값의 뜻 — '납기 경과'는 실제 출하 지연이 아니다(모델이 '지연'을 납기 지연의 근거로 썼다)
+    "dueStatus": "납기 경과 = 기준일에 요청 납기가 이미 지남(출하했는지와 무관 — 실제로 늦게 출하했는지는 출하 기록으로 본다) · 임박 = 납기가 아직 남음",
+    "daysToDue": "납기 − 기준일(일), 음수는 지난 일수",
+}
 RULE_ID = re.compile(r"^R-\d{3}$")
 
 
@@ -535,7 +539,8 @@ def find_inferred_events(ctx: Context, rule: str | None = None, kind: str | None
                                  "rules": {rid: EVENT_KINDS[[k for k, v in EVENT_KINDS.items() if v[1] == rid][0]][0] for rid in used},
                                  "counts": {rid: sum(r["rule_id"] == rid for r in rows) for rid in used},
                                  "basis": basis,
-                                 "note": "추론 사건은 기록된 사실을 규칙(SOP 기준)으로 이은 추론한 사실이다 — 답에 규칙과 근거 조항을 함께 밝힌다"},
+                                 "note": "추론 사건은 기록된 사실을 규칙(SOP 기준)으로 이은 추론한 사실이다 — 답에 규칙과 근거 조항을 함께 밝힌다",
+                                 **({"fields": EVENT_FIELD_NOTES} if "R-100" in used else {})},
                   ctx.scope.describe(), truncated)
 
 

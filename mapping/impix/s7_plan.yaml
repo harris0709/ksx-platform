@@ -213,7 +213,7 @@ evaluate:
       question: "Q-SC02-04"
       desc: "납기 상태(수주-순번:상태) — 4건 모두 기준일 10-20에 이미 지난 납기(10-06~09)"
       select: "?e a inf:OTDRiskEvent ; inf:onSalesOrderLine ?s ; inf:dueStatus ?st . ?s ksx:salesDocumentNumber ?n ; ksx:salesDocumentSequence ?q . BIND(CONCAT(?n, '-', STR(?q), ':', ?st) AS ?x)"
-      expected: ["SO260926001-1:지연", "SO260928001-1:지연", "SO260929001-1:지연", "SO260930001-1:지연"]
+      expected: ["SO260926001-1:납기 경과", "SO260928001-1:납기 경과", "SO260929001-1:납기 경과", "SO260930001-1:납기 경과"]   # 결정 #97: '지연' → '납기 경과'(실제 출하 지연이 아님)
     - id: E14
       rule: R-100
       question: "Q-SC02-04"

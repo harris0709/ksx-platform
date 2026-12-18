@@ -222,7 +222,7 @@ inf:maxDefectRate a owl:DatatypeProperty ;
 
 inf:dueStatus a owl:DatatypeProperty ;
     rdfs:label "납기 상태"@ko , "due status"@en ;
-    skos:definition "\"지연\"(납기 < 기준일) 또는 \"임박\"."@ko ;
+    skos:definition "\"납기 경과\"(납기 < 기준일 — 기준일에 요청 납기가 지났다는 뜻일 뿐, 출하 여부와 무관. 실제로 늦게 출하했는지는 출하 기록으로 본다) 또는 \"임박\"(납기가 아직 남음)."@ko ;
     rdfs:domain inf:OTDRiskEvent ; rdfs:range xsd:string ;
     inf:producedBy "R-100" .
 
