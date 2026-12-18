@@ -1718,6 +1718,16 @@ def test_decision95_multi_part_question():
     old = next(x for x in labels if x["id"] == "D-SC07-07" and x["run"] == "old")
     assert old["verdict"] == "pass" and old["status"] == "confirmed"
 
+
+def test_decision96_current_risk_needs_progress():
+    """결정 #96(B7): '지금'의 위험은 실제 진척으로 — 규칙 판정만으로 끝내면 부분."""
+    import yaml as _y
+    q = next(x for x in _y.safe_load(open(os.path.join(ROOT, "mapping/impix/s9/eval/dev_new/SC02.yaml"), encoding="utf-8")) if x["id"] == "D-SC02-20")
+    assert "필수" in q["rubric"][0] and "R-100" in q["rubric"][0] and "#96" in q["note"]
+    labels = _y.safe_load(open(os.path.join(ROOT, "mapping/impix/s9/eval/judge_labels.yaml"), encoding="utf-8"))
+    x = next(x for x in labels if x["id"] == "D-SC02-20" and x["run"] == "old")
+    assert x["verdict"] == "partial" and x["status"] == "confirmed"
+
 if __name__ == "__main__":     # 맨 끝에 둔다 — 중간에 두면 그 아래 시험은 스크립트 실행(CI)에서 빠진다(2026-12-16: 아래 시험이 빠져 있었음)
     import inspect
     import pathlib
