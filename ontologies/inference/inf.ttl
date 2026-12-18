@@ -408,3 +408,27 @@ inf:stockoutDays a owl:DatatypeProperty ;
     skos:definition "회복일 − 시작일(일). 열린 구간이면 기준일까지(기준일 포함)."@ko ;
     rdfs:domain inf:StockoutEvent ; rdfs:range xsd:integer ;
     inf:producedBy "R-102" .
+
+inf:windowDays a owl:DatatypeProperty ;
+    rdfs:label "직전 기간(일)"@ko , "window days"@en ;
+    skos:definition "입고·출고 평균을 낸 품절 시작일까지의 직전 기간(일, 시작일 포함 — 파라미터 stockout_window_days). 결정 #104."@ko ;
+    rdfs:domain inf:StockoutEvent ; rdfs:range xsd:integer ;
+    inf:producedBy "R-102" .
+
+inf:inflowPerDay a owl:DatatypeProperty ;
+    rdfs:label "직전 입고 일평균"@ko , "inflow per day"@en ;
+    skos:definition "품절 시작일까지 직전 기간의 제품입고 수량 ÷ 입고 기록이 있는 날 수(반올림). 평소 입고와 비교해 재고가 줄어든 까닭(들어온 양 < 나간 양)의 근거. 결정 #104."@ko ;
+    rdfs:domain inf:StockoutEvent ; rdfs:range xsd:decimal ;
+    inf:producedBy "R-102" .
+
+inf:baselineInflowPerDay a owl:DatatypeProperty ;
+    rdfs:label "평소 입고 일평균"@ko , "baseline inflow per day"@en ;
+    skos:definition "직전 기간 앞 stockout_baseline_days일의 제품입고 수량 ÷ 입고 기록이 있는 날 수(반올림). 결정 #104."@ko ;
+    rdfs:domain inf:StockoutEvent ; rdfs:range xsd:decimal ;
+    inf:producedBy "R-102" .
+
+inf:outflowPerDay a owl:DatatypeProperty ;
+    rdfs:label "직전 출고 일평균"@ko , "outflow per day"@en ;
+    skos:definition "품절 시작일까지 직전 기간의 출하 수량(반품 제외) ÷ 출하 기록이 있는 날 수(반올림). 결정 #104."@ko ;
+    rdfs:domain inf:StockoutEvent ; rdfs:range xsd:decimal ;
+    inf:producedBy "R-102" .

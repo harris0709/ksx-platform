@@ -472,6 +472,12 @@ EVENT_FIELD_NOTES = {   # 결정 #97: 결과 값의 뜻 — '납기 경과'는 �
     "dueStatus": "납기 경과 = 기준일에 요청 납기가 이미 지남(출하했는지와 무관 — 실제로 늦게 출하했는지는 출하 기록으로 본다) · 임박 = 납기가 아직 남음",
     "daysToDue": "납기 − 기준일(일), 음수는 지난 일수",
 }
+STOCKOUT_FIELD_NOTES = {   # 결정 #104: 품절 사건의 수치 — 재고가 왜 0이 됐는지(들어온 양 < 나간 양)의 근거
+    "inflowPerDay": "품절 시작일까지 직전 windowDays일의 제품입고 일평균(입고 기록이 있는 날 기준)",
+    "baselineInflowPerDay": "그 앞 평소 기간의 제품입고 일평균 — inflowPerDay와 비교하면 입고가 얼마나 줄었는지",
+    "outflowPerDay": "직전 windowDays일의 출하 일평균(반품 제외)",
+    "delayDays": "실제 납기 지연(R-101): 완납일 − 요청 납기(달력 일수)",
+}
 LINK_NOTES = {   # 결정 #103: 연결의 뜻(원인을 확정하지 않는다 — 원칙 B7)
     "upstream": "원인 후보 사건(규칙과 근거 조항으로 이은 추론, 확정된 원인 아님) — 고리마다 근거를 밝힌다",
     "downstream": "이 사건을 원인 후보로 둔 결과 쪽 사건",
@@ -650,7 +656,9 @@ def find_inferred_events(ctx: Context, rule: str | None = None, kind: str | None
                                  "counts": {rid: sum(r["rule_id"] == rid for r in rows) for rid in used},
                                  "basis": basis,
                                  "note": "추론 사건은 기록된 사실을 규칙(SOP 기준)으로 이은 추론한 사실이다 — 답에 규칙과 근거 조항을 함께 밝힌다",
-                                 **({"fields": EVENT_FIELD_NOTES} if "R-100" in used else {}),
+                                 **({"fields": {**(EVENT_FIELD_NOTES if "R-100" in used else {}),
+                                                **(STOCKOUT_FIELD_NOTES if {"R-101", "R-102"} & set(used) else {})}}
+                                    if {"R-100", "R-101", "R-102"} & set(used) else {}),
                                  **({"links": LINK_NOTES} if linked else {})},
                   ctx.scope.describe(), truncated)
 

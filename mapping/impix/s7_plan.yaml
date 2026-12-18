@@ -208,6 +208,12 @@ evaluate:
       desc: "품절 구간(품목@시작일:품절 일수) — EWP-A100 W300 10-06~10-12(10-13 회복), 10-20 다시 0 — 결정 #103"
       select: "?e a inf:StockoutEvent ; inf:onItem ?i ; inf:startDate ?d ; inf:stockoutDays ?n . ?i ksx:itemID ?a . BIND(CONCAT(?a, '@', STR(?d), ':', STR(?n)) AS ?x)"
       expected: ["EWP-A100@2026-10-06:7", "EWP-A100@2026-10-20:1"]
+    - id: E24
+      rule: R-102
+      question: "D-SC07-15, Q-SC07-16"
+      desc: "품절 직전 3일 입고·평소 입고·출고 일평균(시작일:입고/평소/출고) — 보류로 입고가 절반(194 vs 387) — 결정 #104"
+      select: "?e a inf:StockoutEvent ; inf:startDate ?d ; inf:inflowPerDay ?i ; inf:baselineInflowPerDay ?b ; inf:outflowPerDay ?o . BIND(CONCAT(STR(?d), ':', STR(xsd:integer(?i)), '/', STR(xsd:integer(?b)), '/', STR(xsd:integer(?o))) AS ?x)"
+      expected: ["2026-10-06:194/387/346", "2026-10-20:325/338/352"]
     - id: E23
       rule: R-102
       question: "Q-SC07-16"

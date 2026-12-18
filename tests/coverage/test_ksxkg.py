@@ -208,6 +208,24 @@ def test_decision103_causal_link_rules():
     assert not any("SO260923002" in x for x in ids["E21"]["expected"])            # 취소 수주
 
 
+def test_decision104_stockout_flow_and_gold():
+    """결정 #104: 품절 사건에 재고가 0이 된 까닭(직전 입고·평소 입고·출고 일평균)을 기록된 수치로(B7),
+    Q-SC07-16 정답 기준은 원장대로 10-10 요청분 10-12 완납(F6 정답 오류)."""
+    import yaml as _y
+    rules = os.path.join(ONTO, "rules")
+    prm = _y.safe_load(open(os.path.join(rules, "params.yaml"), encoding="utf-8"))
+    assert prm["stockout_window_days"] == 3 and prm["stockout_baseline_days"] == 14
+    r102 = open(os.path.join(rules, "R-102_stockout.rq"), encoding="utf-8").read()
+    for t in ("inf:inflowPerDay", "inf:baselineInflowPerDay", "inf:outflowPerDay", "ksx:ProductIncoming", "returnIndicator"):
+        assert t in r102, t
+    plan = _y.safe_load(open(os.path.join(ROOT, "mapping", "impix", "s7_plan.yaml"), encoding="utf-8"))
+    e24 = [c for c in plan["evaluate"]["cases"] if c["id"] == "E24"][0]
+    assert "2026-10-06:194/387/346" in e24["expected"]
+    gold = _y.safe_load(open(os.path.join(ROOT, "mapping", "impix", "s9", "eval", "gold", "SC07.yaml"), encoding="utf-8"))
+    rub = " ".join(gold["Q-SC07-16"]["rubric"])
+    assert "10-12 완납(이틀" in rub and "완납일이 맞으면 충족" in rub
+
+
 def test_inference_vocabulary():
     """S7 D-5: 규칙이 쓰는 inf: 어휘는 모두 ontologies/inference/inf.ttl에 선언되고, inf:producedBy가 실제 규칙 ID다."""
     import glob
