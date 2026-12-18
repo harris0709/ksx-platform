@@ -101,9 +101,11 @@ async def run(plan: str, repo: str, paths: list[str], until: str | None = None, 
         lab = labels.get((q["id"], sha))
         rows.append({"id": q["id"], "model": (r.get("metrics") or {}).get("model"), "at": r.get("at"), "kind": kind, "sha": sha,
                      "rule": rule, "judge": j.get("verdict"), "reason": j.get("reason"), "cached": j.get("cached", False),
-                     "label": (lab or {}).get("verdict"), "label_status": (lab or {}).get("status")})
+                     "label": (lab or {}).get("verdict"), "label_status": (lab or {}).get("status"),
+                     "calibrate": (lab or {}).get("calibrate", True)})
     rows.sort(key=lambda x: (x["model"] or "", x["id"]))
-    conf = [(x["label"], x["judge"]) for x in rows if x["label"] and (x["label_status"] == "confirmed")]
+    # 결정 #99: calibrate:false(시스템 오류로 '확정 못 함'이 된 답 — 판단할 거리 없이 일치만 부풀림)는 보정에서 뺀다
+    conf = [(x["label"], x["judge"]) for x in rows if x["label"] and x["label_status"] == "confirmed" and x["calibrate"] is not False]
     prop = [(x["label"], x["judge"]) for x in rows if x["label"]]
     rule_pairs = [("pass" if x["rule"] else "fail", x["judge"]) for x in rows if x["rule"] is not None]
     s = {"judge_model": jllm.model, "version": VERSION,

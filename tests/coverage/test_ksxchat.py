@@ -1750,6 +1750,17 @@ def test_decision98_step_budget():
     fin, llm, hub = _run(bad[:2] + good + ["P100 PPM은 3,125입니다[R3]."], max_steps=2, max_error_steps=1)
     assert [x[1] for x in llm.seen][:4] == [True, True, True, False]        # 오류 2번째부터 한도를 써서 성공 1번 뒤 도구 없음
 
+
+def test_decision99_calibration_set():
+    """결정 #99: 사람 판정 41건 확정, 부분 = 불통과, 시스템 오류 3건은 보정에서 뺌."""
+    import yaml as _y
+    from ksxchat.judge import agree
+    L = _y.safe_load(open(os.path.join(ROOT, "mapping/impix/s9/eval/judge_labels.yaml"), encoding="utf-8"))
+    assert len(L) == 41 and all(x["status"] == "confirmed" for x in L)
+    off = sorted(x["id"] for x in L if x.get("calibrate") is False)
+    assert off == ["D-SC02-14", "D-SC04-20", "Q-SC02-19"]
+    assert agree([("partial", "fail"), ("pass", "pass")])["agree"] == 1.0     # 부분 = 불통과
+
 if __name__ == "__main__":     # 맨 끝에 둔다 — 중간에 두면 그 아래 시험은 스크립트 실행(CI)에서 빠진다(2026-12-16: 아래 시험이 빠져 있었음)
     import inspect
     import pathlib
