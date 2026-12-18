@@ -1712,7 +1712,7 @@ def test_decision95_multi_part_question():
     """결정 #95(C3): 여러 가지를 묻는 질문은 부분마다 — 근거 없는 부분은 '근거가 없어 답할 수 없다'가 정답."""
     import yaml as _y
     from ksxchat import judge as J
-    assert J.VERSION == "j2" and "부분마다 판정" in J.SYSTEM and "6." in J.SYSTEM
+    assert J.VERSION in ("j2", "j3") and "부분마다 판정" in J.SYSTEM and "6." in J.SYSTEM
     q = next(x for x in _y.safe_load(open(os.path.join(ROOT, "mapping/impix/s9/eval/dev_new/SC07.yaml"), encoding="utf-8")) if x["id"] == "D-SC07-07")
     rub = " ".join(q["rubric"])
     assert "SOP-IM-022" in rub and "근거가 없어 권할 수 없다" in rub and "판매·폐기 검토" not in rub   # 짐작한 처리 방향은 정답이 아니다(F6)
@@ -1764,6 +1764,18 @@ def test_decision99_calibration_set():
     off = sorted(x["id"] for x in L if x.get("calibrate") is False)
     assert off == ["D-SC02-14", "D-SC04-20", "Q-SC02-19"]
     assert agree([("partial", "fail"), ("pass", "pass")])["agree"] == 1.0     # 부분 = 불통과
+
+
+def test_decision101_102_judgment_and_root_cause():
+    """결정 #101(B6): 판단 질문은 결론 · #102(B7): 이유는 근본 원인까지 — 판정 지시 7·8번, AI 지시, 정답 기준."""
+    import yaml as _y
+    from ksxchat import judge as J, pipeline as pl
+    assert J.VERSION == "j3" and "7. 판단 질문" in J.SYSTEM and "8. '이유·원인'" in J.SYSTEM
+    assert "근본 원인까지 밝힌다" in pl.SYSTEM
+    q = next(x for x in _y.safe_load(open(os.path.join(ROOT, "mapping/impix/s9/eval/dev_new/SC04.yaml"), encoding="utf-8")) if x["id"] == "D-SC04-20")
+    assert "10월 CNC-03 10회" in q["rubric"][0] and "#101" in q["note"]
+    g = _y.safe_load(open(os.path.join(ROOT, "mapping/impix/s9/eval/gold/SC02.yaml"), encoding="utf-8"))["Q-SC02-24"]
+    assert any("근본 원인" in r for r in g["rubric"])
 
 if __name__ == "__main__":     # 맨 끝에 둔다 — 중간에 두면 그 아래 시험은 스크립트 실행(CI)에서 빠진다(2026-12-16: 아래 시험이 빠져 있었음)
     import inspect
