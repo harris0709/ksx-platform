@@ -396,6 +396,9 @@ def test_round3_table_schemas():
     sql = 'select avg(extract(epoch from r."RunTime")/60) from ksx."RoutingLine" r join ext."StandardCost" c on true'
     assert ledger.table_schemas(sql) == {"ksx", "ext"}
     assert "erp" in ledger.table_schemas('select 1 from ksx."Lot" l join erp.tb_pp_mo m on true')
+    # 결정 #94: IS NOT DISTINCT FROM 별칭.열 — 12-17 Claude D-SC02-14 거절(scope_denied ['p'])
+    assert ledger.table_schemas('select 1 from ksx."ProductionOrder" p join fs on fs."S" is not distinct from p."S" '
+                                'left join ext."ProductionOrderExt" e on e."S" IS DISTINCT FROM po."S"') == {"ksx", "ext"}
     assert "erp" in ledger.table_schemas("select substring(x from 2) from erp.tb_pp_mo")
 
 def test_round4_in_literal_list_only():

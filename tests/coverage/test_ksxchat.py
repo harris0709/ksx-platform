@@ -1695,6 +1695,16 @@ def test_decision93_judge_model():
     assert plan["eval"]["judge"]["model"] == "openai-top" and plan["eval"]["judge"]["trusted"] is False   # 보정 전에는 선별용
 
 
+def test_decision94_recorded_action_other_source():
+    """결정 #94(E1): 기록된 조치를 다른 결과에서 옮기고 번호만 잘못 단 경우는 사실 오류가 아니다 — 수가 모두 맞을 때만."""
+    from ksxchat import check as chk
+    srcs = [{"n": 1, "tool": "get_noun_card", "rows": [{"정제": "보정·격리 9행(Lot 3행 nullify_orphan, OperationStart 6행 replace_orphan)"}]},
+            {"n": 2, "tool": "sql_query", "rows": [{"n": 51}]}]
+    t = "**아니요, 없습니다[R2].** 51건 모두 먼저 착공했습니다[R2].\n\n- 정제로 원천 9행이 보정·격리되었습니다(LOT 3행, 착공 실적 6행)[R2]."
+    assert chk.claim_problems(t, srcs) == []
+    assert chk.claim_problems(t.replace("9행", "12행"), srcs)                 # 수가 다르면 그대로 막는다
+
+
 if __name__ == "__main__":     # 맨 끝에 둔다 — 중간에 두면 그 아래 시험은 스크립트 실행(CI)에서 빠진다(2026-12-16: 아래 시험이 빠져 있었음)
     import inspect
     import pathlib

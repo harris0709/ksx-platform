@@ -1143,6 +1143,14 @@ def claim_problems(text: str, sources: list[dict]) -> list[str]:
         # (2026-12-17 Claude D-SC02-14 "정제로 원천 9행이 보정·격리되었습니다"[R1 명사 카드])
         if recorded and any(not s.get("error") and RECORD_WORDS.search(json.dumps(s.get("rows"), ensure_ascii=False, default=str)) for s in srcs):
             continue
+        # 결정 #94(E1 — 형식은 고쳐서 통과): 기록된 조치를 다른 결과에서 옮기고 번호만 잘못 단 경우 — 그 질문의 다른 결과가
+        # 조치 낱말과 문장의 수를 모두 담고 있으면 사실 오류가 아니다(12-17 D-SC02-14: 정제 9행[명사 카드 R1]을 [R4]로 인용)
+        if recorded:
+            nums = {n for n in re.findall(r"\d+(?:\.\d+)?", body)}
+            alt = [s for s in sources if not s.get("error") and s not in srcs]
+            if nums and any(RECORD_WORDS.search(t) and all(re.search(r"(?<![\d.])" + re.escape(n) + r"(?![\d])", t) for n in nums)
+                            for t in (json.dumps(s.get("rows"), ensure_ascii=False, default=str) for s in alt)):
+                continue
         if cause and not any(_reason_source(s, False) for s in srcs):
             out.append(f"원인 서술의 근거가 원인을 담은 결과가 아님: \"{short}\"")
         elif advice and not cause and not any(_reason_source(s, True) for s in srcs):
