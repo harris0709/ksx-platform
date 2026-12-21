@@ -550,7 +550,7 @@ def test_s9_templates():
     assert ids(os.path.join(T, "S9_판단원칙_양식.md")) == ids(os.path.join(ROOT, "mapping", "impix", "S9_판단원칙.md"))
     assert os.path.exists(os.path.join(ROOT, "docs", "S9_GraphRAG질의AI답변_실행가이드.docx"))
     g = open(os.path.join(ROOT, "docs", "src", "S9_GraphRAG질의AI답변_실행가이드.md"), encoding="utf-8").read()
-    assert "판단 원칙 --- 핵심" in g and "43개" in g
+    assert "판단 원칙 --- 핵심" in g and "44개" in g and "| G1 |" in g
 
 
 def test_s8_full_compare():
