@@ -332,7 +332,7 @@ def link_docs(ctx: Context, ts: list[str], keys: set[str]) -> list[dict]:
 # ------------------------------------------------------------------ A4 추론 사건·정제 결정
 def link_events(ctx: Context, ts: list[str], ids: set[str], notes: list[str]) -> list[dict]:
     """사건 이름이 질문 말과 맞거나(낱말 둘 이상), 사건의 대상이 연결된 개체인 규칙 → 규칙별 건수·대상 예."""
-    from .ontology import EVENT_KINDS, find_inferred_events
+    from .ontology import event_kinds, find_inferred_events
     out = []
     try:
         if "ground_events" not in ctx.cache:              # 추론 사건은 세션 동안 같다 — 질문마다 SPARQL을 다시 돌리지 않는다(지연)
@@ -342,7 +342,7 @@ def link_events(ctx: Context, ts: list[str], ids: set[str], notes: list[str]) ->
         notes.append(f"추론 사건 조회 실패: {str(e)[:120]}")
         return out
     rows, basis = ev.get("rows") or [], (ev.get("provenance") or {}).get("basis") or {}
-    for kind, (ko, rid) in EVENT_KINDS.items():
+    for kind, (ko, rid) in event_kinds(ctx).items():
         words = [w for w in re.split(r"[\s·,()]+", ko) if len(w) >= 2]
         by_name = [w for w in words if any(t in w or w in t for t in ts)]   # 사건 이름의 말이 몇 개 맞나(같은 말의 변형을 둘로 세지 않음)
         mine = [r for r in rows if r["rule_id"] == rid]

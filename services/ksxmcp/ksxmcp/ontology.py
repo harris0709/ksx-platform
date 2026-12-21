@@ -21,14 +21,32 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
+import yaml
+
 from ksxkg.base import DbError
 
 from .core import Context, ToolError, db_error, ledger_rows, result
 
 KSX = "https://ontology.impix.co.kr/ksx9101/1.0/"
 INF = "https://ontology.impix.co.kr/inference/"
-IMPIX = "https://ontology.impix.co.kr/ext/impix/1.0/"
-KNOWN_PREFIX = {"ksx": KSX, "": KSX, "inf": INF, "impix": IMPIX}
+KNOWN_PREFIX = {"ksx": KSX, "": KSX, "inf": INF}      # 회사 확장 접두어는 회사 값(ontology.ext_prefix)에서 — 원칙 G1(PB-008)
+
+
+def company(ctx: Context) -> dict:
+    """회사 값 파일(mcp.company_values) — events(추론 사건 종류·연결 규칙)·ontology(확장 접두어·T-Box). 없으면 빈 값."""
+    if "company" not in ctx.cache:
+        f = (ctx.mcp or {}).get("company_values") or ""
+        ctx.cache["company"] = (yaml.safe_load(open(ctx.path(f), encoding="utf-8")) or {}) if f else {}
+    return ctx.cache["company"]
+
+
+def ext_prefixes(ctx: Context) -> dict:
+    return dict((company(ctx).get("ontology") or {}).get("ext_prefix") or {})
+
+
+def event_kinds(ctx: Context) -> dict:
+    """S7 추론 사건(규칙이 SOP 기준으로 판단한 것) — 사건 종류(inf: 클래스) → (이름, 규칙). 회사 값 events.kinds."""
+    return {k: (v["name"], v["rule"]) for k, v in ((company(ctx).get("events") or {}).get("kinds") or {}).items()}
 PREFIXES = (f"PREFIX ksx: <{KSX}>\nPREFIX inf: <{INF}>\nPREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>\n"
             "PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\nPREFIX xsd: <http://www.w3.org/2001/XMLSchema#>\n"
             "PREFIX skos: <http://www.w3.org/2004/02/skos/core#>\n")
@@ -187,7 +205,7 @@ def source_code_names(ctx: Context) -> dict:
         return ctx.cache["src_code_names"]
     out = {}
     try:
-        d = json.load(open(ctx.path((ctx.mcp or {}).get("source_codes", "mapping/impix/s1/s1_extract_IMPIX.json")), encoding="utf-8"))
+        d = json.load(open(ctx.path((ctx.mcp or {}).get("source_codes") or ""), encoding="utf-8"))   # 회사 S1 추출(원천 코드 이름) — 계획 mcp.source_codes
         for r in (d.get("codes") or {}).get("masters") or []:
             out[(r["system"], r["group"], str(r["code"]))] = r.get("name") or ""
     except (OSError, ValueError):
@@ -231,7 +249,8 @@ def vocabulary(ctx: Context) -> set[str]:
     """T-Box(Core·확장·추론)의 클래스·속성 IRI — 어휘 검사."""
     if "vocab" not in ctx.cache:
         terms = set()
-        for f in ["ontologies/tbox/ksx9101_core.ttl", "ontologies/tbox/impix_ext.ttl", "ontologies/inference/inf.ttl"]:
+        for f in ["ontologies/tbox/ksx9101_core.ttl", *((company(ctx).get("ontology") or {}).get("ext_tbox") or []),
+                  "ontologies/inference/inf.ttl"]:
             p = ctx.path(f)
             if not os.path.exists(p):
                 continue
@@ -333,8 +352,9 @@ def check_sparql(ctx: Context, query: str, limit: int) -> tuple[str, bool]:
     return q, has_select
 
 
-def fix_prefixes(q: str) -> str:
-    """알려진 접두어(ksx·impix·inf·기본 ':')는 이 온톨로지의 IRI로 — 선언이 없거나 다른 IRI(예: example.com)면 바로잡는다."""
+def fix_prefixes(q: str, ext: dict | None = None) -> str:
+    """알려진 접두어(ksx·inf·기본 ':'·회사 확장)는 이 온톨로지의 IRI로 — 선언이 없거나 다른 IRI(예: example.com)면 바로잡는다."""
+    KNOWN_PREFIX = {**globals()["KNOWN_PREFIX"], **(ext or {})}
     body = re.sub(r"PREFIX\s+(\w*):\s*<[^>]+>\s*", lambda m: "" if m.group(1) in KNOWN_PREFIX else m.group(0), q, flags=re.I)
     used = {m.group(1) for m in re.finditer(r"(?<![\w<\"?$])(\w*):[A-Za-z_]", re.sub(r'"(?:\\.|[^"\\])*"|<[^>]*>', " ", body))}
     head = "".join(f"PREFIX {p}: <{iri}>\n" for p, iri in KNOWN_PREFIX.items() if p in used and p != "ksx")
@@ -343,7 +363,7 @@ def fix_prefixes(q: str) -> str:
 
 def sparql_query(ctx: Context, query: str, limit: int = DEFAULT_LIMIT) -> dict:
     limit = max(1, min(int(limit), MAX_LIMIT))
-    q, sel = check_sparql(ctx, fix_prefixes(query), limit)
+    q, sel = check_sparql(ctx, fix_prefixes(query, ext_prefixes(ctx)), limit)
     if not re.search(r"^\s*PREFIX\s+ksx:", q, re.I | re.M):
         q = PREFIXES + q
     rows = run_scoped(ctx, q)
@@ -451,15 +471,6 @@ def explain_inference(ctx: Context, subject: str, predicate: str | None = None) 
                          "rules": sorted(rules), "basis": cite or None}, ctx.scope.describe(), False)
 
 
-EVENT_KINDS = {   # S7 추론 사건(규칙이 SOP 기준으로 판단한 것) — 사건 종류 → (한국어 이름, 규칙)
-    "SpecOutLotEvent": ("스펙아웃 LOT", "R-020"),
-    "SpecOutBurstEvent": ("스펙아웃 반복", "R-021"),
-    "LeakHoldEvent": ("누설 불량 보류 대상", "R-022"),
-    "HeldLotTransactionEvent": ("보류 LOT의 출하·수기 입고", "R-031"),
-    "OTDRiskEvent": ("납기 리스크", "R-100"),
-    "LateDeliveryEvent": ("실제 납기 지연", "R-101"),   # 결정 #103
-    "StockoutEvent": ("품절", "R-102"),
-}
 EVENT_FIELDS = {"onLot": "lot", "onEquipment": "equipment", "onParameter": "parameter", "onOperation": "operation",
                 "onProductionOrder": "production_order", "onSalesOrderLine": "sales_order_line", "transaction": "transaction",
                 "lot": "lot", "operation": "operation", "performance": "production_performance",
@@ -518,7 +529,8 @@ def find_inferred_events(ctx: Context, rule: str | None = None, kind: str | None
     결정 #103: 사건 사이 연결(원인 후보 upstream·결과 downstream·outcome)과 기록된 불량을 함께 돌려주고, subject를 주면 그 대상의
     사건에서 연결을 따라 원인 쪽·결과 쪽으로 닿은 사건까지 단계(depth)와 함께 낸다 — 근본 원인까지 거슬러 오르게(원칙 B7)."""
     if rule and not RULE_ID.match(rule):
-        raise ToolError("invalid_args", "rule은 R-020 같은 규칙 ID", allowed=sorted({r for _, r in EVENT_KINDS.values()}))
+        raise ToolError("invalid_args", "rule은 R-020 같은 규칙 ID", allowed=sorted({r for _, r in event_kinds(ctx).values()}))
+    EVENT_KINDS = event_kinds(ctx)
     kinds = dict(EVENT_KINDS)
     if kind:
         hit = [k for k, (ko, _) in EVENT_KINDS.items() if kind in (k, ko) or kind in ko]
@@ -647,17 +659,18 @@ def find_inferred_events(ctx: Context, rule: str | None = None, kind: str | None
              for rid in used}
     linked = any(k in r for r in rows for k in ("upstream", "downstream", "outcome", "recorded_defects", "chain"))
     if linked:                                           # 연결을 만든 규칙의 근거도(R-023 — 사건을 만들지 않는 연결 규칙)
-        for rid in ("R-023",):
-            if any("upstream" in r and r["rule_id"] in ("R-020", "R-021", "R-022", "R-031", "R-100") for r in rows):
+        for rid, srcs in ((company(ctx).get("events") or {}).get("link_rules") or {}).items():   # 회사 값 events.link_rules
+            if any("upstream" in r and r["rule_id"] in srcs for r in rows):
                 basis[rid] = [f"{b['doc_id']} v{b['version']} {b['clause']}절 {b['clause_title']}" for b in rule_basis(ctx, rid) if b.get("doc_id")]
     names = {r: ko for ko, r in EVENT_KINDS.values()}
+    used_kinds = {k for k, (_, r) in EVENT_KINDS.items() if r in used}   # 결과 값 안내는 사건 종류(inf: 어휘)로
     return result(rows[:limit], {"store": "지식 그래프 — 추론 그래프 graph/inferred/{범위}/{규칙 ID}(S7)",
                                  "rules": {rid: names[rid] for rid in used},
                                  "counts": {rid: sum(r["rule_id"] == rid for r in rows) for rid in used},
                                  "basis": basis,
                                  "note": "추론 사건은 기록된 사실을 규칙(SOP 기준)으로 이은 추론한 사실이다 — 답에 규칙과 근거 조항을 함께 밝힌다",
-                                 **({"fields": {**(EVENT_FIELD_NOTES if "R-100" in used else {}),
-                                                **(STOCKOUT_FIELD_NOTES if {"R-101", "R-102"} & set(used) else {})}}
+                                 **({"fields": {**(EVENT_FIELD_NOTES if "OTDRiskEvent" in used_kinds else {}),
+                                                **(STOCKOUT_FIELD_NOTES if {"LateDeliveryEvent", "StockoutEvent"} & used_kinds else {})}}
                                     if {"R-100", "R-101", "R-102"} & set(used) else {}),
                                  **({"links": LINK_NOTES} if linked else {})},
                   ctx.scope.describe(), truncated)

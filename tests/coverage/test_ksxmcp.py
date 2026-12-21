@@ -5,6 +5,7 @@ import json
 import os
 import sys
 from types import SimpleNamespace
+import yaml
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 sys.path.insert(0, os.path.join(ROOT, "tools", "ksxkg"))
@@ -20,7 +21,8 @@ G = BASE["IMPIX"]
 def _ctx(plants):
     scope = Scope.from_claims({"enterpriseId": "IMPIX", "siteId": "HQ", "plants": plants}, BASE)
     cfg = SimpleNamespace(repo=ROOT, ent="IMPIX", data_ns="https://data.impix.co.kr/")
-    return core.Context(cfg, {"as_of": "2026-10-20 17:00"}, scope)
+    m = yaml.safe_load(open(os.path.join(ROOT, "mapping", "impix", "s9_plan.yaml"), encoding="utf-8"))["mcp"]
+    return core.Context(cfg, {"as_of": "2026-10-20 17:00", **{k: m[k] for k in ("company_values", "source_codes")}}, scope)
 
 
 def _code(fn, *a, **k):
@@ -204,8 +206,10 @@ def test_sparql_prefix_fix():
     # 실측: ':ItemMaster'(선언 없음)·impix: <http://example.com/...>(틀린 IRI) — 이 온톨로지 IRI로 바로잡는다
     q = ontology.fix_prefixes("SELECT ?i WHERE { ?i a :Lot }")
     assert q.startswith(f"PREFIX : <{ontology.KSX}>")
-    q = ontology.fix_prefixes('PREFIX impix: <http://example.com/impix#>\nSELECT ?i WHERE { ?i a impix:X . FILTER(?x = "a:b") }')
-    assert "example.com" not in q and f"PREFIX impix: <{ontology.IMPIX}>" in q and "PREFIX a:" not in q
+    ext = yaml.safe_load(open(os.path.join(ROOT, "mapping", "impix", "s9", "company_values.yaml"), encoding="utf-8"))["ontology"]["ext_prefix"]
+    q = ontology.fix_prefixes('PREFIX impix: <http://example.com/impix#>\nSELECT ?i WHERE { ?i a impix:X . FILTER(?x = "a:b") }', ext)
+    assert "example.com" not in q and f"PREFIX impix: <{ext['impix']}>" in q and "PREFIX a:" not in q
+    assert "PREFIX impix: <http://example.com/impix#>" in ontology.fix_prefixes("PREFIX impix: <http://example.com/impix#>\nSELECT * WHERE { ?s impix:x ?o }")   # 회사 값 없으면 모르는 접두어
     q = ontology.fix_prefixes("PREFIX d: <https://data.impix.co.kr/>\nSELECT * WHERE { ?s ksx:lotID ?o ; d:x ?y }")
     assert q.startswith("PREFIX d: <https://data.impix.co.kr/>")      # 모르는 접두어는 그대로, ksx는 도구가 붙인다
 

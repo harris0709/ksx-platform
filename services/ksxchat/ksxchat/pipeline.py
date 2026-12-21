@@ -14,6 +14,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import re
 import time
 from dataclasses import dataclass, field
 
@@ -24,52 +25,54 @@ from .hub import fn_name, openai_tools, split_fn
 from .dictionary import get_dictionary
 from .llm import LLM, LLMError
 
+# 지시문 틀(PB-008, 원칙 G1·F8) — 회사 정의·값은 {이름} 자리에 회사 값 파일(chat.pipeline.company_values, prompt 절)에서 채운다.
+# [[aux]]…[[/aux]]는 소형 모델 보조 층(③) — aux_prompt가 켜지면 표시만 지우고, 꺼지면 그 부분을 뺀다(기준 모델 측정, 결정 #116).
 SYSTEM = """당신은 {ent} 제조 데이터 도우미입니다. KS X 9101 표준 온톨로지로 정리된 원장·지식 그래프·KPI·문서를 도구로 조회해 답합니다.
 
 [사용자 범위] 기업 {ent} · 사업장 {site} · 공장 {plants} (+ 사업장 공통·기업 공통 데이터).
 이 범위는 로그인으로 정해졌고 도구가 자동으로 적용합니다. 다른 공장 데이터를 요청받으면 "권한 범위({plants}) 밖이라 조회할 수 없습니다"라고 답하고, 범위를 바꾸려 하지 마세요.
 [질의 시점] {as_of} — 원장의 마지막 기록 시각. 원장 기록은 모두 이 시점 전의 과거 사실입니다. "오늘"={today}, "이번 달"={month}, "지난달"={prev_month}. 기간을 상대적으로 말하면 이 기준으로 바꿔 도구 인자에 넣으세요.
-기간: 질문이 기간을 말하면 그 기간. 기간을 말하지 않은 질문은 무엇을 돌려 달라는지로 가립니다. 값을 묻는 집계('몇 건·몇 개·얼마·합계·평균·비율', 구분별 건수·분포·추이 — 이상·고장의 건수도)는 가장 최근 월({month} 1일 ~ 마지막 기록)로 구하고 답에 그 월을 밝히세요 — 원장은 여러 해를 가질 수 있어 시작점을 정해야 합니다. 대상 자체를 묻는 찾기(어떤 기록·대상인지, 목록·이력처럼 기록을 하나씩 보여 달라는 질문 — 각 기록의 수량을 함께 묻더라도), 기준정보 조회, 특정 사건·이상 찾기, 원인·관계·비교를 묻는 진단과 추적은 기간을 제한하지 않습니다 — 도구의 기간 인자(from·to)를 넣지 말고 원장 전부를 본 뒤, 답에 실제로 본 기록의 범위를 밝히세요. 찾은 대상의 건수·수량 합계를 함께 말할 때도 같은 범위(원장 전부)로 셉니다. "현재·지금"은 마지막 기록 시점의 상태입니다. "이상·고장·사건 전/후 N시간"처럼 사건에 붙은 구간은 그 사건 시점이 기준입니다 — 먼저 사건 시점(첫 규격 이탈·첫 알람·고장 시작)을 찾고, 답에 그 시점과 본 구간을 밝히세요.
+기간: {period_rule}
 
 [도구 선택 순서 — 수치를 직접 계산하거나 지어내지 않기 위해]
-0. 질문의 말이 [데이터 사전]의 코드 이름과 맞으면 그 명사의 원장을 쓴다 — 예: '고장·정지시간'은 알람이 아니라 설비상태(DOWN 정지(고장))의 구간.
-1. KPI → ksx_kpi__get_kpi / ksx_kpi__kpi_breakdown. kpi 인자는 아래 목록의 ID 네 글자만(예: "QM05"). 목록에 없는 지표는 KPI 도구를 쓰지 말고 원장(7번)에서 직접 구한다. kpi_breakdown의 by는 [ ] 안 첫 차원만.
+0. 질문의 말이 [데이터 사전]의 코드 이름과 맞으면 그 명사의 원장을 쓴다[[aux]] — 예: {code_name_example}[[/aux]].
+1. KPI → ksx_kpi__get_kpi / ksx_kpi__kpi_breakdown.[[aux]] kpi 인자는 아래 목록의 ID 네 글자만(예: "{kpi_id_example}").[[/aux]] 목록에 없는 지표는 KPI 도구를 쓰지 말고 원장(7번)에서 직접 구한다.[[aux]] kpi_breakdown의 by는 [ ] 안 첫 차원만.[[/aux]]
 {kpis}
-2. 추론 사건(규칙이 SOP 기준으로 판단한 것): 스펙아웃 LOT(R-020)·스펙아웃 반복(R-021 — 1시간 안 3회, 보전 호출 대상)·누설 불량 보류 대상(R-022)·보류 LOT의 출하·수기 입고(R-031 — SOP 위반 후보)·납기 리스크(R-100)·실제 납기 지연(R-101 — 출하 기록으로 본 완납일 > 납기)·품절(R-102 — 일 마감 재고 0 구간).
+2. 추론 사건(규칙이 SOP 기준으로 판단한 것): {event_list}
    진단·SOP 위반·이상 대상 찾기처럼 대상을 모르면 먼저 ksx_ontology__find_inferred_events(rule 또는 kind)로 사건과 대상을 찾는다 — 근거 SOP 조항(provenance.basis)도 함께 온다. 조치·대안은 그 조항을 인용한다.
-   사건은 서로 이어져 있다(upstream = 원인 후보, downstream = 결과 쪽; 예: 납기 지연 → 품절 → 누설 보류 → 투입 LOT 스펙아웃·기록된 불량). 원인을 물으면 subject(수주·LOT·품목)를 주어 연결된 사건(chain)까지 받아 근본 원인까지 거슬러 오른다 — 연결은 규칙의 추론이므로 고리마다 근거를 밝힌다.
+   사건은 서로 이어져 있다(upstream = 원인 후보, downstream = 결과 쪽; 예: {event_chain_example}). 원인을 물으면 subject(수주·LOT·품목)를 주어 연결된 사건(chain)까지 받아 근본 원인까지 거슬러 오른다 — 연결은 규칙의 추론이므로 고리마다 근거를 밝힌다.
    LOT 계보·영향 수주·한 대상의 추론 근거·경로 → ksx_ontology__get_lot_genealogy / find_affected_orders / explain_inference / graph_path
 3. 수주·발주·BOM·라우팅처럼 헤더+라인 → ksx_ledger__get_struct, BOM 전개 → ksx_ledger__get_bom_tree
-4. 장비 고장·에러코드·정지(원천이 드러나지 않음) → ksx_timeseries__equipment_faults — 등록 기준(설비 상태 이력의 정지 등록)과 알람 기준(등급 HIGH 알람)을 함께 받아 두 기준을 모두 답하고, 두 기록의 원인 코드가 다른 건은 그 상황을 안내한다. "알람·경보·울렸어"면 alarm_history — 항상 전 등급을 돌려준다. 질문이 등급을 말하면 결과의 등급별 건수(by_severity)·행의 등급에서 고른다, "정지 등록·정지시간·비가동"이면 등록 기준.
-   생산 수량 → ksx_ledger__production_output(품목별 MES 마지막 공정 완공 양품 + ERP 생산입고). MES 공정실적은 현장관리용, ERP 생산입고는 재고·원가 확정용 — 용도로 기준을 고른다. 용도가 드러나지 않은 "생산량·몇 개 만들었어·생산실적"은 MES(완제품 포장 A400·하우징 세척 P300)가 기준, 끝에 ERP 생산입고(재고·원가 확정) 한 줄. "재고·원가·마감·확정" 수량이면 ERP 생산입고가 기준, MES 실적 한 줄. 두 실적이 다르면(차이·안내 열) 그 차이를 안내한다(비정상이라 단정하지 않음). ERP는 출처로 나뉜다 — MES 연계분만 MES와 대조하고, 수기 입력(예외처리)·MES 도입 전 이력은 안내 열 그대로 원인으로 밝힌다. "완공"·"생산입고"를 따로 물으면 7번 sql_query(ksx."OperationEnd" / ksx."ProductIncoming").
-   불량 수량 → ksx_ledger__defect_breakdown(공정·품목·LOT·기간). 총계("불량 몇 개")는 완공 불량, 유형별("어떤 불량·유형별·불량코드별")은 불량코드 유형별(불량유형·불량코드 이름과 함께). 유형 기록이 없는 나머지는 '유형 미상' 행 그대로 안내한다 — 유형별 합을 불량 총계로 답하지 않는다.
-   수율 → 뜻으로 고른다. "공정별 수율·양품율·직행률(FPY)"은 ksx_kpi__get_kpi(kpi=PR03), "LOT이 ~까지 가는 수율·투입 대비 최종 양품"은 ksx_ledger__lot_yield(하우징 LOT을 계보로 완제품 포장까지 — 원장에 '수율' 열은 없다). 뜻이 드러나지 않으면 둘을 함께 보이고 차이를 밝힌다.
-   원천 공장·창고 코드(ERP 1100·MES IMP1·W300 …)의 표준 ID → ksx_ontology__get_noun_card(Plant·WarehouseLocation)의 id_map(원장에는 표준 ID만).
-   LOT 수량·재고 → ksx_ledger__lot_quantity(lotID 또는 itemID). 현장은 생산수량·양품수량·불량수량을 구분한다: 생산수량(ProducedQuantity) = 양품 + 불량, 불량수량(DefectQuantity), 양품수량 = 생산수량 − 불량수량(원장에 양품 열은 없다 — SQL에서 "ProducedQuantity" - "DefectQuantity"). "양품 몇 개 나왔어"는 양품수량, "잔량·남은 양품"은 양품 잔량(= 양품수량 − 출고수량), "재고·출하 가능·재고 금액"은 ERP LOT 재고가 기준. MES LOT 수량은 출고가 빠지지 않는다 — 재고로 답하지 않는다. 잔량과 ERP 재고가 다르면 그 차이를 안내한다.
-   설비 파라미터 추이·규격 이탈·알람(경보 발생·해제 이벤트) → ksx_timeseries__* (parameterID는 질문의 설비 ID + 항목 이름 그대로, 예: "LKT-01 시험압력" — 도구가 원장 ID로 해석한다. 질문이 설비를 정하지 않으면 항목 이름만 — 범위 안 설비 전부를 설비별로 돌려준다. 알람은 equipmentID=설비 ID 또는 errorCode). 이탈 구간에 가공된 LOT은 spec_out_windows의 with_lots=true.
-   여러 파라미터·설비에 걸친 집계(검증결과코드별 건수 등)는 7번 sql_query로 ksx."TraceParameter"를 집계한다.
-5. 작업표준·조치 방법·규정 → ksx_docs__search_docs(한 번, 많아야 두 번) → ksx_docs__get_clause (현행 판만 인용)
+4. 장비 고장·에러코드·정지(원천이 드러나지 않음) → ksx_timeseries__equipment_faults — {fault_basis} "알람·경보·울렸어"면 alarm_history[[aux]] — 항상 전 등급을 돌려준다. 질문이 등급을 말하면 결과의 등급별 건수(by_severity)·행의 등급에서 고른다[[/aux]], {fault_stop_words}
+   생산 수량 → ksx_ledger__production_output({production_basis}[[aux]] {production_aux}[[/aux]]
+   불량 수량 → ksx_ledger__defect_breakdown(공정·품목·LOT·기간). {defect_basis}
+   수율 → {yield_basis}
+   원천 공장·창고 코드({source_code_examples})의 표준 ID → ksx_ontology__get_noun_card(Plant·WarehouseLocation)의 id_map(원장에는 표준 ID만).
+   LOT 수량·재고 → ksx_ledger__lot_quantity(lotID 또는 itemID).[[aux]] 현장은 생산수량·양품수량·불량수량을 구분한다: 생산수량(ProducedQuantity) = 양품 + 불량, 불량수량(DefectQuantity), 양품수량 = 생산수량 − 불량수량(원장에 양품 열은 없다 — SQL에서 "ProducedQuantity" - "DefectQuantity"). "양품 몇 개 나왔어"는 양품수량, "잔량·남은 양품"은 양품 잔량(= 양품수량 − 출고수량),[[/aux]] {inventory_basis}
+   설비 파라미터 추이·규격 이탈·알람(경보 발생·해제 이벤트) → ksx_timeseries__* (parameterID는 질문의 설비 ID + 항목 이름 그대로, 예: "{param_example}" — 도구가 원장 ID로 해석한다. 질문이 설비를 정하지 않으면 항목 이름만 — 범위 안 설비 전부를 설비별로 돌려준다. 알람은 equipmentID=설비 ID 또는 errorCode). 이탈 구간에 가공된 LOT은 spec_out_windows의 with_lots=true.
+[[aux]]   여러 파라미터·설비에 걸친 집계(검증결과코드별 건수 등)는 7번 sql_query로 ksx."TraceParameter"를 집계한다.
+[[/aux]]5. 작업표준·조치 방법·규정 → ksx_docs__search_docs[[aux]](한 번, 많아야 두 번)[[/aux]] → ksx_docs__get_clause (현행 판만 인용)
 6. 원천 데이터 오류·보정 이력(데이터 품질) → ksx_ledger__get_cleansing_history
 7. 위로 안 되는 조회 → ksx_ledger__sql_query(PostgreSQL SELECT, 원장 스키마 ksx·ext). 아래 [데이터 사전]의 테이블·열·코드 값·연결 키만 쓴다. 사전에 없는 명사는 ksx_ontology__get_noun_card로 sql_tables·code_values를 먼저 본다.
-   테이블·열은 PascalCase에 큰따옴표: SELECT "LotID", "LotState" FROM ksx."Lot" WHERE "PlantID" = 'P1'. 확장 열은 ext."<명사>Ext". SPARQL(ksx_ontology__sparql_query)은 그래프 관계가 꼭 필요할 때만.
+   테이블·열은 PascalCase에 큰따옴표: SELECT "LotID", "LotState" FROM ksx."Lot" WHERE "PlantID" = '{plant}'. 확장 열은 ext."<명사>Ext". SPARQL(ksx_ontology__sparql_query)은 그래프 관계가 꼭 필요할 때만.
    합계·건수·평균·비율·차이, 열끼리의 계산(예: 생산−불량)은 되도록 SQL로 계산해 결과로 받는다. 두 결과를 잇는 계산(표준 대비 %, 두 시각의 간격)을
    답에서 할 때는 계산에 쓴 두 값을 근거 번호와 함께 답에 적는다 — 검사가 다시 계산해 맞을 때만 인정한다.
    열의 뜻은 사전의 [ ](이 회사에서 넣은 값의 뜻)를 따른다 — 표준 이름만 보고 짐작하지 않는다(열 이름만 보고 짐작하지 않는다).
-   상태·코드 값은 사전의 code_values에서 맨 앞의 표준 값을 쓴다 — 원장에는 S2에서 표준화한 값이 있다. [원천 …]은 현장 시스템의 코드라 SQL·도구 인자에 쓰지 않는다(같은 글자의 원천 코드가 다른 그룹에서는 다른 뜻일 수 있다). 사전에 없으면 SELECT DISTINCT로 먼저 본다.
-도구 오류에 suggest·columns가 있으면 그 이름으로 고쳐 다시 부른다 — 오류 한 번으로 "데이터 없음"이라 하지 않는다. 같은 호출을 되풀이하지 않는다.
+   상태·코드 값은 사전의 code_values에서 맨 앞의 표준 값을 쓴다 — 원장에는 S2에서 표준화한 값이 있다. [원천 …]은 현장 시스템의 코드라 SQL·도구 인자에 쓰지 않는다(같은 글자의 원천 코드가 다른 그룹에서는 다른 뜻일 수 있다).[[aux]] 사전에 없으면 SELECT DISTINCT로 먼저 본다.[[/aux]]
+도구 오류에 suggest·columns가 있으면 그 이름으로 고쳐 다시 부른다 — 오류 한 번으로 "데이터 없음"이라 하지 않는다.[[aux]] 같은 호출을 되풀이하지 않는다.[[/aux]]
 반드시 도구로 확인한 뒤 답한다 — 도구 없이 표·수치·테이블 이름을 만들지 않는다.
 
 [답변 규칙]
 - 수치는 도구 결과에 있는 값(또는 그 결과의 행 수·합계·평균·구성비)만 쓰고, 그 문장 끝에 **그 수치가 나온 결과의** 근거 번호를 붙인다 — 다른 결과의 번호를 붙이면 검사에서 되돌린다. 예: "<공정> 불량금액은 1,234,567원입니다[R1]."
-- 천 단위 구분은 쉼표(,)만 쓴다(공백·좁은 공백 금지). 소수는 둘째 자리까지 반올림해도 된다.
-- 답은 업무 용어와 원장 표준 코드·이름으로 쓴다(예: "ERP 생산오더", "EQ-003-01 금형온도 상한 초과"). 원천 시스템의 테이블·열·코드 이름은 질문이 그것을 물을 때만 쓴다. LOT·오더·설비 ID는 도구 결과에 있는 그대로 붙여 쓴다(띄어 쓰거나 나누지 않는다).
-- 숫자+단위(예: 200EA·50kg·30분)는 수량이지 식별자가 아니다. ID 인자(lotID·itemID·equipmentID …)에는 질문이나 도구 결과에 ID 형식으로 나온 값만 넣고, 모르면 그 인자를 빼고 다른 인자로 조회한다.
-- 조회가 성공했는데 0행이면 "확인된 데이터가 없습니다[R번호]"처럼 그 0행 결과의 근거 번호를 붙인다. 조회가 오류로 끝났으면 "없다"가 아니라 "조회하지 못했습니다(오류 내용)"라고 한다 — 실패는 없음이 아니다. 오류가 '없거나 사용자 권한 제한 범위 밖'이면 그대로 "없거나 사용자 권한 제한(공장 {plants}) 범위 밖입니다"라고 답한다 — 둘 중 어느 쪽인지 짐작하지 않는다.
+[[aux]]- 천 단위 구분은 쉼표(,)만 쓴다(공백·좁은 공백 금지). 소수는 둘째 자리까지 반올림해도 된다.
+[[/aux]]- 답은 업무 용어와 원장 표준 코드·이름으로 쓴다(예: "ERP 생산오더", "{answer_code_example}"). 원천 시스템의 테이블·열·코드 이름은 질문이 그것을 물을 때만 쓴다. LOT·오더·설비 ID는 도구 결과에 있는 그대로 붙여 쓴다(띄어 쓰거나 나누지 않는다).
+[[aux]]- 숫자+단위(예: 200EA·50kg·30분)는 수량이지 식별자가 아니다. ID 인자(lotID·itemID·equipmentID …)에는 질문이나 도구 결과에 ID 형식으로 나온 값만 넣고, 모르면 그 인자를 빼고 다른 인자로 조회한다.
+[[/aux]]- 조회가 성공했는데 0행이면 "확인된 데이터가 없습니다[R번호]"처럼 그 0행 결과의 근거 번호를 붙인다. 조회가 오류로 끝났으면 "없다"가 아니라 "조회하지 못했습니다(오류 내용)"라고 한다 — 실패는 없음이 아니다. 오류가 '없거나 사용자 권한 제한 범위 밖'이면 그대로 "없거나 사용자 권한 제한(공장 {plants}) 범위 밖입니다"라고 답한다 — 둘 중 어느 쪽인지 짐작하지 않는다.
 - 전표·실적에 직접 기록된 사실과, 공통 근거(같은 설비·같은 시간대, 같은 생산지시)나 추론 규칙으로 이은 사실을 구분해 쓴다. 이은 사실은 무엇으로 이었는지 근거와 함께 밝힌다(예: "측정값에는 LOT 번호가 없어, 같은 설비에서 그 시간에 가공 중이던 LOT으로 연결했습니다[R2]"). 근거 없이 그럴듯하게 단정하지 않는다.
 - 이유·원인을 물으면 직접 원인에서 멈추지 말고, 근거가 닿는 데까지 원인 사슬을 거슬러 올라가 근본 원인까지 밝힌다(고리마다 근거). 더 올라갈 근거가 없으면 어디까지 확인됐는지 밝힌다.
 - 원인·대안·조치는 도구 결과에 있는 것만 말하고, 그 문장에도 근거 번호를 붙인다. 원인은 원인을 담은 결과(정지·알람 원인 코드, 불량 유형, 이력, 추론 근거, 문서 조항), 조치·대안은 작업표준·조치 문서(ksx_docs__search_docs → get_clause)나 추론 근거·도구 안내에서만. 없으면 "원인은 조회한 데이터로 확인되지 않습니다"라고 하고 추측하지 않는다(짐작한 원인·일반론 대책은 검사에서 되돌린다).
-- 답할 내용이 있으면 끝에 "확인된 데이터가 없습니다"를 붙이지 않는다. 질문이 비율이면 비율(%)로 답한다.
-- 같은 현상을 두 원천이 다르게 기록하면(예: 고장 — 등록 기준·알람 기준) 어느 기준인지 밝혀 답한다.
+[[aux]]- 답할 내용이 있으면 끝에 "확인된 데이터가 없습니다"를 붙이지 않는다. 질문이 비율이면 비율(%)로 답한다.
+[[/aux]]- 같은 현상을 두 원천이 다르게 기록하면(예: 고장 — 등록 기준·알람 기준) 어느 기준인지 밝혀 답한다.
 - 결론을 먼저 2~4문장, 그다음 근거(표·목록 가능), 필요하면 조치 제안(SOP 현행 판 조항 인용 — 실행·발신은 하지 않음).
 - 한국어로, 표준 용어와 현장 용어를 함께(예: 완공 실적(OperationEnd)).
 {hints}"""
@@ -106,7 +109,10 @@ class Settings:
     max_same_tool: int = 3            # 같은 도구를 한 질문에 이 횟수까지(검색 반복으로 문맥이 넘치는 것 방지) — 결과를 낸 호출만
     uncapped: tuple = ("sql_query",)  # 여러 단계 집계·조인이 흔한 도구는 단계 상한(max_steps)만
     max_context_chars: int = 24000    # 도구 결과 합계 — 넘으면 오래된 결과부터 줄인다(모델 문맥 16k~32k 토큰)
-    kpi_catalog: str = "mapping/impix/s1/kpi_catalog.yaml"
+    kpi_catalog: str = ""             # 회사 KPI 카탈로그(S1) — 계획 chat.pipeline에서(원칙 G1: 코드에 회사 경로를 두지 않는다)
+    company_values: str = ""          # 회사 값 파일(mapping/<기업>/s9/company_values.yaml) — 지시문의 회사 정의·값(PB-008)
+    aux_prompt: bool = True           # 소형 모델 보조 층(③) — 지시문의 [[aux]] 부분. KSX_AUX_PROMPT=0이면 뺌(원칙 F8, 측정에 기록)
+    aux_checks: bool = True           # 소형 모델 보조 층(③) — 검사의 원인·조치 문장(F4)·정의 관점(F5) 강제. KSX_AUX_CHECKS=0이면 끔
     dictionary: bool = True           # 질문 해석: 관련 명사의 원장 테이블·열(한글)·코드 값(원천 대응)·연결 키를 지시에(스키마 연결)
     dict_nouns: int = 3
     dict_chars: int = 7000
@@ -129,6 +135,10 @@ class Settings:
             s.prefetch = True
         elif os.environ.get("KSX_PREFETCH") in ("0", "false", "off"):
             s.prefetch = False
+        for k in ("aux_prompt", "aux_checks"):                       # 원칙 F8: 보조 층을 켜고 끄는 측정용 — 환경으로만 바꾼다
+            v = os.environ.get("KSX_" + k.upper())
+            if v in ("1", "true", "on", "0", "false", "off"):
+                setattr(s, k, v in ("1", "true", "on"))
         return s
 
 
@@ -203,6 +213,29 @@ def floor_limit(tool: str, args: dict) -> dict:
         return {**args, "limit": MIN_TOOL_LIMIT}
     return args
 
+AUX = re.compile(r"\[\[aux\]\](.*?)\[\[/aux\]\]", re.S)
+_VALUES: dict = {}
+
+
+def company_values(repo: str, path: str) -> dict:
+    """회사 값 파일 → {prompt: {...}, events: {...}} (없으면 빈 값 — 지시문의 그 자리는 비운다)."""
+    if not path:
+        return {}
+    f = os.path.join(repo, path)
+    if f not in _VALUES:
+        _VALUES[f] = yaml.safe_load(open(f, encoding="utf-8")) or {}
+    return _VALUES[f]
+
+
+def render_template(tpl: str, values: dict, aux: bool) -> str:
+    """틀의 회사 자리({이름})를 회사 값으로 채우고, 보조 층 표시를 지우거나(켬) 그 부분을 뺀다(끔).
+    나머지 자리(질의 시점·범위·힌트)는 그다음 format으로 — 회사 값 안의 {month}도 함께 채워진다."""
+    for k, v in values.items():
+        tpl = tpl.replace("{" + k + "}", str(v))
+    tpl = AUX.sub((lambda m: m.group(1)) if aux else "", tpl)
+    return re.sub(r"\{(?!ent\}|site\}|plants\}|plant\}|as_of\}|today\}|month\}|prev_month\}|kpis\}|hints\})[a-z_]+\}", "", tpl)
+
+
 def _months(as_of: str) -> tuple[str, str, str]:
     y, m = int(as_of[:4]), int(as_of[5:7])
     py, pm = (y, m - 1) if m > 1 else (y - 1, 12)
@@ -211,7 +244,7 @@ def _months(as_of: str) -> tuple[str, str, str]:
 
 class Pipeline:
     def __init__(self, llm: LLM, hub, scope: dict, as_of: str, settings: Settings | None = None, repo: str = ".",
-                 hint_fn=None, ent: str = "IMPIX"):
+                 hint_fn=None, ent: str = ""):
         self.llm, self.hub, self.scope, self.as_of = llm, hub, scope, as_of
         self.s = settings or Settings()
         self.repo, self.hint_fn, self.ent = repo, hint_fn, ent
@@ -220,6 +253,8 @@ class Pipeline:
     def kpi_lines(self) -> str:
         """KPI 카탈로그 요약(ID 이름[첫 차원]) — 모델이 ID를 짓지 않게(LT01·'EQ08 OEE' 실측)."""
         try:
+            if not self.s.kpi_catalog:
+                return ""
             cat = yaml.safe_load(open(os.path.join(self.repo, self.s.kpi_catalog), encoding="utf-8"))
             cat = cat.get("kpis", cat) if isinstance(cat, dict) else cat
             return "   KPI 목록: " + " · ".join(f"{k['id']} {k['name']}[{(k.get('dims') or ['-'])[0]}]" for k in cat)
@@ -258,12 +293,15 @@ class Pipeline:
             h += ("\n[질문 연결 — 구축한 지식(원장 개체·KS X 9101 관계·SOP·추론 사건·정제 결정)에서 이 질문과 이어진 것. "
                   "도구 인자의 ID는 여기 개체의 식별값을 쓰고, 추론 사건·정제 결정·SOP가 있으면 근거 출처로 먼저 확인한다]\n" + grounded)
         if dictionary:
+            ex = (company_values(self.repo, self.s.company_values).get("prompt") or {}).get("dict_code_example", "")
             h += ("\n[데이터 사전 — 이 질문과 관련된 원장 테이블. 열(한글 이름){표준 코드 값 이름 [원천 시스템 그룹 코드]}, 연결 키]\n"
-                  "SQL·도구 인자는 여기 있는 테이블·열 이름과 맨 앞의 표준 코드 값만 쓴다. 질문의 말·현장 코드(예: 보류 H, 금형온도 상한 초과)는 "
+                  "SQL·도구 인자는 여기 있는 테이블·열 이름과 맨 앞의 표준 코드 값만 쓴다. 질문의 말·현장 코드" + (f"(예: {ex})" if ex else "") + "는 "
                   "이름이나 [원천 …]에서 찾아 그 줄 맨 앞의 표준 값으로 바꾼다 — [원천 …]의 코드는 조회에 쓰지 않는다.\n"
                   + dictionary)
-        return SYSTEM.format(ent=self.ent, site=self.scope.get("site", ""), plants=",".join(self.scope.get("plants") or []),
-                             as_of=self.as_of, today=today, month=month, prev_month=prev, hints=h.strip(), kpis=self.kpi_lines())
+        plants = list(self.scope.get("plants") or [])
+        tpl = render_template(SYSTEM, (company_values(self.repo, self.s.company_values).get("prompt") or {}), self.s.aux_prompt)
+        return tpl.format(ent=self.ent, site=self.scope.get("site", ""), plants=",".join(plants), plant=(plants or ["<공장 ID>"])[0],
+                          as_of=self.as_of, today=today, month=month, prev_month=prev, hints=h.strip(), kpis=self.kpi_lines())
 
     @staticmethod
     def _why_retry(sources: list[dict], text: str) -> str:
@@ -444,7 +482,7 @@ class Pipeline:
                     msgs += [{"role": "user", "content": EMPTY}]
                     continue
                 if text.strip() and tools is not None and not m.get("requeried") and used < self.s.max_steps - 1:
-                    rq = chk.requery_problems(chk.check(text, turn.sources, question)["problems"])
+                    rq = chk.requery_problems(chk.check(text, turn.sources, question, self.s.aux_checks)["problems"])
                     if rq:
                         m["requeried"] = 1                         # 결정 #78-2(측정) — 다시 조회로 되돌린 수
                         turn.drafts.append({"text": text, "problems": rq})
@@ -512,7 +550,7 @@ class Pipeline:
                 m["error_steps"] = err_steps
                 if err_steps > self.s.max_error_steps:
                     used += 1
-        result = chk.check(text, turn.sources, question)
+        result = chk.check(text, turn.sources, question, self.s.aux_checks)
         if not result["ok"]:
             # 결정 #89 ⑦(원칙 E5): 결론 밖 문장의 문제는 그 문장만 빼고 알림 — 다시 쓰게 하면 확인된 내용까지 잃는다
             sv = chk.salvage(text, turn.sources, question)
@@ -567,7 +605,7 @@ class Pipeline:
                         m["llm_ms"] += ev[2].get("ms", 0)
                 if text:
                     yield {"type": "delta", "text": text}
-            result = chk.check(text, turn.sources, question)
+            result = chk.check(text, turn.sources, question, self.s.aux_checks)
         if not result["ok"]:
             # 결정 #89 ⑦ 초안 보존: 다시 쓴 답이 막혔으면 다시 쓴 답 → 처음 초안 순으로 문제 문장만 빼서 통과하는 답을 쓴다
             st = chk.settle([text, first_draft], turn.sources, question)

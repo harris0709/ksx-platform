@@ -126,10 +126,13 @@ def _need_param(ctx: Context, parameterID: str) -> tuple[dict, str | None]:
         if p:
             return p, note
     sug = [f'{r["ParameterID"]} {r["ParameterName"] or ""}'.strip() for r in cands][:60]
+    from .ontology import company                            # 예시는 회사 값(prompt.param_example) — 원칙 G1(PB-008)
+    ex = str((company(ctx).get("prompt") or {}).get("param_example") or "")
+    item = ex.split(" ", 1)[1] if " " in ex else ""
     if hit is None and 1 < len(cands) < len(vis):
-        raise ToolError("invalid_args", f"파라미터 '{parameterID}'이(가) 여럿에 해당 — 설비 ID와 항목 이름을 함께(예: LKT-01 시험압력) 또는 항목 이름만(설비 전부). 후보는 suggest",
+        raise ToolError("invalid_args", f"파라미터 '{parameterID}'이(가) 여럿에 해당 — 설비 ID와 항목 이름을 함께{f'(예: {ex})' if ex else ''} 또는 항목 이름만(설비 전부). 후보는 suggest",
                         suggest=sug)
-    raise ToolError("not_found", f"파라미터 {parameterID}은(는) 없거나 {_limit(ctx)} — 설비 ID + 항목 이름(예: LKT-01 시험압력)으로, 설비를 모르면 항목 이름만(예: 시험압력 — 범위 안 설비 전부)",
+    raise ToolError("not_found", f"파라미터 {parameterID}은(는) 없거나 {_limit(ctx)} — 설비 ID + 항목 이름{f'(예: {ex})' if ex else ''}으로, 설비를 모르면 항목 이름만{f'(예: {item} — 범위 안 설비 전부)' if item else '(범위 안 설비 전부)'}",
                     suggest=sug)
 
 MAX_MULTI = 20

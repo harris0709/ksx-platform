@@ -55,6 +55,8 @@ mcp:                                 # ③ MCP 도구(services/ksxmcp) — 서�
   age_graph: ksx_graph
   all_plants: [P1, P2]
   contract_report: mapping/impix/S9_도구계약결과.md
+  company_values: mapping/impix/s9/company_values.yaml   # 회사 값(events 절: 추론 사건 종류·연결 규칙) — PB-008, 원칙 G1
+  source_codes: mapping/impix/s1/s1_extract_IMPIX.json   # S1 추출(원천 코드 이름 — 사전·id_map) — 원칙 G1: 코드에 회사 경로를 두지 않는다
 
 chat:                                # ④ 대화 서버(services/ksxchat, D-10 A안 직접 구현) · 최소 대화 화면(D-11 A안)
   hub: stdio                         # stdio: 세션마다 MCP 서버 5개(운영) · local: 같은 프로세스(시험·평가)
@@ -107,4 +109,8 @@ chat:                                # ④ 대화 서버(services/ksxchat, D-10 
     log_dir: out/chat
     max_same_tool: 3                 # 같은 도구를 한 질문에 3번까지(④ 실측: search_docs 5회 반복 → 문맥 초과)
     max_context_chars: 24000         # 도구 결과 합계 상한 — 넘으면 오래된 결과부터 줄임(LLM 문맥 32k 토큰)
+    kpi_catalog: mapping/impix/s1/kpi_catalog.yaml        # 회사 KPI 카탈로그(지시문의 KPI 목록) — 원칙 G1
+    company_values: mapping/impix/s9/company_values.yaml   # 회사 값(지시문의 회사 정의 ①·값 ②) — PB-008, 원칙 G1
+    aux_prompt: true                 # 소형 모델 보조 층 ③ — 지시문 [[aux]] 부분(원칙 F8). 측정: KSX_AUX_PROMPT=0
+    aux_checks: true                 # 소형 모델 보조 층 ③ — 검사 F4(원인·조치 문장)·F5(정의 관점) 강제. 측정: KSX_AUX_CHECKS=0
 

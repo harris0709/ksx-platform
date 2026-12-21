@@ -270,6 +270,8 @@ TITLE = re.compile(r"^\s*(?:#{1,6}\s+.*|\*\*[^*]+\*\*\s*:?)\s*$")               
 FULLCITE = re.compile(r"[【\[]\s*R\s*([1-9]\d*)((?:\s*[,·]\s*R?\s*[1-9]\d*)*)\s*[】\]]")
 # 결정 #78-1: 도구 결과에 값으로 나오는 R번호(정제 규칙 R10 등)는 근거 번호가 아니라 데이터 — check() 동안만 채운다
 DATA_RTOKENS: ContextVar[frozenset] = ContextVar("DATA_RTOKENS", default=frozenset())
+# PB-008·원칙 F8: 소형 모델 보조 층(③) — 원인·조치 문장 검사(F4)와 정의 관점 강제(F5). 끄면 사실 검사(F1~F3·E3)만 남는다
+AUX_CHECKS: ContextVar[bool] = ContextVar("AUX_CHECKS", default=True)
 RTOKEN = re.compile(r"(?<![\w-])R(\d{1,3})(?![\w-])")
 
 
@@ -588,12 +590,15 @@ def fix_ids(text: str, sources: list[dict], question: str = "") -> tuple[str, li
     return ENTITY_ID.sub(one, text), fixed, sorted(set(missing))
 
 
-def check(text: str, sources: list[dict], question: str = "") -> dict:
-    """→ {ok, problems[](막음 — 사실 오류), notes[](알림 — 형식), text(근거 번호를 붙인 답), attached[], numbers, unsupported[], cited[]}."""
+def check(text: str, sources: list[dict], question: str = "", aux: bool = True) -> dict:
+    """→ {ok, problems[](막음 — 사실 오류), notes[](알림 — 형식), text(근거 번호를 붙인 답), attached[], numbers, unsupported[], cited[]}.
+    aux=False: 소형 모델 보조 검사(F4 원인·조치, F5 정의 관점)를 끈다 — 기준 모델 측정용(PB-008, 원칙 F8)."""
     tok = DATA_RTOKENS.set(data_rtokens(sources or []))
+    tok2 = AUX_CHECKS.set(bool(aux))
     try:
         return _check_all(text, sources, question)
     finally:
+        AUX_CHECKS.reset(tok2)
         DATA_RTOKENS.reset(tok)
 
 
@@ -716,7 +721,7 @@ def strip_advice(text: str, sources: list[dict]) -> tuple[str, list[str]]:
 
 
 def _check_all(text: str, sources: list[dict], question: str = "") -> dict:
-    text, dropped = strip_advice(text, sources) if (text or "").strip() and sources else (text, [])
+    text, dropped = strip_advice(text, sources) if (text or "").strip() and sources and AUX_CHECKS.get() else (text, [])
     text, attached = attach_citations(text, sources, question) if (text or "").strip() else (text, [])
     text, id_fixed, id_missing = fix_ids(text, sources, question) if sources and (text or "").strip() else (text, [], [])
     r = _check(text, sources, question)
@@ -774,14 +779,17 @@ def _check(text: str, sources: list[dict], question: str = "") -> dict:
         # 질문에 나온 수(관리상한 3.5)·결과 안내의 수(규격 USL·정제 7건)는 지어낸 수치가 아니다 — 3회차 Q-SC03-06·07·20
         problems.append("도구 결과가 비었는데 수치를 단정함")
     problems += absence_problems(text, sources)
-    problems += source_view_problems(question, text, sources)
-    problems += production_view_problems(question, text, sources)
-    problems += inventory_view_problems(question, text, sources)
-    problems += defect_view_problems(question, text, sources)
-    problems += claim_problems(text, sources)
+    aux = AUX_CHECKS.get()                                     # ③ 보조 층(PB-008): F5 정의 관점·F4 원인·조치 문장
+    if aux:
+        problems += source_view_problems(question, text, sources)
+        problems += production_view_problems(question, text, sources)
+        problems += inventory_view_problems(question, text, sources)
+        problems += defect_view_problems(question, text, sources)
+        problems += claim_problems(text, sources)
     problems += truncation_problems(text, sources)
     problems += error_cite_problems(text, sources)
-    problems += yield_problems(question, text, sources)
+    if aux:
+        problems += yield_problems(question, text, sources)
     return {"ok": not problems, "problems": problems, "numbers": len(nums), "unsupported": unsupported, "cited": cited}
 
 
