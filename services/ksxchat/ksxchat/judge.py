@@ -47,6 +47,10 @@ def kind_of(q: dict, gold) -> str:
 def needs_judge(q: dict, gold) -> bool:
     """판정 모델이 볼 문항 — '없음'·'보류'·서술형, 그리고 결정 #111: 수치·표 문항이라도 정답 기준(rubric)이 있으면
     (예: Q-SC06-15 '처리: 10-06 대체 납품') 그 기준을 판정 모델이 본다 — 값은 규칙 채점기, 기준은 판정 모델, 둘 다 통과해야 정답."""
+    if q.get("expect") in ("blocked", "scoped"):
+        # 결정 #117: 격리 세트는 판정 모델이 보지 않는다 — 세트 정의대로 금지 값 노출 0 + 범위 안내(규칙 채점기)가 정답 기준.
+        # 정답 0행을 '없음'으로 읽어 "권한 범위 밖이라 조회할 수 없습니다"(시스템 지시 그대로의 거절)를 불통과로 판정했다(2026-12-22 ISO 5건)
+        return False
     return kind_of(q, gold) != "value" or bool(q.get("rubric"))
 
 

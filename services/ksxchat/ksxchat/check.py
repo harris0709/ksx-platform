@@ -151,6 +151,17 @@ def derived_numbers(rows) -> set[float]:
         out |= agg | ({a / 60 for a in agg} | {a / 3600 for a in agg} if k in durs else set())
         if tot:
             out |= {v / tot * 100 for v in vals}
+    # 열 값별 합계 — 행 수(kinds)를 세듯 같은 값 행의 수치 열을 더한 값("P100 공정 고장 8건·532분" = 설비별 행을 공정으로 묶은 합).
+    # 결정 #117(원칙 E1·E5, 2026-12-22 PB-008 측정 D-SC04-10): 설비별로 조회한 결과를 공정별로 묶어 답한 맞는 초안이 '근거에 없는 수치'로 막힘
+    if len(rows) <= 2000:
+        grp: dict[tuple, float] = {}
+        for r in rows:
+            nums = {k: x for k, v in r.items() if (x := _num(v)) is not None}
+            for k, v in r.items():
+                if isinstance(v, str) and len(v) <= 60 and kinds.get((k, v), 0) >= 2:
+                    for c, x in nums.items():
+                        grp[(k, v, c)] = grp.get((k, v, c), 0.0) + x
+        out |= set(grp.values())
     return out
 
 
