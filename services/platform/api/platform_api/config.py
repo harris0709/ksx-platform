@@ -1,0 +1,49 @@
+"""설정 — 환경 변수와 메뉴·서비스 목록(menu.yaml). 기업 고유 값은 코드에 두지 않는다(원칙 G1).
+
+  KSX_KC_PUBLIC     브라우저가 보는 Keycloak 주소(토큰 iss)      기본 http://localhost:8180
+  KSX_KC_INTERNAL   컨테이너 안에서 서명 키를 받을 주소           기본 = KSX_KC_PUBLIC
+  KSX_REALM         realm                                       기본 ksx
+  PLATFORM_CLIENT   화면 로그인 클라이언트(공개, PKCE)            기본 ksx-portal
+  PLATFORM_WEB      화면 빌드 폴더(web/dist)                      기본 이 파일 기준 ../../web/dist
+  PLATFORM_MENU     메뉴·서비스 목록 파일                         기본 이 폴더의 menu.yaml
+  KSX_ENTERPRISE    설치 기업 표시 이름(설치 1개 = 기업 1개, #124) 기본 ""(토큰의 enterpriseId를 보여 줌)
+"""
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass, field
+from pathlib import Path
+
+import yaml
+
+from . import __version__
+
+HERE = Path(__file__).resolve().parent
+
+
+@dataclass
+class Config:
+    issuer: str
+    jwks: str
+    client: str
+    web: Path
+    menu: dict = field(default_factory=dict)
+    enterprise: str = ""
+    product: str = "제조 AI 플랫폼"
+    version: str = __version__
+
+
+def load(env: dict | None = None) -> Config:
+    e = os.environ if env is None else env
+    public = e.get("KSX_KC_PUBLIC", "http://localhost:8180").rstrip("/")
+    internal = (e.get("KSX_KC_INTERNAL") or public).rstrip("/")
+    realm = e.get("KSX_REALM", "ksx")
+    menu_file = Path(e.get("PLATFORM_MENU") or HERE / "menu.yaml")
+    return Config(
+        issuer=f"{public}/realms/{realm}",
+        jwks=f"{internal}/realms/{realm}/protocol/openid-connect/certs",
+        client=e.get("PLATFORM_CLIENT", "ksx-portal"),
+        web=Path(e.get("PLATFORM_WEB") or HERE.parent.parent / "web" / "dist"),
+        menu=yaml.safe_load(menu_file.read_text(encoding="utf-8")),
+        enterprise=e.get("KSX_ENTERPRISE", ""),
+    )

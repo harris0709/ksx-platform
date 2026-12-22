@@ -1,0 +1,82 @@
+# 제조 AI 플랫폼 — 개발자 가이드
+
+> 대상: 플랫폼 소스를 고치고 늘리는 개발자 · 기준: P1(설치 패키지 + 콘솔 골격, 결정 #128) · 설계: `docs/제조AI플랫폼_설계안.md`
+
+## 1. 구성
+
+| 위치 | 내용 |
+|---|---|
+| `services/platform/web/` | 콘솔 화면 — React 19 + TypeScript + Vite + Tailwind CSS 4 (shadcn/ui 방식 컴포넌트, framer-motion, lucide, Pretendard) |
+| `services/platform/api/platform_api/` | 콘솔 API — Python Starlette. 화면 빌드(`web/dist`)도 함께 내보냄(포트 8088) |
+| `services/platform/api/platform_api/menu.yaml` | **메뉴·권한·서비스 상태 목록** — 메뉴를 늘리거나 역할을 바꿀 때 여기만 고친다 |
+| `services/platform/Dockerfile` | 2단계 빌드(화면 → API 이미지). 빌드 문맥은 저장소 루트 |
+| `install/install.sh` | 설치 — 사전 점검 · `.env` · 빌드 · 기동 · 점검 |
+| `tests/coverage/test_platform.py` | API 회귀 시험(Keycloak 없이 시험용 키로) |
+
+토큰 검증은 대화 서버와 같은 코드(`services/ksxchat/ksxchat/auth.py`의 `Verifier`)를 쓴다. 범위(기업·사업장·공장)는 **토큰 클레임에서만** 정하고, 화면이 보낸 값으로 바꾸지 않는다.
+
+```
+브라우저 ──(Keycloak 로그인, PKCE: ksx-portal)──▶ Keycloak :8180
+   │  Authorization: Bearer <토큰>
+   ▼
+platform :8088  /api/config · /api/me(역할별 메뉴) · /api/services(관리 역할) · 그 밖 = 화면(SPA)
+   │  (P2~) 사용자 토큰을 그대로 MCP 도구·대화 서버에 → 범위 격리 유지
+```
+
+## 2. 설치·실행(사용자 PC, 단일 서버)
+
+```bash
+cd /c/work/ksx-platform
+bash install/install.sh --check          # 사전 점검만(아무것도 바꾸지 않음)
+bash install/install.sh                  # 설치·기동·점검 — 끝나면 http://localhost:8088
+bash install/install.sh --verify         # 설치 후 점검만
+```
+
+- 이미 `.env`가 있으면 그대로 두고 새 키만 추가한다(`gen-secrets.sh --add-missing`).
+- 기업 표시 이름은 `.env`의 `KSX_ENTERPRISE`(비우면 토큰의 enterpriseId). 처음 설치할 때 `--enterprise "<이름>"`으로 넣을 수도 있다.
+- API 키는 설치 스크립트가 다루지 않는다. 필요할 때 `.env`에 클립보드로 넣는다(화면·로그·스크린숏에 내지 않음).
+- 콘솔만 다시 빌드: `cd infra/docker-compose && docker compose up -d --build platform`
+
+## 3. 화면 개발(핫 리로드)
+
+```bash
+cd services/platform/web
+npm install                 # 처음 한 번
+npm run dev                 # http://localhost:5173 — 저장하면 바로 반영, /api 는 :8088(compose의 platform)로 넘김
+npm run typecheck           # 형식 검사만
+npm run build               # 운영 빌드(dist/)
+```
+
+- Keycloak 클라이언트 `ksx-portal`의 돌아올 주소가 `http://localhost:*`라서 5173에서도 로그인된다.
+- API를 compose 없이 띄우려면(4절) `PLATFORM_API=http://localhost:8088 npm run dev`.
+- 경로 별칭 `@/` = `src/`.
+
+| 폴더 | 내용 |
+|---|---|
+| `src/lib/auth.ts` | 로그인(oidc-client-ts) — 설정은 `/api/config`에서 받음 |
+| `src/lib/api.ts` | API 호출(토큰 자동 첨부)·응답 형식 |
+| `src/lib/session.tsx` | 로그인 사용자·메뉴 상태 |
+| `src/components/Layout.tsx` | 사이드바(역할별 메뉴)·머리글(범위 배지·테마·사용자) |
+| `src/components/ui/` | 버튼·카드·배지 등 기본 컴포넌트 |
+| `src/pages/` | 화면. 준비 안 된 메뉴는 `Placeholder`(단계 표시) |
+
+**새 화면 붙이기**: ① `menu.yaml`에 항목(id·path·icon·phase·roles) ② `src/pages/<화면>.tsx` ③ `src/App.tsx`의 `READY`에 `{ <id>: <화면> }` 추가. 아이콘 이름은 `src/components/Icon.tsx`.
+
+## 4. API 개발
+
+```bash
+cd /c/work/ksx-platform
+pip install -r services/platform/api/requirements.txt
+PYTHONPATH=services/ksxchat:services/platform/api KSX_KC_PUBLIC=http://localhost:8180 python -m platform_api --port 8088
+python tests/coverage/test_platform.py   # 회귀 시험
+```
+
+환경 변수: `KSX_KC_PUBLIC`(브라우저가 보는 Keycloak) · `KSX_KC_INTERNAL`(서명 키를 받을 주소) · `KSX_REALM` · `PLATFORM_CLIENT` · `PLATFORM_WEB` · `PLATFORM_MENU` · `KSX_ENTERPRISE` — 자세한 뜻은 `config.py` 머리말.
+
+## 5. 규칙
+
+- **G1**: 플랫폼 코드·메뉴에 특정 기업 값을 두지 않는다(시험 `test_g1_no_company_values`). 기업 값은 `mapping/<기업>/`·`.env`에.
+- 권한은 Keycloak realm 역할로. 관리 그룹은 `admin_roles` 중 하나가 있어야 보이고, 항목별 `roles`로 다시 거른다. 서버 API도 같은 규칙으로 막는다(화면에서 숨기는 것만으로 끝내지 않음).
+- 비밀값(API 키·비밀번호)은 화면·응답·로그에 내지 않는다. 서비스 상태 점검의 키 머리글도 서버 안에서만 쓴다.
+- 커밋 전: `npm run build`(형식 검사 포함) + `python tests/coverage/test_platform.py`. CI(verify)가 같은 검사와 이미지 빌드·기동 점검을 한다.
+- 실제 LLM API는 개발·시험에 쓰지 않는다(결정 #122) — 대화 배관은 모의 LLM으로.

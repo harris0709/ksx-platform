@@ -47,6 +47,18 @@ jobs:
         run: pip install "jsonschema>=4.20" && python tests/coverage/test_ksxmcp.py   # #78: 실행 블록을 끝으로 옮겨 드러난 #73 시험(registry)이 jsonschema를 쓴다
       - name: ksxchat 회귀 시험(S9 ④ 답변 검사·토큰 검증·도구 이름·시스템 지시)
         run: pip install "PyJWT[crypto]>=2.8" "mcp>=1.9,<3" "jsonschema>=4.20" && python tests/coverage/test_ksxchat.py
+      - name: 플랫폼 콘솔 API 회귀 시험(로그인·역할별 메뉴·서비스 상태 권한·화면 내보내기·G1)
+        run: pip install "starlette>=0.40" httpx && python tests/coverage/test_platform.py
+      - uses: actions/setup-node@v4
+        with: { node-version: "22", cache: npm, cache-dependency-path: services/platform/web/package-lock.json }
+      - name: 플랫폼 화면 빌드(형식 검사 tsc + vite) · 이미지 빌드
+        run: |
+          (cd services/platform/web && npm ci --no-audit --no-fund && npm run build)
+          docker build -q -f services/platform/Dockerfile -t ksx/platform:ci . >/dev/null
+          cid=$(docker run -d -p 18088:8088 ksx/platform:ci)
+          for i in $(seq 1 20); do curl -fsS http://localhost:18088/api/health >/dev/null 2>&1 && break; sleep 1; done
+          curl -fsS http://localhost:18088/api/health | grep -q '"web":true' && curl -fsS http://localhost:18088/admin/system | grep -q 'id="root"'
+          docker rm -f "$cid" >/dev/null
       - name: 산업 표준 SOP·기업 적용본 (sopkit check — 원본 유효성·적용본 최신·S1 차이 보고서)
         run: PYTHONPATH=tools/sopkit python -m sopkit check --company mapping/impix && python tests/coverage/test_sopkit.py
       - name: S2 표준 매핑 완료 기준·최신 여부 (automap check)

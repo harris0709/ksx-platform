@@ -1,0 +1,47 @@
+# 콘솔 메뉴·관리 권한·서비스 상태 목록(설계안 3·9절). 화면은 이 목록을 /api/me로 받아 그린다.
+#   roles: 이 메뉴를 보는 Keycloak realm 역할(하나라도 있으면 보임). 비우면 로그인한 모든 사용자.
+#   phase: 구현 단계(설계안 11절). P1 이후 단계는 "준비 중" 화면으로 열린다.
+admin_roles: [pm, pi-consultant, data-engineer, ontology-engineer, ai-engineer, backend-engineer, infra-security]
+
+groups:
+  - id: home
+    label: 홈
+    items:
+      - { id: overview, label: 개요, icon: home, path: /, phase: P1, description: 내 범위·서비스 상태·단계 진행 요약 }
+
+  - id: user
+    label: 업무
+    items:
+      - { id: agent, label: AI 에이전트, icon: bot, path: /agent, phase: P2, description: "질문 · 스트리밍 답 · 근거 [R번호] 펼치기 · 대화 기록" }
+      - { id: explore, label: 지식 탐색, icon: network, path: /explore, phase: P2, description: "명사 카드 · 개체 검색 · 그래프 이웃 · LOT 계보" }
+      - { id: events, label: 추론 사건, icon: sparkles, path: /events, phase: P2, description: "사건 종류·기간별 목록 · 판단 값·근거 SOP 조항·원인 사슬" }
+      - { id: quality, label: 데이터 품질, icon: shield, path: /quality, phase: P2, description: "SHACL 위반 현황 · 정제 기록" }
+      - { id: kpi, label: KPI, icon: gauge, path: /kpi, phase: P2, description: "KPI 카탈로그 · 값·분해 · 분석 보고서(P6)" }
+      - { id: docs, label: 문서, icon: book, path: /docs, phase: P2, description: "SOP 검색(현행 판) · 조항 보기" }
+
+  - id: admin
+    label: 관리
+    admin: true
+    items:
+      - { id: pipeline, label: 파이프라인, icon: workflow, path: /admin/pipeline, phase: P3, description: "S5~S9 단계 카드 · 실행 · 로그 · 결과 리포트 · 이력", roles: [pm, ontology-engineer, ai-engineer, data-engineer] }
+      - { id: standardize, label: 데이터 표준화, icon: database, path: /admin/standardize, phase: P4, description: "원천 프로파일(S1) · 업무 질의서·KPI 편집 · 매핑 의사결정(S2) · 적재·대사(S3)", roles: [pm, pi-consultant, data-engineer] }
+      - { id: ontology, label: 온톨로지·규칙, icon: boxes, path: /admin/ontology, phase: P5, description: "생성·검증 · Import/Export · 규칙 파라미터 · IF-THEN → CONSTRUCT", roles: [pm, ontology-engineer, pi-consultant] }
+      - { id: knowledge, label: 문서 지식화, icon: file, path: /admin/knowledge, phase: P6, description: "SOP 등록 · 머리말 확인 · 색인·연결 · 검색 평가", roles: [pm, ontology-engineer, ai-engineer] }
+      - { id: ai, label: AI 관리, icon: branch, path: /admin/ai, phase: P3, description: "도구 계약 · KPI 원장 대조 · 평가 세트·실행·판정 · 회차 비교", roles: [pm, ai-engineer] }
+      - { id: enterprise, label: 기업, icon: building, path: /admin/enterprise, phase: P4, description: "기업 설정 현황 · 원천 연결 · 단계 진행 상태", roles: [pm, pi-consultant] }
+      - { id: monitoring, label: 모니터링, icon: activity, path: /admin/monitoring, phase: P7, description: "인프라 · 파이프라인 · AI 답변 품질 대시보드 · 알림", roles: [pm, infra-security, ai-engineer, backend-engineer] }
+      - { id: system, label: 시스템, icon: server, path: /admin/system, phase: P1, description: "서비스 상태 · 인증·범위 정책 점검 · 모델 설정", roles: [pm, infra-security, backend-engineer, data-engineer, ontology-engineer, ai-engineer] }
+
+# 서비스 상태(관리 › 시스템, 개요) — 컨테이너 안 주소. kind: http(2xx면 정상) · tcp(연결되면 정상)
+#   header_env: 요청 머리글 값을 환경 변수에서(키는 화면에 내지 않는다)
+services:
+  - { id: postgres, label: PostgreSQL 원장, group: 데이터, kind: tcp, host: postgres, port: 5432 }
+  - { id: kafka, label: Kafka, group: 데이터, kind: tcp, host: kafka, port: 9092 }
+  - { id: fuseki, label: Fuseki (RDF), group: 지식, kind: http, url: "http://fuseki:3030/ksx/query?query=ASK%7B%7D" }
+  - { id: ontop, label: Ontop (가상 그래프), group: 지식, kind: http, url: "http://ontop:8080/sparql?query=ASK%7B%3Fs%20%3Fp%20%3Fo%7D", optional: true }
+  - { id: qdrant, label: Qdrant (벡터), group: 지식, kind: http, url: "http://qdrant:6333/collections", header: api-key, header_env: QDRANT_API_KEY }
+  - { id: keycloak, label: Keycloak (인증), group: 보안, kind: http, url: "http://keycloak:9000/health/ready" }
+  - { id: opa, label: OPA (범위 정책), group: 보안, kind: http, url: "http://opa:8181/health" }
+  - { id: airflow, label: Airflow, group: 파이프라인, kind: http, url: "http://airflow-webserver:8080/health" }
+  - { id: embed, label: 임베딩 (bge-m3), group: AI, kind: http, url: "http://embed:80/health", optional: true }
+  - { id: chat, label: 대화 서버 (ksxchat), group: AI, kind: http, url: "http://chat:8090/health", optional: true }

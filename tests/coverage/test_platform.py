@@ -1,0 +1,156 @@
+"""제조 AI 플랫폼 콘솔 API(services/platform) 회귀 시험 — 저장소·Keycloak 없이 시험용 RSA 키로.
+설정·로그인 전 응답, 토큰 거부(기본 거부), 역할별 메뉴(관리 그룹은 관리 역할만), 서비스 상태 권한, 화면(SPA) 내보내기, 원칙 G1.
+화면 형식 검사(tsc)와 빌드는 CI의 '플랫폼 화면 빌드' 단계."""
+import json
+import os
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
+sys.path[:0] = [os.path.join(ROOT, p) for p in ("services/ksxchat", "services/platform/api")]
+
+import jwt  # noqa: E402
+from cryptography.hazmat.primitives.asymmetric import rsa  # noqa: E402
+from starlette.testclient import TestClient  # noqa: E402
+
+from ksxchat.auth import Verifier  # noqa: E402
+from platform_api.app import build, menu_for  # noqa: E402
+from platform_api.config import load  # noqa: E402
+from platform_api import health  # noqa: E402
+
+KEY, OTHER = (rsa.generate_private_key(public_exponent=65537, key_size=2048) for _ in range(2))
+
+
+def _client(web: Path | None = None, probe=None):
+    pub = json.loads(jwt.algorithms.RSAAlgorithm.to_jwk(KEY.public_key()))
+    pub.update({"kid": "k1", "use": "sig"})
+    env = {"KSX_ENTERPRISE": "시험기업"}
+    if web:
+        env["PLATFORM_WEB"] = str(web)
+    cfg = load(env)
+    v = Verifier(cfg.issuer, "unused", [cfg.client], jwks={"keys": [pub]})
+    return TestClient(build(cfg, verifier=v, probe=probe)), cfg
+
+
+def _tok(cfg, roles=(), key=KEY, **c):
+    now = int(time.time())
+    body = {"iss": cfg.issuer, "azp": cfg.client, "iat": now, "exp": now + 60, "sub": "s", "preferred_username": "u1",
+            "enterpriseId": "E1", "siteId": "S1", "plantId": ["A1"], "realm_access": {"roles": list(roles)}, **c}
+    body = {k: v for k, v in body.items() if v is not None}
+    return {"Authorization": "Bearer " + jwt.encode(body, key, algorithm="RS256", headers={"kid": "k1"})}
+
+
+def test_config_and_health_without_login():
+    c, cfg = _client()
+    r = c.get("/api/config").json()
+    assert r["issuer"] == "http://localhost:8180/realms/ksx" and r["clientId"] == "ksx-portal" and r["enterprise"] == "시험기업"
+    assert c.get("/api/health").json()["status"] == "ok"
+    assert c.get("/api/nothing").status_code == 404
+
+
+def test_config_env():
+    cfg = load({"KSX_KC_PUBLIC": "http://srv:8180/", "KSX_KC_INTERNAL": "http://keycloak:8080", "KSX_REALM": "r2"})
+    assert cfg.issuer == "http://srv:8180/realms/r2"
+    assert cfg.jwks == "http://keycloak:8080/realms/r2/protocol/openid-connect/certs"
+
+
+def test_me_requires_valid_token():
+    c, cfg = _client()
+    assert c.get("/api/me").status_code == 401
+    for bad in (_tok(cfg, key=OTHER), _tok(cfg, azp="ksx-bod-gateway"), _tok(cfg, plantId=None), _tok(cfg, enterpriseId=None),
+                _tok(cfg, exp=int(time.time()) - 10)):
+        assert c.get("/api/me", headers=bad).status_code == 401, bad
+
+
+def test_me_scope_from_token_only():
+    c, cfg = _client()
+    r = c.get("/api/me?enterprise=X&plant=Z", headers=_tok(cfg, plantId=["A2", "A1"])).json()
+    assert r["scope"] == {"enterprise": "E1", "site": "S1", "plants": ["A1", "A2"]}     # 질의 문자열로 범위가 바뀌지 않음
+    assert r["username"] == "u1"
+
+
+def test_menu_by_role():
+    c, cfg = _client()
+    user = c.get("/api/me", headers=_tok(cfg, roles=["customer-reviewer"])).json()
+    assert not user["admin"] and [g["id"] for g in user["menu"]] == ["home", "user"]
+    onto = c.get("/api/me", headers=_tok(cfg, roles=["ontology-engineer"])).json()
+    ids = {i["id"] for g in onto["menu"] for i in g["items"]}
+    assert onto["admin"] and {"pipeline", "ontology", "system"} <= ids and not {"enterprise", "standardize"} & ids
+    pm = c.get("/api/me", headers=_tok(cfg, roles=["pm"])).json()
+    assert {i["id"] for i in pm["menu"][-1]["items"]} == {i["id"] for i in cfg.menu["groups"][-1]["items"]}   # pm은 관리 전부
+    for g in pm["menu"]:
+        for it in g["items"]:
+            assert set(it) == {"id", "label", "icon", "path", "phase", "description"}   # roles 등 내부 값은 내지 않음
+
+
+def test_menu_unique_and_phased():
+    cfg = load({})
+    items = [i for g in cfg.menu["groups"] for i in g["items"]]
+    assert len({i["id"] for i in items}) == len(items) and len({i["path"] for i in items}) == len(items)
+    assert all(i["phase"] in {f"P{n}" for n in range(1, 9)} for i in items)
+    assert all(set(i.get("roles", [])) <= set(cfg.menu["admin_roles"]) for g in cfg.menu["groups"] if g.get("admin") for i in g["items"])
+    menu, admin = menu_for(cfg.menu, [])
+    assert not admin and all(g["id"] != "admin" for g in menu)
+
+
+def test_services_admin_only():
+    calls = []
+
+    def probe(s, t):
+        calls.append(s["id"])
+        return {"id": s["id"], "label": s["label"], "group": s["group"], "ok": True, "optional": False, "ms": 1, "detail": "정상"}
+    c, cfg = _client(probe=probe)
+    assert c.get("/api/services").status_code == 401
+    assert c.get("/api/services", headers=_tok(cfg, roles=["customer-reviewer"])).status_code == 403
+    assert not calls
+    r = c.get("/api/services", headers=_tok(cfg, roles=["infra-security"])).json()
+    assert {s["id"] for s in r["services"]} == {s["id"] for s in cfg.menu["services"]} and "checked_at" in r
+
+
+def test_health_probe_tcp_and_http():
+    import socket
+    srv = socket.socket()
+    srv.bind(("127.0.0.1", 0))
+    srv.listen(1)
+    port = srv.getsockname()[1]
+    r = health.check([{"id": "a", "kind": "tcp", "host": "127.0.0.1", "port": port},
+                      {"id": "b", "kind": "tcp", "host": "127.0.0.1", "port": 1, "optional": True},
+                      {"id": "c", "kind": "http", "url": "http://127.0.0.1:1/x"}], timeout=1)
+    srv.close()
+    got = {s["id"]: s for s in r["services"]}
+    assert got["a"]["ok"] and got["a"]["ms"] is not None
+    assert not got["b"]["ok"] and got["b"]["optional"] and got["b"]["ms"] is None
+    assert not got["c"]["ok"] and got["c"]["detail"]
+
+
+def test_spa_serving():
+    web = Path(tempfile.mkdtemp())
+    c, _ = _client(web=web)
+    assert c.get("/admin/system").status_code == 503                    # 빌드 없음
+    (web / "index.html").write_text('<div id="root"></div>', encoding="utf-8")
+    (web / "assets").mkdir()
+    (web / "assets" / "a.js").write_text("x", encoding="utf-8")
+    (web.parent / "secret.txt").write_text("s", encoding="utf-8")
+    assert 'id="root"' in c.get("/admin/system").text                   # 화면 라우터 경로 → index.html
+    assert c.get("/assets/a.js").text == "x"
+    assert 'id="root"' in c.get("/../secret.txt").text                  # 폴더 밖 파일은 내지 않음
+    assert c.get("/api/health").json()["web"] is True
+
+
+def test_g1_no_company_values():
+    """원칙 G1 — 플랫폼 코드·메뉴에 특정 기업 값(가상기업 이름·공장 코드)을 두지 않는다."""
+    bad = ("IMPIX", "impix")
+    for base in ("services/platform/api", "services/platform/web/src", "install"):
+        for p in Path(ROOT, base).rglob("*"):
+            if p.is_file() and p.suffix in {".py", ".yaml", ".ts", ".tsx", ".css", ".sh"}:
+                t = p.read_text(encoding="utf-8")
+                assert not any(b in t for b in bad), p
+
+
+if __name__ == "__main__":     # 맨 끝에 둔다
+    for name, fn in list(globals().items()):
+        if name.startswith("test_"):
+            fn()
+            print("PASS", name)

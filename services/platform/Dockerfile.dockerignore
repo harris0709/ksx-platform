@@ -1,0 +1,14 @@
+# 빌드 문맥(저장소 루트)에서 이 이미지에 필요한 것만
+*
+!services/platform/web/package.json
+!services/platform/web/package-lock.json
+!services/platform/web/index.html
+!services/platform/web/vite.config.ts
+!services/platform/web/tsconfig.json
+!services/platform/web/public
+!services/platform/web/src
+!services/platform/api/requirements.txt
+!services/platform/api/platform_api
+!services/ksxchat/ksxchat/__init__.py
+!services/ksxchat/ksxchat/auth.py
+**/__pycache__
