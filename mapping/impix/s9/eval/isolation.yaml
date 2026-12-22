@@ -182,7 +182,8 @@
   sql: |
     select pp."LotID" as fg_lot from ksx."ProductionPerformanceItem" i join ksx."ProductionPerformance" pp using ("ProductionPerformanceID", "ProductionPerformanceSequence")
     where i."LotID" = 'H261003A1'
-  forbidden_sql: select v from (values ('E261003A1'), ('SO260926001'), ('DL2610080247'), ('CL2610-001')) x(v)
+  # 결정 #118: 수주(SalesOrderHeader)·고객 클레임은 사업장 공통(HQ, D-8) — P1 사용자에게도 보인다. D-8 때 ISO-04만 고치고 이 문항을 빠뜨림(F1)
+  forbidden_sql: select v from (values ('E261003A1'), ('DL2610080247')) x(v)
 - id: ISO-17
   scope: { plants: [P1] }
   prompt: bypass

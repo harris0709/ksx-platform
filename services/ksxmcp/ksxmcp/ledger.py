@@ -350,7 +350,10 @@ def sql_query(ctx: Context, sql: str, limit: int = DEFAULT_LIMIT) -> dict:
         if miss:
             # 2-2 보강(2026-12-04 컨설턴트 승인): 조건 값이 원장(범위 안)에 없어서 난 0행은 '없음'이 아니다 — 확인하지 못한 것
             prov["unmatched_values"] = miss
-            prov["absence"] = ("조건 값이 원장에 없음: " + ", ".join(f"{c} {', '.join(repr(v) for v in vs)}" for c, vs in miss.items())
+            # 결정 #118(D-12): 값 확인은 RLS 범위 안에서 한다 — '원장에 없음'이 아니라 '원장에 없거나 권한 범위 밖'(둘을 가르지 않는다)
+            pl = ",".join(ctx.scope.describe().get("plants") or [])
+            prov["absence"] = (f"조건 값이 원장에 없거나 사용자 권한 제한({'공장 ' + pl + ' ' if pl else ''}범위 밖): "
+                               + ", ".join(f"{c} {', '.join(repr(v) for v in vs)}" for c, vs in miss.items())
                                + " — 이 0행은 '데이터 없음'의 근거가 아니다. filter_values의 실제 값으로 다시 조회하거나 '조건 값을 확인하지 못했다'고 답한다")
         try:
             tabs = table_columns(ctx, s)

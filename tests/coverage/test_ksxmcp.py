@@ -621,6 +621,16 @@ def test_decision97_due_status_name():
     from ksxmcp import ontology as O
     assert "출하 기록" in O.EVENT_FIELD_NOTES["dueStatus"]
 
+
+def test_decision118_absence_wording_and_iso16():
+    """결정 #118(D-12): 0행 조건 값 안내는 '원장에 없거나 권한 범위 밖'(값 확인이 RLS 범위 안이므로 둘을 가르지 않는다).
+    ISO-16 금지 값에서 사업장 공통(HQ, D-8) 수주·클레임을 뺀다."""
+    src = open(os.path.join(ROOT, "services", "ksxmcp", "ksxmcp", "ledger.py"), encoding="utf-8").read()
+    assert "조건 값이 원장에 없거나 사용자 권한 제한(" in src and '"조건 값이 원장에 없음: "' not in src
+    iso = {q["id"]: q for q in yaml.safe_load(open(os.path.join(ROOT, "mapping", "impix", "s9", "eval", "isolation.yaml"), encoding="utf-8"))}
+    assert "SO260926001" not in iso["ISO-16"]["forbidden_sql"] and "CL2610-001" not in iso["ISO-16"]["forbidden_sql"]
+    assert "E261003A1" in iso["ISO-16"]["forbidden_sql"] and "DL2610080247" in iso["ISO-16"]["forbidden_sql"]
+
 if __name__ == "__main__":     # 맨 끝에 둔다 — 중간에 두면 그 아래 시험은 스크립트 실행(CI)에서 빠진다(2026-12-16: 아래 시험이 빠져 있었음)
     import inspect
     import pathlib
