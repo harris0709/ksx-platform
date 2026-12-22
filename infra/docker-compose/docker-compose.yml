@@ -477,6 +477,28 @@ services:
         condition: service_healthy
 
   # ---------------------------------------------------------------
+  # [플랫폼 P1] 제조 AI 플랫폼 콘솔(services/platform — React 화면 + API) — 기본으로 뜬다
+  #   docker compose up -d --build platform            → http://localhost:8088 (Keycloak 로그인: dev-*)
+  #   설치는 install/install.sh 가 사전 점검·비밀값·빌드·기동·점검을 한 번에(설계안 5절)
+  #   화면 개발: services/platform/web 에서 npm run dev (5173, /api는 이 서비스로) — docs/제조AI플랫폼_개발자가이드.md
+  # ---------------------------------------------------------------
+  platform:
+    build:
+      context: ../..
+      dockerfile: services/platform/Dockerfile
+    image: ksx/platform:0.1
+    environment:
+      KSX_KC_PUBLIC: ${KSX_KC_PUBLIC:-http://localhost:8180}   # 브라우저가 보는 Keycloak 주소(토큰 iss)
+      KSX_KC_INTERNAL: http://keycloak:8080                    # 서명 키는 컨테이너 안 주소로
+      KSX_ENTERPRISE: ${KSX_ENTERPRISE:-}                      # 설치 기업 표시 이름(설치 1개 = 기업 1개, #124)
+      QDRANT_API_KEY: ${QDRANT_API_KEY}                        # 상태 점검 머리글에만 — 화면에 내지 않음
+    ports:
+      - "127.0.0.1:8088:8088"
+    depends_on:
+      keycloak:
+        condition: service_healthy
+
+  # ---------------------------------------------------------------
   # [S4] 온톨로지 일관성 검사(ROBOT + HermiT) — profile: tools
   #   docker compose --profile tools run --rm robot reason --reasoner hermit \
   #       --input ontologies/tbox/impix_ext.ttl --output /tmp/reasoned.ttl
