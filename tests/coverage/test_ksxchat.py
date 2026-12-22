@@ -11,6 +11,21 @@ sys.path[:0] = [os.path.join(ROOT, p) for p in ("services/ksxchat", "services/ks
 from ksxchat import check  # noqa: E402
 from ksxchat.hub import fn_name, openai_tools, split_fn  # noqa: E402
 
+
+def _impix_settings():
+    """IMPIX 계획의 대화 설정(회사 값·KPI 카탈로그 포함 — PB-008 뒤 Settings() 기본에는 회사 값이 없다)."""
+    import yaml as _y
+    from ksxchat.pipeline import Settings
+    return Settings.from_plan(_y.safe_load(open(os.path.join(ROOT, "mapping", "impix", "s9_plan.yaml"), encoding="utf-8")))
+
+
+def _company_text() -> str:
+    """지시문 = 틀(pipeline.SYSTEM) + 회사 값(PB-008) — 지시문 문구를 보는 시험은 둘을 함께 본다."""
+    import yaml as _y
+    v = _y.safe_load(open(os.path.join(ROOT, "mapping", "impix", "s9", "company_values.yaml"), encoding="utf-8"))
+    return "\n".join(map(str, v["prompt"].values()))           # 모델이 보는 값만(주석 제외)
+
+
 SRC = [{"rows": [{"OperationID": "A200", "amount": 6837719.0, "share_pct": 60.3}], "provenance": {"as_of": "2026-10-20 17:00"}},
        {"rows": [{"dim": "전체", "value": 400.04}], "provenance": {}}]
 
@@ -92,11 +107,11 @@ def test_system_prompt_scope():
 
     class H:
         schemas = {}
-    p = Pipeline(None, H(), {"site": "HQ", "plants": ["P1"]}, "2026-10-20 17:00", ent="IMPIX")
+    p = Pipeline(None, H(), {"site": "HQ", "plants": ["P1"]}, "2026-10-20 17:00", settings=_impix_settings(), repo=ROOT, ent="IMPIX")
     s = p.system(["Lot(로트)"])
     assert "공장 P1" in s and '"오늘"=2026-10-20' in s and '"지난달"=2026-09' in s and "Lot(로트)" in s
     assert "권한 범위(P1) 밖" in s and "ksx_kpi__get_kpi" in s
-    p2 = Pipeline(None, H(), {"site": "HQ", "plants": ["P1"]}, "2027-01-05 09:00", ent="IMPIX")
+    p2 = Pipeline(None, H(), {"site": "HQ", "plants": ["P1"]}, "2027-01-05 09:00", settings=_impix_settings(), repo=ROOT, ent="IMPIX")
     assert '"지난달"=2026-12' in p2.system([])
 
 
@@ -187,7 +202,8 @@ def test_pipeline_repeat_and_cap_and_trim():
 
 def test_pipeline_kpi_list_in_system():
     from ksxchat.pipeline import Pipeline, Settings
-    p = Pipeline(_LLM([]), _Hub(), {"enterprise": "IMPIX", "site": "HQ", "plants": ["P1"]}, "2026-10-20 17:00", Settings(), ROOT)
+    p = Pipeline(_LLM([]), _Hub(), {"enterprise": "IMPIX", "site": "HQ", "plants": ["P1"]}, "2026-10-20 17:00",
+                 Settings(kpi_catalog="mapping/impix/s1/kpi_catalog.yaml"), ROOT)
     s = p.system([])
     assert "QM05 공정 불량률(공정 PPM)[공정]" in s and "SC05 제조 리드타임[품목]" in s and 'ksx."Lot"' in s
 
@@ -586,7 +602,7 @@ def test_round1_value_hints_and_drafts_logged():
 
     class H:
         schemas = {}
-    p = Pipeline(None, H(), {"site": "HQ", "plants": ["P1"]}, "2026-10-20 17:00", ent="IMPIX")
+    p = Pipeline(None, H(), {"site": "HQ", "plants": ["P1"]}, "2026-10-20 17:00", settings=_impix_settings(), repo=ROOT, ent="IMPIX")
     s = p.system(["Operation(공정)", "값 Operation:P200(CNC가공)"])
     assert "Operation(공정)" in s and "Operation:P200(CNC가공)" in s and "식별값으로 조회" in s
     # 검사에서 버린 초안이 대화 기록에 남는다(1회차: 초안이 없어 판정 불가)
@@ -847,7 +863,7 @@ def test_s9_6_q_sc04_08_hour_keys_and_all_grades():
     al = [t for t in sch["servers"]["ksx-timeseries"] if t["name"] == "alarm_history"][0]
     assert "severity" not in al["inputSchema"]["properties"] and "by_severity" in al["description"]   # 원칙 D6(결정 #72): 등급 인자 없음
     from ksxchat import pipeline as PL
-    src = open(PL.__file__, encoding="utf-8").read()
+    src = (open(PL.__file__, encoding="utf-8").read() + _company_text())
     assert "고장 연동만이면 severity=HIGH" not in src and "항상 전 등급을 돌려준다" in src   # AI 지시가 HIGH 필터를 유도하지 않게(gpt-oss 3회 모두 HIGH)
 
 
@@ -863,7 +879,7 @@ def test_s9_6_q_sc03_20_event_anchored_window():
     assert not ER.score(q, {"answer": bad, "verified": True}, [], gold)["answer_ok"]
     b2 = "첫 상한 초과 2026-10-02 06:10 기준 직전 24시간 평균 210.1°C[R1], 최대 237.1°C(06:00 급등)[R1]."   # 06:10 기준도 같은 사건(결정 #63)
     assert ER.score(q, {"answer": b2, "verified": True}, [], gold)["answer_ok"]
-    assert "그 사건 시점이 기준" in open(PL.__file__, encoding="utf-8").read()
+    assert "그 사건 시점이 기준" in (open(PL.__file__, encoding="utf-8").read() + _company_text())
 
 def test_decision61_base_month_by_question_type():
     """결정 #61: 기간 없는 '집계' 질문만 기준월, 진단·추적·판단·기준정보·대상 찾기는 기간 제한 없음 — 정답과 AI 지시가 같은 기준."""
@@ -873,7 +889,7 @@ def test_decision61_base_month_by_question_type():
     from ksxkg import evalset as EV
     from ksxkg.base import load_config
     from ksxchat import pipeline as PL
-    assert "원인·관계·비교를 묻는 진단과 추적은 기간을 제한하지 않습니다" in open(PL.__file__, encoding="utf-8").read()
+    assert "원인·관계·비교를 묻는 진단과 추적은 기간을 제한하지 않습니다" in (open(PL.__file__, encoding="utf-8").read() + _company_text())
     allq = EV.load_all(load_config("mapping/impix/s9_plan.yaml", ROOT))
     live = {q["id"]: q for q in allq["s1"] + allq["dev_new"] if not q.get("retired")}
     for i in ("Q-SC05-02", "Q-SC05-12", "D-SC03-08", "D-SC04-10", "D-SC05-06", "D-SC06-03", "Q-SC03-04", "Q-SC05-15"):
@@ -909,7 +925,7 @@ def test_decision65_recorded_vs_inferred_facts():
     from ksxkg import evalset as EV
     from ksxkg.base import load_config
     from ksxchat import pipeline as PL
-    assert "무엇으로 이었는지 근거와 함께 밝힌다" in open(PL.__file__, encoding="utf-8").read()
+    assert "무엇으로 이었는지 근거와 함께 밝힌다" in (open(PL.__file__, encoding="utf-8").read() + _company_text())
     allq = EV.load_all(load_config("mapping/impix/s9_plan.yaml", ROOT))
     q = {x["id"]: x for x in allq["s1"] + allq["dev_new"]}
     assert "'MANUAL'" in q["Q-SC02-23"]["sql"] and '"ItemUnitQuantity" = (' not in q["Q-SC02-23"]["sql"]
@@ -935,7 +951,7 @@ def test_decision68_model_facing_text_has_no_question_hints():
     import glob
     import re
     from ksxchat import pipeline as PL
-    texts = [PL.SYSTEM, PL.NUDGE, PL.FIX, PL.RETRY, PL.FALLBACK]
+    texts = [PL.SYSTEM + _company_text(), PL.NUDGE, PL.FIX, PL.RETRY, PL.FALLBACK]
     for f in ["services/ksxmcp/schemas/s9_tools.json"] + glob.glob(os.path.join(ROOT, "ontologies/catalog/tools/*.json")):
         texts.append(open(os.path.join(ROOT, f), encoding="utf-8").read())
     spec = re.compile(r"\b[EH]26\d{4}[A-Z]\d\b|\bMO26\d{7}\b|\bSO26\d{7}\b|\bCL26\d\d-\d{3}\b|\b(DCM|CNC|LKT|ASM|WSH)-0\d\b|\d{1,3}(,\d{3})+원|결정 #\d+|사이클타임·제어모드|<설비 ID>|<LOT ID>")
@@ -1109,7 +1125,7 @@ def test_decision72_query_time_is_after_all_records():
     from ksxkg import evalset as EV
     from ksxkg.base import load_config
     from ksxchat import pipeline as PL
-    src = open(PL.__file__, encoding="utf-8").read()
+    src = (open(PL.__file__, encoding="utf-8").read() + _company_text())
     assert "원장의 마지막 기록 시각" in src and "기간 인자(from·to)를 넣지 말고" in src and "가장 최근 월" in src
     live = {q["id"]: q for q in EV.load_all(load_config("mapping/impix/s9_plan.yaml", ROOT))["s1"]}
     assert "'2026-10-01'" not in live["Q-SC03-06"]["sql"]                           # 이상 찾기 — 원장 전부
@@ -1169,7 +1185,7 @@ def test_decision73_quantity_is_not_an_identifier_rule_in_prompt():
 
     class H:
         schemas = {}
-    s = Pipeline(None, H(), {"site": "HQ", "plants": ["P1"]}, "2026-10-20 23:50", ent="IMPIX").system([])
+    s = Pipeline(None, H(), {"site": "HQ", "plants": ["P1"]}, "2026-10-20 23:50", settings=_impix_settings(), repo=ROOT, ent="IMPIX").system([])
     assert "숫자+단위" in s and "수량이지 식별자가 아니다" in s
 
 
@@ -1178,7 +1194,7 @@ def test_decision75_ground_block_in_system_prompt():
 
     class H:
         schemas = {}
-    p = Pipeline(None, H(), {"site": "HQ", "plants": ["P1"]}, "2026-10-20 23:50", ent="IMPIX")
+    p = Pipeline(None, H(), {"site": "HQ", "plants": ["P1"]}, "2026-10-20 23:50", settings=_impix_settings(), repo=ROOT, ent="IMPIX")
     s = p.system([], "", "· 개체: 공정 P100(주조)")
     assert "[질문 연결" in s and "공정 P100(주조)" in s
     assert "[질문 연결" not in p.system([])
@@ -1196,6 +1212,7 @@ def test_decision76_measure_env_recorded():
     from ksxchat.evalrun import measure_env
     cc = SimpleNamespace(settings=SimpleNamespace(ground=True, prefetch=False), llm=SimpleNamespace(url="http://127.0.0.1:9/v1", temperature=0.0))
     assert measure_env(cc) == {"ground": True, "prefetch": False, "temperature": 0.0, "server": None,
+                               "aux_prompt": True, "aux_checks": True,      # PB-008·원칙 F8: 보조 층 적용 여부(기본 켬)
                                "endpoint": "127.0.0.1", "served": None,     # #80: 주소·모델 ID도 남김
                                "budget": {k: None for k in ("max_steps", "max_error_steps", "max_same_tool", "max_rows",
                                                             "max_chars", "max_context_chars")}}   # #98: 한도도 남김
@@ -1626,7 +1643,7 @@ def test_decision89_period_rule_and_views():
 
     class H:
         schemas = {}
-    s = Pipeline(None, H(), {"site": "HQ", "plants": ["P1"]}, "2026-10-20 23:50", ent="IMPIX").system([])
+    s = Pipeline(None, H(), {"site": "HQ", "plants": ["P1"]}, "2026-10-20 23:50", settings=_impix_settings(), repo=ROOT, ent="IMPIX").system([])
     assert "값을 묻는 집계" in s and "대상 자체를 묻는 찾기" in s and "같은 범위(원장 전부)" in s
     d = Dictionary(ROOT)
     assert "impix:Scrap" in d.link("QMS에 기록된 월별 폐기 건수는?")
@@ -1871,11 +1888,84 @@ def test_decision101_102_judgment_and_root_cause():
     import yaml as _y
     from ksxchat import judge as J, pipeline as pl
     assert J.VERSION == "j3" and "7. 판단 질문" in J.SYSTEM and "8. '이유·원인'" in J.SYSTEM
-    assert "근본 원인까지 밝힌다" in pl.SYSTEM
+    assert "근본 원인까지 밝힌다" in pl.SYSTEM + _company_text()
     q = next(x for x in _y.safe_load(open(os.path.join(ROOT, "mapping/impix/s9/eval/dev_new/SC04.yaml"), encoding="utf-8")) if x["id"] == "D-SC04-20")
     assert "10월 CNC-03 10회" in q["rubric"][0] and "#101" in q["note"]
     g = _y.safe_load(open(os.path.join(ROOT, "mapping/impix/s9/eval/gold/SC02.yaml"), encoding="utf-8"))["Q-SC02-24"]
     assert any("근본 원인" in r for r in g["rubric"])
+
+
+def _pb008_pipeline(plants, **kw):
+    import yaml as _y
+    from ksxchat.pipeline import Pipeline, Settings
+    st = Settings.from_plan(_y.safe_load(open(os.path.join(ROOT, "mapping", "impix", "s9_plan.yaml"), encoding="utf-8")), "claude-opus-5.5")
+    for k, v in kw.items():
+        setattr(st, k, v)
+
+    class H:
+        schemas = {}
+    return Pipeline(None, H(), {"enterprise": "IMPIX", "site": "HQ", "plants": plants}, "2026-10-20 23:50", st, ROOT, None, "IMPIX")
+
+
+def test_pb008_prompt_same_as_before():
+    """PB-008 2단계(분리, 동작 변화 없음): 틀 + IMPIX 회사 값 + 보조 층 켬 = 분리 전 지시문과 한 글자도 같다(결정 #116)."""
+    for plants, name in ((["P1"], "p1"), (["P1", "P2"], "p1p2")):
+        gold = open(os.path.join(ROOT, "tests", "fixtures", f"s9_system_impix_{name}.txt"), encoding="utf-8").read()
+        assert _pb008_pipeline(plants).system(["ItemMaster(품목)", "값 Lot:L1(x)"], "사전줄", "") == gold, name
+
+
+def test_pb008_aux_layer_off():
+    """원칙 F8: 보조 층(③)을 끄면 그 부분만 빠지고, 공통 규칙과 회사 정의(①)는 남는다. 표시·빈 자리가 남지 않는다."""
+    on = _pb008_pipeline(["P1"]).system([], "", "")
+    off = _pb008_pipeline(["P1"], aux_prompt=False).system([], "", "")
+    assert "[[aux" not in on + off and "{" not in off and len(off) < len(on)
+    for t in ("천 단위 구분은 쉼표", "SELECT DISTINCT로 먼저", "같은 호출을 되풀이하지", "숫자+단위", "검증결과코드별", "많아야 두 번",
+              "항상 전 등급을 돌려준다", "양품 잔량(= 양품수량 − 출고수량)"):
+        assert t in on and t not in off, t
+    for t in ("ERP LOT 재고가 기준", "등록 기준(설비 상태 이력의 정지 등록)", "가장 최근 월(2026-10 1일", "유형별 합을 불량 총계로 답하지 않는다",
+              "근본 원인까지 밝힌다", "도구 결과에 있는 것만 말하고"):
+        assert t in off, t
+
+
+def test_pb008_no_company_values_in_template():
+    """원칙 G1: 회사 값 파일이 없으면 지시문에 IMPIX 값이 하나도 없다(코드는 틀만 가진다)."""
+    from ksxchat.pipeline import SYSTEM, Pipeline, Settings
+
+    class H:
+        schemas = {}
+    s = Pipeline(None, H(), {"enterprise": "X", "site": "S", "plants": ["Q1"]}, "2026-10-20 23:50", Settings(), ROOT, None, "X").system([], "", "")
+    assert "{" not in s and "[[aux" not in s and "'Q1'" in s
+    for t in ("IMPIX", "A400", "P300", "LKT-01", "R-020", "QM05", "PR03", "IMP1", "W300", "EQ-003-01", "'P1'", "보류 H"):
+        assert t not in SYSTEM and t not in s, t
+
+
+def test_pb008_checker_aux_off():
+    """원칙 F8: 보조 검사(F4 원인·조치, F5 정의 관점)를 끄면 사실 검사(F1~F3·E3)만 남는다."""
+    src = [{"tool": "sql_query", "rows": [{"EquipmentID": "CNC-03", "fails": 4}]},
+           {"tool": "equipment_faults", "rows": [{"EquipmentID": "CNC-03", "원인": "EQ-004-02 공구마모", "start": "2026-10-07 06:10"}]}]
+    q = "CNC-03 고장은?"
+    t = "CNC-03은 10월에 4건 고장났습니다[R1].\n\n작업자 숙련도 부족 때문입니다."
+    assert not check.check(t, src, q)["ok"] and check.check(t, src, q, aux=False)["ok"]          # F4는 보조 층
+    r = check.check("CNC-03은 10월에 7건 고장났습니다.\n\n원인은 공구마모입니다[R2].", src, q, aux=False)
+    assert not r["ok"]                                                                            # F1 사실 검사는 그대로
+    assert check.AUX_CHECKS.get() is True                                                         # 검사가 끝나면 기본값(켬)으로
+
+
+def test_pb008_env_switches(monkeypatch=None):
+    """측정용 환경 변수 KSX_AUX_PROMPT·KSX_AUX_CHECKS — 계획 값(켬)보다 우선, 측정 환경에 남긴다(원칙 F5·F8)."""
+    import yaml as _y
+    from ksxchat.pipeline import Settings
+    raw = _y.safe_load(open(os.path.join(ROOT, "mapping", "impix", "s9_plan.yaml"), encoding="utf-8"))
+    assert Settings.from_plan(raw).aux_prompt and Settings.from_plan(raw).aux_checks
+    os.environ["KSX_AUX_PROMPT"], os.environ["KSX_AUX_CHECKS"] = "0", "off"
+    try:
+        s = Settings.from_plan(raw)
+        assert not s.aux_prompt and not s.aux_checks
+    finally:
+        del os.environ["KSX_AUX_PROMPT"], os.environ["KSX_AUX_CHECKS"]
+    src = open(os.path.join(ROOT, "services", "ksxchat", "ksxchat", "evalrun.py"), encoding="utf-8").read()
+    assert '"aux_prompt"' in src and '"aux_checks"' in src
+
 
 if __name__ == "__main__":     # 맨 끝에 둔다 — 중간에 두면 그 아래 시험은 스크립트 실행(CI)에서 빠진다(2026-12-16: 아래 시험이 빠져 있었음)
     import inspect

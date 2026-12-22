@@ -551,6 +551,37 @@ def test_s9_templates():
     assert os.path.exists(os.path.join(ROOT, "docs", "S9_GraphRAG질의AI답변_실행가이드.docx"))
     g = open(os.path.join(ROOT, "docs", "src", "S9_GraphRAG질의AI답변_실행가이드.md"), encoding="utf-8").read()
     assert "판단 원칙 --- 핵심" in g and "45개" in g and "| G1 |" in g and "| F8 |" in g
+    tv = yaml.safe_load(open(os.path.join(T, "company_values_양식.yaml"), encoding="utf-8"))      # PB-008: 회사 값 양식 = IMPIX 회사 값 키
+    iv = yaml.safe_load(open(os.path.join(ROOT, "mapping", "impix", "s9", "company_values.yaml"), encoding="utf-8"))
+    assert set(tv) == set(iv) and set(tv["prompt"]) == set(iv["prompt"]) and set(tv["ontology"]) == set(iv["ontology"])
+    assert tp["chat"]["pipeline"]["aux_prompt"] is True and tp["chat"]["pipeline"]["aux_checks"] is True   # 원칙 F8: 기본 켬(분리만, 동작 변화 없음)
+
+
+def test_g1_no_new_company_values():
+    """원칙 G1·PB-008: services/·tools/ 코드에 회사 값(IMPIX 이름·코드)이 새로 들어오지 않는다 — 파일별 출현 수가 기준선을 넘으면 실패.
+    줄었으면 기준선(tests/fixtures/g1_company_values_baseline.json)도 줄인다. 회사 값은 mapping/<기업>/(계획·회사 값 파일)에."""
+    import glob
+    import json
+    import re
+    b = json.load(open(os.path.join(ROOT, "tests", "fixtures", "g1_company_values_baseline.json"), encoding="utf-8"))
+    pat = re.compile(b["pattern"], re.I)
+    now = {}
+    for f in sorted(glob.glob(os.path.join(ROOT, "services", "**", "*.py"), recursive=True)
+                    + glob.glob(os.path.join(ROOT, "tools", "**", "*.py"), recursive=True)):
+        r = os.path.relpath(f, ROOT).replace(os.sep, "/")
+        if r.startswith("tools/sim/"):                         # 가상기업 데이터 생성기 — 회사 전용이 맞다
+            continue
+        n = len(pat.findall(open(f, encoding="utf-8").read()))
+        if n:
+            now[r] = n
+    more = {f: f"{b['counts'].get(f, 0)}→{n}" for f, n in now.items() if n > b["counts"].get(f, 0)}
+    assert not more, f"코드에 회사 값이 늘었다(원칙 G1 — mapping/<기업>/로 옮긴다): {more}"
+    less = {f: f"{n}→{now.get(f, 0)}" for f, n in b["counts"].items() if now.get(f, 0) < n}
+    assert not less, f"회사 값이 줄었다 — 기준선도 줄인다(되돌아가지 않게): {less}"
+    src = open(os.path.join(ROOT, "services", "ksxchat", "ksxchat", "pipeline.py"), encoding="utf-8").read()
+    tpl = src.split('SYSTEM = """', 1)[1].split('"""', 1)[0]
+    for t in ("A400", "P300", "LKT-01", "R-020", "QM05", "IMP1", "W300", "EQ-003-01", "'P1'"):   # PB-008: 지시문 틀은 회사 값을 갖지 않는다
+        assert t not in tpl, t
 
 
 def test_s8_full_compare():
