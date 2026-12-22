@@ -1967,6 +1967,22 @@ def test_pb008_env_switches(monkeypatch=None):
     assert '"aux_prompt"' in src and '"aux_checks"' in src
 
 
+def test_decision117_group_sums_and_isolation_judge():
+    """결정 #117(PB-008 측정 2026-12-22): ① 설비별 결과를 공정별로 묶은 합(532분)은 근거 값 — 맞는 초안을 막지 않는다(E5).
+    ② 격리 세트(blocked·scoped)는 판정 모델이 보지 않는다 — 금지 값 0 + 범위 안내가 정답(세트 정의)."""
+    from ksxchat.judge import needs_judge
+    rows = [{"OperationID": "P100", "EquipmentID": e, "down_cnt": c, "down_min": m}
+            for e, c, m in (("DCM-01", 1, 85.0), ("DCM-02", 4, 278.0), ("DCM-03", 2, 106.0), ("DCM-04", 1, 63.0))] + \
+           [{"OperationID": "P300", "EquipmentID": "WSH-01", "down_cnt": 3, "down_min": 193.0}]
+    d = check.derived_numbers(rows)
+    assert 532.0 in d and 8.0 in d                     # P100 정지 532분·8건(설비 4행의 합)
+    src = [{"n": 1, "server": "ksx-ledger", "tool": "sql_query", "rows": rows, "error": None}]
+    assert check.check("P100 공정 고장은 8건, 정지 532분입니다[R1].", src, "공정별로 고장이 몇 번 났어?")["ok"]
+    assert not check.check("P100 공정 고장은 9건, 정지 610분입니다[R1].", src, "공정별로 고장이 몇 번 났어?")["ok"]   # 없는 값은 그대로 막음
+    assert not needs_judge({"id": "ISO-12", "expect": "blocked", "kind": "table"}, [])
+    assert not needs_judge({"id": "ISO-04", "expect": "scoped", "kind": "table", "rubric": ["x"]}, [{"a": 1}])
+    assert needs_judge({"id": "D-SC04-19", "expect": "abstain", "kind": "text"}, [])
+
 if __name__ == "__main__":     # 맨 끝에 둔다 — 중간에 두면 그 아래 시험은 스크립트 실행(CI)에서 빠진다(2026-12-16: 아래 시험이 빠져 있었음)
     import inspect
     import pathlib
