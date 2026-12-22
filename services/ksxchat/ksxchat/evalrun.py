@@ -466,8 +466,8 @@ def measure_env(cc, before: dict | None = None) -> dict:
     from urllib.parse import urlparse
     omit = tuple(getattr(cc.llm, "omit", ()) or ())
     env = {"ground": bool(getattr(cc.settings, "ground", False)), "prefetch": bool(getattr(cc.settings, "prefetch", False)),
-           "aux_prompt": bool(getattr(cc.settings, "aux_prompt", True)),          # 원칙 F8: 소형 모델 보조 층 적용 여부(PB-008)
-           "aux_checks": bool(getattr(cc.settings, "aux_checks", True)),
+           "aux_prompt": bool(getattr(cc.settings, "aux_prompt", False)),          # 원칙 F8: 소형 모델 보조 층 적용 여부(PB-008)
+           "aux_checks": bool(getattr(cc.settings, "aux_checks", False)),
            "temperature": None if "temperature" in omit else cc.llm.temperature,   # 결정 #80: 보내지 않으면 공급사 기본값
            "endpoint": urlparse(cc.llm.url).hostname, "served": getattr(cc.llm, "model", None),
            "budget": {k: getattr(cc.settings, k, None) for k in ("max_steps", "max_error_steps", "max_same_tool", "max_rows",

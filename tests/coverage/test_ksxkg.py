@@ -554,7 +554,7 @@ def test_s9_templates():
     tv = yaml.safe_load(open(os.path.join(T, "company_values_양식.yaml"), encoding="utf-8"))      # PB-008: 회사 값 양식 = IMPIX 회사 값 키
     iv = yaml.safe_load(open(os.path.join(ROOT, "mapping", "impix", "s9", "company_values.yaml"), encoding="utf-8"))
     assert set(tv) == set(iv) and set(tv["prompt"]) == set(iv["prompt"]) and set(tv["ontology"]) == set(iv["ontology"])
-    assert tp["chat"]["pipeline"]["aux_prompt"] is True and tp["chat"]["pipeline"]["aux_checks"] is True   # 원칙 F8: 기본 켬(분리만, 동작 변화 없음)
+    assert tp["chat"]["pipeline"]["aux_prompt"] is False and tp["chat"]["pipeline"]["aux_checks"] is False   # 결정 #119(F8): 보조 층은 공통에서 뺌
 
 
 def test_g1_no_new_company_values():

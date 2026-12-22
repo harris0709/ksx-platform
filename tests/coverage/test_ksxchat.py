@@ -13,10 +13,13 @@ from ksxchat.hub import fn_name, openai_tools, split_fn  # noqa: E402
 
 
 def _impix_settings():
-    """IMPIX 계획의 대화 설정(회사 값·KPI 카탈로그 포함 — PB-008 뒤 Settings() 기본에는 회사 값이 없다)."""
+    """IMPIX 계획의 대화 설정(회사 값·KPI 카탈로그 포함 — PB-008 뒤 Settings() 기본에는 회사 값이 없다).
+    보조 층(③)은 켠다 — 공통에서 뺐지만(결정 #119) 소형 모델용 층으로 보관하므로 그 문구·검사도 계속 시험한다."""
     import yaml as _y
     from ksxchat.pipeline import Settings
-    return Settings.from_plan(_y.safe_load(open(os.path.join(ROOT, "mapping", "impix", "s9_plan.yaml"), encoding="utf-8")))
+    s = Settings.from_plan(_y.safe_load(open(os.path.join(ROOT, "mapping", "impix", "s9_plan.yaml"), encoding="utf-8")))
+    s.aux_prompt = s.aux_checks = True
+    return s
 
 
 def _company_text() -> str:
@@ -1212,7 +1215,7 @@ def test_decision76_measure_env_recorded():
     from ksxchat.evalrun import measure_env
     cc = SimpleNamespace(settings=SimpleNamespace(ground=True, prefetch=False), llm=SimpleNamespace(url="http://127.0.0.1:9/v1", temperature=0.0))
     assert measure_env(cc) == {"ground": True, "prefetch": False, "temperature": 0.0, "server": None,
-                               "aux_prompt": True, "aux_checks": True,      # PB-008·원칙 F8: 보조 층 적용 여부(기본 켬)
+                               "aux_prompt": False, "aux_checks": False,    # PB-008·원칙 F8: 보조 층 적용 여부(결정 #119 기본 끔)
                                "endpoint": "127.0.0.1", "served": None,     # #80: 주소·모델 ID도 남김
                                "budget": {k: None for k in ("max_steps", "max_error_steps", "max_same_tool", "max_rows",
                                                             "max_chars", "max_context_chars")}}   # #98: 한도도 남김
@@ -1911,13 +1914,13 @@ def test_pb008_prompt_same_as_before():
     """PB-008 2단계(분리, 동작 변화 없음): 틀 + IMPIX 회사 값 + 보조 층 켬 = 분리 전 지시문과 한 글자도 같다(결정 #116)."""
     for plants, name in ((["P1"], "p1"), (["P1", "P2"], "p1p2")):
         gold = open(os.path.join(ROOT, "tests", "fixtures", f"s9_system_impix_{name}.txt"), encoding="utf-8").read()
-        assert _pb008_pipeline(plants).system(["ItemMaster(품목)", "값 Lot:L1(x)"], "사전줄", "") == gold, name
+        assert _pb008_pipeline(plants, aux_prompt=True).system(["ItemMaster(품목)", "값 Lot:L1(x)"], "사전줄", "") == gold, name
 
 
 def test_pb008_aux_layer_off():
     """원칙 F8: 보조 층(③)을 끄면 그 부분만 빠지고, 공통 규칙과 회사 정의(①)는 남는다. 표시·빈 자리가 남지 않는다."""
-    on = _pb008_pipeline(["P1"]).system([], "", "")
-    off = _pb008_pipeline(["P1"], aux_prompt=False).system([], "", "")
+    on = _pb008_pipeline(["P1"], aux_prompt=True).system([], "", "")
+    off = _pb008_pipeline(["P1"]).system([], "", "")                       # 결정 #119: IMPIX 계획 기본은 끔
     assert "[[aux" not in on + off and "{" not in off and len(off) < len(on)
     for t in ("천 단위 구분은 쉼표", "SELECT DISTINCT로 먼저", "같은 호출을 되풀이하지", "숫자+단위", "검증결과코드별", "많아야 두 번",
               "항상 전 등급을 돌려준다", "양품 잔량(= 양품수량 − 출고수량)"):
@@ -1956,11 +1959,11 @@ def test_pb008_env_switches(monkeypatch=None):
     import yaml as _y
     from ksxchat.pipeline import Settings
     raw = _y.safe_load(open(os.path.join(ROOT, "mapping", "impix", "s9_plan.yaml"), encoding="utf-8"))
-    assert Settings.from_plan(raw).aux_prompt and Settings.from_plan(raw).aux_checks
-    os.environ["KSX_AUX_PROMPT"], os.environ["KSX_AUX_CHECKS"] = "0", "off"
+    assert not Settings.from_plan(raw).aux_prompt and not Settings.from_plan(raw).aux_checks   # 결정 #119: 기본 끔
+    os.environ["KSX_AUX_PROMPT"], os.environ["KSX_AUX_CHECKS"] = "1", "on"
     try:
         s = Settings.from_plan(raw)
-        assert not s.aux_prompt and not s.aux_checks
+        assert s.aux_prompt and s.aux_checks
     finally:
         del os.environ["KSX_AUX_PROMPT"], os.environ["KSX_AUX_CHECKS"]
     src = open(os.path.join(ROOT, "services", "ksxchat", "ksxchat", "evalrun.py"), encoding="utf-8").read()
