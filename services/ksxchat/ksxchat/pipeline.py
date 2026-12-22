@@ -111,8 +111,8 @@ class Settings:
     max_context_chars: int = 24000    # 도구 결과 합계 — 넘으면 오래된 결과부터 줄인다(모델 문맥 16k~32k 토큰)
     kpi_catalog: str = ""             # 회사 KPI 카탈로그(S1) — 계획 chat.pipeline에서(원칙 G1: 코드에 회사 경로를 두지 않는다)
     company_values: str = ""          # 회사 값 파일(mapping/<기업>/s9/company_values.yaml) — 지시문의 회사 정의·값(PB-008)
-    aux_prompt: bool = True           # 소형 모델 보조 층(③) — 지시문의 [[aux]] 부분. KSX_AUX_PROMPT=0이면 뺌(원칙 F8, 측정에 기록)
-    aux_checks: bool = True           # 소형 모델 보조 층(③) — 검사의 원인·조치 문장(F4)·정의 관점(F5) 강제. KSX_AUX_CHECKS=0이면 끔
+    aux_prompt: bool = False          # 소형 모델 보조 층(③) — 지시문의 [[aux]] 부분. 기본 끔(결정 #119, 원칙 F8), KSX_AUX_PROMPT=1이면 켬(측정에 기록)
+    aux_checks: bool = False          # 소형 모델 보조 층(③) — 검사의 원인·조치 문장(F4)·정의 관점(F5) 강제. 기본 끔(결정 #119), KSX_AUX_CHECKS=1이면 켬
     dictionary: bool = True           # 질문 해석: 관련 명사의 원장 테이블·열(한글)·코드 값(원천 대응)·연결 키를 지시에(스키마 연결)
     dict_nouns: int = 3
     dict_chars: int = 7000
