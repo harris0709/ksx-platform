@@ -87,7 +87,7 @@ def test_menu_by_role():
         for it in g["items"]:
             assert set(it) == {"id", "label", "icon", "path", "ready", "description"}   # 단계 번호(P2…)는 일반 사용자에게 내지 않음
     ready = {i["id"]: i["ready"] for g in pm["menu"] for i in g["items"]}
-    assert ready["overview"] and ready["system"] and ready["agent"] and ready["kpi"] and not ready["explore"] and not ready["pipeline"]
+    assert ready["overview"] and ready["system"] and ready["agent"] and ready["kpi"] and ready["explore"] and not ready["quality"] and not ready["pipeline"]
 
 
 def test_menu_unique_and_phased():
