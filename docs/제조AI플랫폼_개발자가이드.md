@@ -73,7 +73,20 @@ python tests/coverage/test_platform.py   # 회귀 시험
 
 환경 변수: `KSX_KC_PUBLIC`(브라우저가 보는 Keycloak) · `KSX_KC_INTERNAL`(서명 키를 받을 주소) · `KSX_REALM` · `PLATFORM_CLIENT` · `PLATFORM_WEB` · `PLATFORM_MENU` · `KSX_ENTERPRISE` — 자세한 뜻은 `config.py` 머리말.
 
-## 5. 규칙
+## 5. 문제 해결
+
+**로그인 후 "연결할 수 없습니다 · Failed to fetch"** — 브라우저가 Keycloak 토큰 주소(:8180)를 부를 때 CORS로 막힌 것이다. `ksx-portal` 클라이언트의 웹 출처(webOrigins)에 콘솔 주소(`http://localhost:8088`, 개발 모드 `http://localhost:5173`)가 있어야 한다. 돌아올 주소가 `http://localhost:*`처럼 와일드카드이면 `+`(돌아올 주소에서 출처를 자동으로 만듦)가 출처를 만들지 못한다.
+- 새 설치: `realm-ksx.json`에 반영되어 있음.
+- 이미 realm을 가져온 Keycloak(realm 가져오기는 처음 기동할 때 한 번만): 실행 중인 Keycloak에 직접 고친다.
+
+```bash
+cd infra/docker-compose
+MSYS_NO_PATHCONV=1 docker compose exec keycloak bash -c 'K=/opt/keycloak/bin/kcadm.sh; $K config credentials --server http://localhost:8080 --realm master --user "$KC_BOOTSTRAP_ADMIN_USERNAME" --password "$KC_BOOTSTRAP_ADMIN_PASSWORD" >/dev/null && ID=$($K get clients -r ksx -q clientId=ksx-portal --fields id --format csv --noquotes) && $K update clients/$ID -r ksx -s "webOrigins=[\"http://localhost:8088\",\"http://localhost:5173\"]" && $K get clients/$ID -r ksx --fields clientId,webOrigins'
+```
+
+- 서버 이름(예: `http://<서버>:8088`)으로 접속하면 그 주소도 webOrigins·돌아올 주소에 넣는다(P8 설치 패키지에서 자동화).
+
+## 6. 규칙
 
 - **G1**: 플랫폼 코드·메뉴에 특정 기업 값을 두지 않는다(시험 `test_g1_no_company_values`). 기업 값은 `mapping/<기업>/`·`.env`에.
 - 권한은 Keycloak realm 역할로. 관리 그룹은 `admin_roles` 중 하나가 있어야 보이고, 항목별 `roles`로 다시 거른다. 서버 API도 같은 규칙으로 막는다(화면에서 숨기는 것만으로 끝내지 않음).
