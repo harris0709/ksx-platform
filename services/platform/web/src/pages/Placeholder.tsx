@@ -4,6 +4,7 @@ import { Icon } from "@/components/Icon";
 import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
 import type { MenuItem } from "@/lib/api";
+import { soonTip } from "@/lib/utils";
 
 // 아직 구현 단계가 오지 않은 메뉴 — 무엇이 들어올지(설계안 3·9·10절)를 보여 준다.
 export function Placeholder({ item }: { item: MenuItem }) {
@@ -17,7 +18,7 @@ export function Placeholder({ item }: { item: MenuItem }) {
         <div className="text-2xl font-bold">{item.label}</div>
         <p className="text-muted-fg">{item.description}</p>
         <Badge tone="warn" className="gap-1.5">
-          <Hammer className="size-3.5" /> 준비 중 · {item.phase} 단계에서 구현
+          <Hammer className="size-3.5" /> 준비 중 · {soonTip(item.phase)}
         </Badge>
       </motion.div>
     </Card>

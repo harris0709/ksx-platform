@@ -32,8 +32,16 @@ def menu_for(menu: dict, roles: list[str]) -> tuple[list[dict], bool]:
     for g in menu.get("groups", []):
         if g.get("admin") and not admin:
             continue
-        items = [{k: it.get(k, "") for k in ("id", "label", "icon", "path", "phase", "description")}
-                 for it in g.get("items", []) if not it.get("roles") or have & set(it["roles"])]
+        released = set(menu.get("released_phases", []))
+        items = []
+        for it in g.get("items", []):
+            if it.get("roles") and not have & set(it["roles"]):
+                continue
+            row = {k: it.get(k, "") for k in ("id", "label", "icon", "path", "description")}
+            row["ready"] = it.get("phase") in released
+            if admin:                      # 개발 단계 번호는 관리 역할에게만
+                row["phase"] = it.get("phase", "")
+            items.append(row)
         if items:
             out.append({"id": g["id"], "label": g["label"], "items": items})
     return out, admin

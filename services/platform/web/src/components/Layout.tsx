@@ -5,14 +5,12 @@ import { useState, type ReactNode } from "react";
 import { NavLink, useLocation } from "react-router-dom";
 import { logout } from "@/lib/auth";
 import { useSession } from "@/lib/session";
-import { cn } from "@/lib/utils";
+import { cn, soonTip } from "@/lib/utils";
 import { Icon } from "./Icon";
 import { Logo } from "./Logo";
 import { ThemeToggle } from "./ThemeToggle";
 import { Badge } from "./ui/badge";
 import { Button } from "./ui/button";
-
-const READY_PHASE = "P1";
 
 export function Layout({ children }: { children: ReactNode }) {
   const s = useSession();
@@ -55,7 +53,11 @@ export function Layout({ children }: { children: ReactNode }) {
                     )}
                     <Icon name={it.icon} className={cn("relative size-[18px] shrink-0", isActive && "text-brand-500")} />
                     {!collapsed && <span className="relative flex-1 truncate">{it.label}</span>}
-                    {!collapsed && it.phase !== READY_PHASE && <span className="relative text-[10px] text-muted-fg/70">{it.phase}</span>}
+                    {!collapsed && !it.ready && (
+                      <span className="relative rounded-full bg-muted px-1.5 py-0.5 text-[10px] text-muted-fg" title={soonTip(it.phase)}>
+                        준비 중
+                      </span>
+                    )}
                   </>
                 )}
               </NavLink>

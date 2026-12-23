@@ -14,7 +14,8 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
   return (await r.json()) as T;
 }
 
-export type MenuItem = { id: string; label: string; icon: string; path: string; phase: string; description: string };
+// ready=false 는 '준비 중' 화면. phase(개발 단계 번호)는 관리 역할에게만 온다.
+export type MenuItem = { id: string; label: string; icon: string; path: string; ready: boolean; phase?: string; description: string };
 export type MenuGroup = { id: string; label: string; items: MenuItem[] };
 export type Me = {
   name: string;
