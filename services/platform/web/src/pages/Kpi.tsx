@@ -85,6 +85,9 @@ export function Kpi() {
       </Card>
     );
 
+  if (!list.length)
+    return <Card className="p-6 text-sm text-muted-fg">KPI 카탈로그가 비어 있습니다 — S1 KPI 정의서(kpi_catalog)를 확인하세요.</Card>;
+
   return (
     <div className="flex flex-col gap-4">
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">

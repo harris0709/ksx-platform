@@ -6,7 +6,7 @@
   GET /api/services 서비스 상태 (토큰 + 관리 역할)
   POST /api/tool    {server, tool, args} → 대화 서버 /tool (콘솔 화면 데이터, P2) — 사용자 토큰을 그대로 넘김
   POST /api/chat    {question, history} → 대화 서버 /chat 스트리밍(SSE) 그대로 (AI 에이전트, P2)
-  GET  /api/kpis    KPI 카탈로그(id·이름) — get_kpi의 unknown_kpi 응답에 실린 목록(산식은 도구만 안다)
+  GET  /api/kpis    KPI 카탈로그(id·이름) — 카탈로그에 없는 ID(ZZ99)로 get_kpi → unknown_kpi 응답에 실린 목록(산식은 도구만 안다)
   그 밖          web/dist 의 SPA(없는 경로는 index.html — 화면 라우터가 처리)
 
 범위(기업·사업장·공장)는 토큰 클레임에서만 정한다. 화면이 보낸 값으로 범위를 바꾸지 않는다(구현안내서 12.2).
@@ -116,10 +116,12 @@ def build(cfg: Config, verifier: Verifier | None = None, probe=None) -> Starlett
         auth = bearer(request)
         if not auth:
             return JSONResponse({"error": "로그인이 필요합니다"}, status_code=401)
-        code, js = await call_tool(auth, {"server": "ksx-kpi", "tool": "get_kpi", "args": {"kpi": "?"}})
+        code, js = await call_tool(auth, {"server": "ksx-kpi", "tool": "get_kpi", "args": {"kpi": "ZZ99"}})   # 형식(영문 2+숫자 2)은 맞고 카탈로그에는 없는 ID
         if code != 200:
             return JSONResponse(js, status_code=code)
         err = (js.get("result") or {}).get("error") or {}
+        if err.get("code") != "unknown_kpi":
+            return JSONResponse({"error": f"KPI 카탈로그를 읽지 못했습니다: {err.get('message') or err.get('code') or '응답 형식'}"}, status_code=502)
         items = []
         for a in err.get("available") or []:
             kid, _, name = str(a).partition(" ")

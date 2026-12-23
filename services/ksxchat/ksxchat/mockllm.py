@@ -5,7 +5,7 @@
 규칙(정해진 대본):
   · 사용자 질문 턴 + 도구 목록이 있으면 → 도구 하나를 부른다
       SOP·조항·문서·절차 → docs.search_docs(query=질문) · 그 밖 → ontology.find_inferred_events(limit=5)
-  · 도구 결과가 돌아온 턴 → 숫자 없이 근거 번호만 붙인 짧은 답(모의 답이라는 표시 포함)
+  · 도구 결과가 이미 있는 턴(대화 서버가 도구 결과 뒤에 '이제 답하라'는 사용자 메시지를 붙여도) → 숫자 없이 근거 번호만 붙인 짧은 답
 답에 숫자를 만들지 않는다 — 대화 서버의 점검(숫자 근거)이 모의 답 때문에 다시 묻지 않게.
 """
 from __future__ import annotations
@@ -32,9 +32,8 @@ def _pick(tools: list[dict], question: str) -> tuple[str, dict] | None:
 def reply(body: dict) -> dict:
     """요청 → assistant 메시지(content 또는 tool_calls)."""
     msgs = body.get("messages") or []
-    last = msgs[-1] if msgs else {}
-    if last.get("role") == "tool":
-        n = sum(1 for m in msgs if m.get("role") == "tool")
+    n = sum(1 for m in msgs if m.get("role") == "tool")
+    if n:
         refs = "".join(f"[R{i}]" for i in range(1, n + 1))
         return {"role": "assistant", "content": f"도구 결과를 확인했습니다 {refs}. 자세한 값은 오른쪽 근거에서 펼쳐 볼 수 있습니다. "
                                                  "(모의 LLM 답 — 실제 모델이 아닙니다)"}

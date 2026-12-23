@@ -156,7 +156,7 @@ def test_p2_proxy_to_chat_server():
     async def tool(req):
         b = await req.json()
         seen.append((req.headers.get("authorization"), b))
-        if b["tool"] == "get_kpi" and b["args"].get("kpi") == "?":
+        if b["tool"] == "get_kpi" and b["args"].get("kpi") == "ZZ99":
             return J({"result": {"error": {"code": "unknown_kpi", "message": "x", "available": ["K01 생산량 달성률", "K02 불량률"]}}})
         return J({"server": b["server"], "tool": b["tool"], "ms": 3, "result": {"rows": [{"a": 1}]}})
 
