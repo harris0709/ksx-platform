@@ -87,7 +87,7 @@ def test_menu_by_role():
         for it in g["items"]:
             assert set(it) == {"id", "label", "icon", "path", "ready", "description"}   # 단계 번호(P2…)는 일반 사용자에게 내지 않음
     ready = {i["id"]: i["ready"] for g in pm["menu"] for i in g["items"]}
-    assert ready["overview"] and ready["system"] and ready["agent"] and ready["kpi"] and ready["explore"] and not ready["quality"] and not ready["pipeline"]
+    assert ready["overview"] and ready["system"] and ready["agent"] and ready["kpi"] and ready["explore"] and ready["quality"] and not ready["docs"] and not ready["pipeline"]
 
 
 def test_menu_unique_and_phased():
@@ -167,7 +167,10 @@ def test_p2_proxy_to_chat_server():
             yield 'data: {"type": "delta", "text": "안녕"}\n\n'
             yield 'data: {"type": "final", "answer": "안녕", "verified": true}\n\n'
         return S(gen(), media_type="text/event-stream")
-    fake = Starlette(routes=[Route("/tool", tool, methods=["POST"]), Route("/chat", chat, methods=["POST"]), Route("/kpi_catalog", kpi_catalog)])
+    async def quality(req):
+        seen.append((req.headers.get("authorization"), "quality"))
+        return J({"cleansing": [{"rule_id": "R01", "n": 3}], "shacl": []})
+    fake = Starlette(routes=[Route("/quality", quality), Route("/tool", tool, methods=["POST"]), Route("/chat", chat, methods=["POST"]), Route("/kpi_catalog", kpi_catalog)])
     import socket
     sk = socket.socket(); sk.bind(("127.0.0.1", 0)); port = sk.getsockname()[1]; sk.close()
     server = uvicorn.Server(uvicorn.Config(fake, host="127.0.0.1", port=port, log_level="error"))
@@ -184,6 +187,8 @@ def test_p2_proxy_to_chat_server():
         r = c.post("/api/tool", json={"server": "ksx-kpi", "tool": "get_kpi", "args": {"kpi": "K01"}}, headers=h).json()
         assert r["result"]["rows"] == [{"a": 1}] and seen[-1][0] == h["Authorization"]
         assert c.get("/api/kpis", headers=h).json()["kpis"][0]["headline"] == "전체" and seen[-1] == (h["Authorization"], "catalog")
+        assert c.get("/api/quality").status_code == 401
+        assert c.get("/api/quality", headers=h).json()["cleansing"][0]["rule_id"] == "R01" and seen[-1] == (h["Authorization"], "quality")
         body = c.post("/api/chat", json={"question": "q"}, headers=h).text
         assert '"type": "delta"' in body and '"type": "final"' in body
     finally:

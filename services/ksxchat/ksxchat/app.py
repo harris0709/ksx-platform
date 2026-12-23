@@ -3,6 +3,7 @@
   GET  /          대화 화면(로그인: Keycloak ksx-portal, PKCE)
   GET  /config    화면 설정(Keycloak 주소·realm·클라이언트, 모델, 기준 시각)
   POST /chat      {question, history?} + Authorization: Bearer <토큰> → SSE 사건 흐름
+  GET  /quality   데이터 품질 요약(S3 정제 기록·S6 SHACL) + 토큰 — 콘솔 데이터 품질 화면(P2)
   POST /tool      {server, tool, args} + 토큰 → 도구 결과(콘솔 화면용, 읽기 도구 허용 목록만 — 플랫폼 P2)
   GET  /kpi_catalog + 토큰 → KPI 카탈로그 메타(이름·단위·주기·방향·목표·대표값·차원 — 값·산식 SQL 없음, 콘솔 KPI 화면)
   GET  /health
@@ -142,6 +143,45 @@ def build(cc: ChatConfig, verifier: Verifier | None = None) -> Starlette:
         except Exception as e:  # noqa: BLE001 — 설정·파일 문제는 화면에 이유로
             return JSONResponse({"error": f"KPI 카탈로그를 읽지 못했습니다: {type(e).__name__}: {str(e)[:200]}"}, status_code=500)
 
+    async def quality(req: Request):
+        """데이터 품질 화면(P2) — S3 정제 기록 요약(audit.cleansing_history 뷰: 마지막 게시·범위 필터) +
+        S6 SHACL 검증 요약(audit.shacl_result 최근 실행, 대상 그래프가 허용 그래프인 것만). 조회 계정·세션 범위로만 읽는다."""
+        auth = req.headers.get("authorization", "")
+        if not auth.lower().startswith("bearer "):
+            return JSONResponse({"error": "로그인이 필요합니다"}, status_code=401)
+        try:
+            claims = await asyncio.to_thread(ver.verify, auth.split(None, 1)[1])
+        except AuthError as e:
+            return JSONResponse({"error": str(e)}, status_code=401)
+
+        def summary():
+            from ksxmcp import core, ledger
+            ctx = core.load(cc.plan, cc.repo, claims)
+            notes = ledger.rule_notes(ctx)
+            cl = core.ledger_rows(ctx, "select rule_id, issue_id, action, split_part(model, '_', 1) as noun, model, count(*) as n, "
+                                       "to_char(max(logged_at), 'YYYY-MM-DD HH24:MI') as logged_at, max(run_id::text) as run_id "
+                                       "from audit.cleansing_history group by 1, 2, 3, 4, 5 order by n desc, rule_id")
+            for r in cl:
+                n = notes.get(r["rule_id"], {})
+                r.update(note=n.get("note", ""), decision=n.get("decision", ""), issue=n.get("issue") or r.get("issue_id"))
+            sh = core.ledger_rows(ctx, "with last as (select run_id from audit.shacl_result where mode = 'data' order by logged_at desc limit 1) "
+                                       "select graph, shape, class, dimension, severity, count(*) as n, min(message) as message, "
+                                       "to_char(max(logged_at), 'YYYY-MM-DD HH24:MI') as logged_at "
+                                       "from audit.shacl_result where mode = 'data' and run_id in (select run_id from last) "
+                                       "group by 1, 2, 3, 4, 5 order by n desc")
+            allowed = set(ctx.scope.graphs)
+            sh = [r for r in sh if not r.get("graph") or r["graph"] in allowed]          # 범위 밖 공장 그래프의 결과는 빼고
+            short = lambda v: (v or "").rsplit("#", 1)[-1].rsplit("/", 1)[-1]          # noqa: E731
+            for r in sh:
+                r.update(shape=short(r["shape"]), cls=short(r.pop("class", "")), graph=(r.get("graph") or "").split("/graph/", 1)[-1])
+            return {"cleansing": cl, "shacl": sh,
+                    "shacl_note": "최근 S6 검증(ksxkg validate) 결과 — 결과가 없으면 위반·경고 0건이거나 아직 검증하지 않음",
+                    "cleansing_note": "마지막 적재(S3 게시)의 격리·보정·중복 제거 기록 — 원장에는 보정된 값만 있다"}
+        try:
+            return JSONResponse(await asyncio.to_thread(summary))
+        except Exception as e:  # noqa: BLE001
+            return JSONResponse({"error": f"품질 요약을 읽지 못했습니다: {type(e).__name__}: {str(e)[:200]}"}, status_code=500)
+
     async def chat(req: Request):
         auth = req.headers.get("authorization", "")
         if not auth.lower().startswith("bearer "):
@@ -165,5 +205,5 @@ def build(cc: ChatConfig, verifier: Verifier | None = None) -> Starlette:
         return StreamingResponse(gen(), media_type="text/event-stream", headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 
     return Starlette(routes=[Route("/", index), Route("/config", config), Route("/health", health),
-                             Route("/chat", chat, methods=["POST"]), Route("/tool", tool, methods=["POST"]), Route("/kpi_catalog", kpi_catalog),
+                             Route("/chat", chat, methods=["POST"]), Route("/tool", tool, methods=["POST"]), Route("/kpi_catalog", kpi_catalog), Route("/quality", quality),
                              Route("/auth/token", token, methods=["POST"])])

@@ -2034,6 +2034,28 @@ def test_platform_p2_tool_endpoint_and_mockllm():
         k = {x["id"]: x for x in cat["kpis"]}
         assert cat["months"] and k["PR02"]["headline"] == "합계" and k["PR01"]["daily"] and not k["EQ08"]["headline"]
         assert "result" not in k["PR01"] and "formula" not in k["PR01"]            # 값·산식 SQL은 내지 않음(메타만)
+        # 데이터 품질 요약(/quality): 정제 기록 + SHACL — 범위 밖 그래프의 SHACL 결과는 뺀다
+        from ksxmcp import core as K, ledger as L
+        saved = (K.load, K.ledger_rows, L.rule_notes)
+        g_ok, g_no = "http://x/graph/data/S1/A1", "http://x/graph/data/S1/A9"
+        K.load = lambda plan, repo, cl: types.SimpleNamespace(scope=types.SimpleNamespace(graphs=frozenset({g_ok})))
+        L.rule_notes = lambda ctx: {"R01": {"issue": "Q001", "note": "중복 품목", "decision": "최근 행 유지"}}
+
+        def fake_rows(ctx, sql, **kw):
+            if "cleansing_history" in sql:
+                return [{"rule_id": "R01", "issue_id": "Q001", "action": "dedupe", "noun": "ItemMaster", "model": "ItemMaster", "n": 3,
+                         "logged_at": "2026-10-20 17:00", "run_id": "r"}]
+            return [{"graph": g_ok, "shape": "http://x/q#S1", "class": "http://x/ksx#Lot", "dimension": "값", "severity": "Violation", "n": 2, "message": "m", "logged_at": "t"},
+                    {"graph": g_no, "shape": "http://x/q#S2", "class": "http://x/ksx#Lot", "dimension": "값", "severity": "Violation", "n": 5, "message": "m", "logged_at": "t"}]
+        K.ledger_rows = fake_rows
+        try:
+            assert c.get("/quality").status_code == 401
+            qj = c.get("/quality", headers=h).json()
+            assert qj["cleansing"][0]["note"] == "중복 품목" and qj["cleansing"][0]["decision"] == "최근 행 유지"
+            assert [r["n"] for r in qj["shacl"]] == [2] and qj["shacl"][0]["shape"] == "S1" and qj["shacl"][0]["cls"] == "Lot"
+            assert qj["shacl"][0]["graph"] == "data/S1/A1"
+        finally:
+            K.load, K.ledger_rows, L.rule_notes = saved
     finally:
         A.LocalHub = old
     # 모의 LLM: 질문 → 도구 호출, 도구 결과 → 숫자 없는 답
