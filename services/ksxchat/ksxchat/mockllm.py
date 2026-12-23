@@ -35,7 +35,9 @@ def reply(body: dict) -> dict:
     n = sum(1 for m in msgs if m.get("role") == "tool")
     if n:
         refs = "".join(f"[R{i}]" for i in range(1, n + 1))
-        return {"role": "assistant", "content": f"도구 결과를 확인했습니다 {refs}. 자세한 값은 오른쪽 근거에서 펼쳐 볼 수 있습니다. "
+        cut = any('"truncated": true' in str(m.get("content")) for m in msgs if m.get("role") == "tool")
+        part = " 조회 결과의 일부만 확인했습니다(행이 더 있음)." if cut else ""    # 잘린 결과를 인용하면 일부임을 밝힌다(점검 규칙)
+        return {"role": "assistant", "content": f"도구 결과를 확인했습니다 {refs}.{part} 자세한 값은 오른쪽 근거에서 펼쳐 볼 수 있습니다. "
                                                  "(모의 LLM 답 — 실제 모델이 아닙니다)"}
     q = ""
     for m in reversed(msgs):

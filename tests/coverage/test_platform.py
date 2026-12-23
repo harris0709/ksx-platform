@@ -156,16 +156,18 @@ def test_p2_proxy_to_chat_server():
     async def tool(req):
         b = await req.json()
         seen.append((req.headers.get("authorization"), b))
-        if b["tool"] == "get_kpi" and b["args"].get("kpi") == "ZZ99":
-            return J({"result": {"error": {"code": "unknown_kpi", "message": "x", "available": ["K01 생산량 달성률", "K02 불량률"]}}})
         return J({"server": b["server"], "tool": b["tool"], "ms": 3, "result": {"rows": [{"a": 1}]}})
+
+    async def kpi_catalog(req):
+        seen.append((req.headers.get("authorization"), "catalog"))
+        return J({"months": ["2026-09"], "kpis": [{"id": "K01", "name": "생산량 달성률", "headline": "전체"}]})
 
     async def chat(req):
         async def gen():
             yield 'data: {"type": "delta", "text": "안녕"}\n\n'
             yield 'data: {"type": "final", "answer": "안녕", "verified": true}\n\n'
         return S(gen(), media_type="text/event-stream")
-    fake = Starlette(routes=[Route("/tool", tool, methods=["POST"]), Route("/chat", chat, methods=["POST"])])
+    fake = Starlette(routes=[Route("/tool", tool, methods=["POST"]), Route("/chat", chat, methods=["POST"]), Route("/kpi_catalog", kpi_catalog)])
     import socket
     sk = socket.socket(); sk.bind(("127.0.0.1", 0)); port = sk.getsockname()[1]; sk.close()
     server = uvicorn.Server(uvicorn.Config(fake, host="127.0.0.1", port=port, log_level="error"))
@@ -181,7 +183,7 @@ def test_p2_proxy_to_chat_server():
         assert c.post("/api/tool", json={"server": "ksx-kpi", "tool": "get_kpi", "args": {"kpi": "K01"}}).status_code == 401
         r = c.post("/api/tool", json={"server": "ksx-kpi", "tool": "get_kpi", "args": {"kpi": "K01"}}, headers=h).json()
         assert r["result"]["rows"] == [{"a": 1}] and seen[-1][0] == h["Authorization"]
-        assert c.get("/api/kpis", headers=h).json() == {"kpis": [{"id": "K01", "name": "생산량 달성률"}, {"id": "K02", "name": "불량률"}]}
+        assert c.get("/api/kpis", headers=h).json()["kpis"][0]["headline"] == "전체" and seen[-1] == (h["Authorization"], "catalog")
         body = c.post("/api/chat", json={"question": "q"}, headers=h).text
         assert '"type": "delta"' in body and '"type": "final"' in body
     finally:

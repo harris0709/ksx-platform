@@ -2024,6 +2024,16 @@ def test_platform_p2_tool_endpoint_and_mockllm():
         assert c.post("/tool", json={"server": "ksx-ontology", "tool": "sparql_query", "args": {}}, headers=h).status_code == 403
         r = c.post("/tool", json={"server": "ksx-kpi", "tool": "get_kpi", "args": {"kpi": "K1", "plants": ["A9"]}}, headers=h).json()
         assert r["result"]["rows"] == [{"x": 1}] and calls[-1][3] == ("A1",)        # 범위는 토큰에서(인자의 plants는 도구가 무시)
+        assert c.get("/kpi_catalog").status_code == 401
+        cc.plan, cc.repo = os.path.join(ROOT, "mapping/impix/s9_plan.yaml"), ROOT
+        assert c.get("/kpi_catalog", headers=h).status_code == 500                 # 그래프 주소 없는 기업 → 기본 거부(이유를 화면에)
+        tok2 = _jwt.encode({"iss": iss, "azp": "ksx-portal", "iat": now, "exp": now + 60, "sub": "s", "preferred_username": "u",
+                            "enterpriseId": "IMPIX", "siteId": "HQ", "plantId": ["P1"], "realm_access": {"roles": []}}, key,
+                           algorithm="RS256", headers={"kid": "k1"})
+        cat = c.get("/kpi_catalog", headers={"Authorization": "Bearer " + tok2}).json()
+        k = {x["id"]: x for x in cat["kpis"]}
+        assert cat["months"] and k["PR02"]["headline"] == "합계" and k["PR01"]["daily"] and not k["EQ08"]["headline"]
+        assert "result" not in k["PR01"] and "formula" not in k["PR01"]            # 값·산식 SQL은 내지 않음(메타만)
     finally:
         A.LocalHub = old
     # 모의 LLM: 질문 → 도구 호출, 도구 결과 → 숫자 없는 답
@@ -2035,7 +2045,9 @@ def test_platform_p2_tool_endpoint_and_mockllm():
     m3 = mockllm.reply({"messages": [{"role": "user", "content": "q"}, {"role": "tool", "content": "[R1] …"}]})
     assert "[R1]" in m3["content"] and not any(ch.isdigit() for ch in m3["content"].replace("R1", ""))
     m4 = mockllm.reply({"messages": [{"role": "user", "content": "q"}, {"role": "tool", "content": "x"}, {"role": "user", "content": "이제 답하라"}], "tools": tools})
-    assert "[R1]" in m4["content"] and not m4.get("tool_calls")      # 대화 서버는 도구 결과 뒤에 사용자 지시를 붙인다(PC 확인 2026-12-23)
+    assert "[R1]" in m4["content"] and not m4.get("tool_calls")
+    m5 = mockllm.reply({"messages": [{"role": "user", "content": "q"}, {"role": "tool", "content": '{"rows": [], "truncated": true}'}]})
+    assert "일부" in m5["content"] and check.PARTIAL.search(m5["content"])       # 잘린 결과 인용 → 일부임을 밝힘(PC 확인 2026-12-23)      # 대화 서버는 도구 결과 뒤에 사용자 지시를 붙인다(PC 확인 2026-12-23)
     srv = mockllm.serve("127.0.0.1", 0, background=True)
     try:
         llm = LLM(url=f"http://127.0.0.1:{srv.server_address[1]}/v1", model="mock")

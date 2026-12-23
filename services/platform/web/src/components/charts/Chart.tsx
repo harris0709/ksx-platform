@@ -20,7 +20,7 @@ export function Chart({ option, height = 260 }: { option: EChartsOption; height?
   const base: EChartsOption = {
     backgroundColor: "transparent",
     textStyle: { fontFamily: "Pretendard Variable, Pretendard, sans-serif", color: fg },
-    grid: { left: 36, right: 12, top: 24, bottom: 28, containLabel: false },
+    grid: { left: 8, right: 12, top: 24, bottom: 8, containLabel: true },
     tooltip: { trigger: "axis", backgroundColor: dark ? "#111827" : "#fff", borderColor: grid, textStyle: { color: dark ? "#e5e9f5" : "#0f172a" } },
     xAxis: { axisLine: { lineStyle: { color: grid } }, axisTick: { show: false }, axisLabel: { color: fg } },
     yAxis: { splitLine: { lineStyle: { color: grid } }, axisLabel: { color: fg } },

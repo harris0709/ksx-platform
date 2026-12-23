@@ -4,6 +4,7 @@
   GET  /config    화면 설정(Keycloak 주소·realm·클라이언트, 모델, 기준 시각)
   POST /chat      {question, history?} + Authorization: Bearer <토큰> → SSE 사건 흐름
   POST /tool      {server, tool, args} + 토큰 → 도구 결과(콘솔 화면용, 읽기 도구 허용 목록만 — 플랫폼 P2)
+  GET  /kpi_catalog + 토큰 → KPI 카탈로그 메타(이름·단위·주기·방향·목표·대표값·차원 — 값·산식 SQL 없음, 콘솔 KPI 화면)
   GET  /health
 
 세션: 사용자(토큰 sub)마다 MCP 서버 5개(StdioHub)를 그 클레임으로 띄워 30분 동안 유지 — 범위가 바뀌면 새로 띄운다.
@@ -121,6 +122,26 @@ def build(cc: ChatConfig, verifier: Verifier | None = None) -> Starlette:
         out = await hub.call(srv, name, args)
         return JSONResponse({"server": srv, "tool": name, "ms": int((time.time() - t0) * 1000), "result": out})
 
+    async def kpi_catalog(req: Request):
+        auth = req.headers.get("authorization", "")
+        if not auth.lower().startswith("bearer "):
+            return JSONResponse({"error": "로그인이 필요합니다"}, status_code=401)
+        try:
+            claims = await asyncio.to_thread(ver.verify, auth.split(None, 1)[1])
+        except AuthError as e:
+            return JSONResponse({"error": str(e)}, status_code=401)
+
+        def meta():
+            from ksxmcp import core, kpi
+            cat = kpi.spec(core.load(cc.plan, cc.repo, claims))["_catalog"]
+            keys = ("id", "name", "unit", "period", "direction", "target", "headline", "dims", "area", "group")
+            return {"as_of": cat.get("as_of"), "months": cat.get("months") or [], "period_note": cat.get("period_note", ""),
+                    "kpis": [{k: x.get(k) for k in keys} | {"daily": bool(x.get("daily"))} for x in cat.get("kpis") or []]}
+        try:
+            return JSONResponse(await asyncio.to_thread(meta))
+        except Exception as e:  # noqa: BLE001 — 설정·파일 문제는 화면에 이유로
+            return JSONResponse({"error": f"KPI 카탈로그를 읽지 못했습니다: {type(e).__name__}: {str(e)[:200]}"}, status_code=500)
+
     async def chat(req: Request):
         auth = req.headers.get("authorization", "")
         if not auth.lower().startswith("bearer "):
@@ -144,5 +165,5 @@ def build(cc: ChatConfig, verifier: Verifier | None = None) -> Starlette:
         return StreamingResponse(gen(), media_type="text/event-stream", headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 
     return Starlette(routes=[Route("/", index), Route("/config", config), Route("/health", health),
-                             Route("/chat", chat, methods=["POST"]), Route("/tool", tool, methods=["POST"]),
+                             Route("/chat", chat, methods=["POST"]), Route("/tool", tool, methods=["POST"]), Route("/kpi_catalog", kpi_catalog),
                              Route("/auth/token", token, methods=["POST"])])
