@@ -2034,6 +2034,8 @@ def test_platform_p2_tool_endpoint_and_mockllm():
     assert m2["tool_calls"][0]["function"]["name"] == "ksx_ontology__find_inferred_events"
     m3 = mockllm.reply({"messages": [{"role": "user", "content": "q"}, {"role": "tool", "content": "[R1] …"}]})
     assert "[R1]" in m3["content"] and not any(ch.isdigit() for ch in m3["content"].replace("R1", ""))
+    m4 = mockllm.reply({"messages": [{"role": "user", "content": "q"}, {"role": "tool", "content": "x"}, {"role": "user", "content": "이제 답하라"}], "tools": tools})
+    assert "[R1]" in m4["content"] and not m4.get("tool_calls")      # 대화 서버는 도구 결과 뒤에 사용자 지시를 붙인다(PC 확인 2026-12-23)
     srv = mockllm.serve("127.0.0.1", 0, background=True)
     try:
         llm = LLM(url=f"http://127.0.0.1:{srv.server_address[1]}/v1", model="mock")
