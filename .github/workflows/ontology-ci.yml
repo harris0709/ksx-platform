@@ -48,7 +48,7 @@ jobs:
       - name: ksxchat 회귀 시험(S9 ④ 답변 검사·토큰 검증·도구 이름·시스템 지시)
         run: pip install "PyJWT[crypto]>=2.8" "mcp>=1.9,<3" "jsonschema>=4.20" && python tests/coverage/test_ksxchat.py
       - name: 플랫폼 콘솔 API 회귀 시험(로그인·역할별 메뉴·서비스 상태 권한·화면 내보내기·G1)
-        run: pip install "starlette>=0.40" httpx && python tests/coverage/test_platform.py
+        run: pip install "starlette>=0.40" httpx uvicorn && python tests/coverage/test_platform.py
       - uses: actions/setup-node@v4
         with: { node-version: "22", cache: npm, cache-dependency-path: services/platform/web/package-lock.json }
       - name: 플랫폼 화면 빌드(형식 검사 tsc + vite) · 이미지 빌드

@@ -7,6 +7,7 @@
   python -m ksxchat recheck out/chat/2026-12-10.jsonl        기록의 답을 지금 검사기로 다시 검사(결정 #70)
   python -m ksxchat ground "질문" [--plants P1,P2]             질문 연결 결과(부분 그래프) 보기(결정 #75 P1) — --json이면 전체
   python -m ksxchat ground --set dev --only Q-SC01-03 …      평가 문항의 질문 연결을 한꺼번에 → out/ground/(LLM 없이, 홀드아웃 제외)
+  python -m ksxchat mockllm [--port 8000]                    모의 LLM(OpenAI 호환) — 실제 API 없이 대화 배관·콘솔 화면 시험(결정 #122)
 
 LLM: KSX_LLM_URL(기본 chat.llm.url) · KSX_LLM_MODEL(기본 chat.llm.model). GPU 서버는 infra/gpu/runpod/gpu.sh llm …
 """
@@ -21,7 +22,7 @@ import sys
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="ksxchat")
-    ap.add_argument("cmd", choices=["serve", "ask", "eval", "models", "recheck", "ground", "evaldiff", "probe", "judge"])
+    ap.add_argument("cmd", choices=["serve", "ask", "eval", "models", "recheck", "ground", "evaldiff", "probe", "judge", "mockllm"])
     ap.add_argument("text", nargs="*")
     ap.add_argument("--plan", default=os.environ.get("S5_PLAN") or "mapping/impix/s9_plan.yaml")
     ap.add_argument("--repo", default=os.getcwd())
@@ -44,6 +45,10 @@ def main(argv=None) -> int:
         a.plan = "mapping/impix/s9_plan.yaml"
     if a.model:
         os.environ["KSX_LLM_MODEL"] = a.model
+    if a.cmd == "mockllm":                          # 플랫폼 P2: 설정(plan)·원장 없이 뜬다
+        from .mockllm import serve as mock_serve
+        mock_serve(a.host, a.port if a.port != 8090 else 8000)
+        return 0
     from .config import load
     if a.cmd == "recheck":
         from .recheck import run as recheck

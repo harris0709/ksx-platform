@@ -73,6 +73,29 @@ python tests/coverage/test_platform.py   # 회귀 시험
 
 환경 변수: `KSX_KC_PUBLIC`(브라우저가 보는 Keycloak) · `KSX_KC_INTERNAL`(서명 키를 받을 주소) · `KSX_REALM` · `PLATFORM_CLIENT` · `PLATFORM_WEB` · `PLATFORM_MENU` · `KSX_ENTERPRISE` — 자세한 뜻은 `config.py` 머리말.
 
+## 4-1. 콘솔 데이터·AI 에이전트(P2, 결정 #131)
+
+```
+화면 ──/api/tool {server, tool, args}──▶ platform ──토큰 그대로──▶ chat(ksxchat) /tool ──사용자 허브──▶ MCP 도구
+화면 ──/api/chat {question, history}──▶ platform ──SSE 그대로──▶ chat /chat
+```
+
+- 콘솔 화면이 쓰는 도구는 `services/ksxchat/ksxchat/app.py`의 `CONSOLE_TOOLS`(결과가 정해진 전용 도구만, `sparql_query`·`sql_query` 제외). 범위는 대화와 같은 허브(토큰 클레임)로 적용된다.
+- KPI 목록은 `/api/kpis`(get_kpi의 unknown_kpi 응답에 실린 카탈로그).
+- 그래서 P2 화면(AI 에이전트·추론 사건·KPI)은 **대화 서버가 떠 있어야** 데이터가 보인다.
+
+**실제 LLM API 없이 시험(결정 #122)** — 모의 LLM(OpenAI 호환)을 띄우고 대화 서버가 그쪽을 보게 한다.
+
+```bash
+cd infra/docker-compose
+docker compose --profile chat up -d --build mockllm
+KSX_LLM_URL=http://mockllm:8000/v1 docker compose --profile chat up -d --build chat
+docker compose up -d --build platform
+```
+
+모의 LLM은 질문에 SOP·조항·문서·절차가 있으면 `search_docs`, 그 밖에는 `find_inferred_events`를 한 번 부르고, 결과에 근거 번호만 붙인 짧은 답(“모의 LLM 답”)을 낸다. 도구 호출·근거 패널·점검 표시까지 실제 흐름 그대로 시험된다.
+실제 모델로 되돌리기: `docker compose --profile chat up -d chat`(KSX_LLM_URL 없이).
+
 ## 5. 문제 해결
 
 **로그인 후 "연결할 수 없습니다 · Failed to fetch"** — 브라우저가 Keycloak 토큰 주소(:8180)를 부를 때 CORS로 막힌 것이다. `ksx-portal` 클라이언트의 웹 출처(webOrigins)에 콘솔 주소(`http://localhost:8088`, 개발 모드 `http://localhost:5173`)가 있어야 한다. 돌아올 주소가 `http://localhost:*`처럼 와일드카드이면 `+`(돌아올 주소에서 출처를 자동으로 만듦)가 출처를 만들지 못한다.

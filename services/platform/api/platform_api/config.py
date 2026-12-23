@@ -7,6 +7,7 @@
   PLATFORM_WEB      화면 빌드 폴더(web/dist)                      기본 이 파일 기준 ../../web/dist
   PLATFORM_MENU     메뉴·서비스 목록 파일                         기본 이 폴더의 menu.yaml
   KSX_ENTERPRISE    설치 기업 표시 이름(설치 1개 = 기업 1개, #124) 기본 ""(토큰의 enterpriseId를 보여 줌)
+  KSX_CHAT_URL      대화 서버(도구 허브) — 콘솔 데이터·AI 에이전트(P2)  기본 http://localhost:8090
 """
 from __future__ import annotations
 
@@ -29,6 +30,7 @@ class Config:
     web: Path
     menu: dict = field(default_factory=dict)
     enterprise: str = ""
+    chat: str = "http://localhost:8090"
     product: str = "제조 AI 플랫폼"
     version: str = __version__
 
@@ -46,4 +48,5 @@ def load(env: dict | None = None) -> Config:
         web=Path(e.get("PLATFORM_WEB") or HERE.parent.parent / "web" / "dist"),
         menu=yaml.safe_load(menu_file.read_text(encoding="utf-8")),
         enterprise=e.get("KSX_ENTERPRISE", ""),
+        chat=e.get("KSX_CHAT_URL", "http://localhost:8090").rstrip("/"),
     )

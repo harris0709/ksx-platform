@@ -87,7 +87,7 @@ def test_menu_by_role():
         for it in g["items"]:
             assert set(it) == {"id", "label", "icon", "path", "ready", "description"}   # 단계 번호(P2…)는 일반 사용자에게 내지 않음
     ready = {i["id"]: i["ready"] for g in pm["menu"] for i in g["items"]}
-    assert ready["overview"] and ready["system"] and not ready["agent"]
+    assert ready["overview"] and ready["system"] and ready["agent"] and ready["kpi"] and not ready["explore"] and not ready["pipeline"]
 
 
 def test_menu_unique_and_phased():
@@ -142,6 +142,56 @@ def test_spa_serving():
     assert c.get("/assets/a.js").text == "x"
     assert 'id="root"' in c.get("/../secret.txt").text                  # 폴더 밖 파일은 내지 않음
     assert c.get("/api/health").json()["web"] is True
+
+
+def test_p2_proxy_to_chat_server():
+    """P2 — /api/tool·/api/kpis·/api/chat 이 대화 서버로 사용자 토큰을 그대로 넘기고 결과·SSE를 그대로 돌려준다."""
+    import threading
+    import uvicorn
+    from starlette.applications import Starlette
+    from starlette.responses import JSONResponse as J, StreamingResponse as S
+    from starlette.routing import Route
+    seen = []
+
+    async def tool(req):
+        b = await req.json()
+        seen.append((req.headers.get("authorization"), b))
+        if b["tool"] == "get_kpi" and b["args"].get("kpi") == "?":
+            return J({"result": {"error": {"code": "unknown_kpi", "message": "x", "available": ["K01 생산량 달성률", "K02 불량률"]}}})
+        return J({"server": b["server"], "tool": b["tool"], "ms": 3, "result": {"rows": [{"a": 1}]}})
+
+    async def chat(req):
+        async def gen():
+            yield 'data: {"type": "delta", "text": "안녕"}\n\n'
+            yield 'data: {"type": "final", "answer": "안녕", "verified": true}\n\n'
+        return S(gen(), media_type="text/event-stream")
+    fake = Starlette(routes=[Route("/tool", tool, methods=["POST"]), Route("/chat", chat, methods=["POST"])])
+    import socket
+    sk = socket.socket(); sk.bind(("127.0.0.1", 0)); port = sk.getsockname()[1]; sk.close()
+    server = uvicorn.Server(uvicorn.Config(fake, host="127.0.0.1", port=port, log_level="error"))
+    th = threading.Thread(target=server.run, daemon=True); th.start()
+    for _ in range(50):
+        if server.started:
+            break
+        time.sleep(0.1)
+    try:
+        c, cfg = _client()
+        cfg.chat = f"http://127.0.0.1:{port}"
+        h = _tok(cfg, roles=["customer-reviewer"])
+        assert c.post("/api/tool", json={"server": "ksx-kpi", "tool": "get_kpi", "args": {"kpi": "K01"}}).status_code == 401
+        r = c.post("/api/tool", json={"server": "ksx-kpi", "tool": "get_kpi", "args": {"kpi": "K01"}}, headers=h).json()
+        assert r["result"]["rows"] == [{"a": 1}] and seen[-1][0] == h["Authorization"]
+        assert c.get("/api/kpis", headers=h).json() == {"kpis": [{"id": "K01", "name": "생산량 달성률"}, {"id": "K02", "name": "불량률"}]}
+        body = c.post("/api/chat", json={"question": "q"}, headers=h).text
+        assert '"type": "delta"' in body and '"type": "final"' in body
+    finally:
+        server.should_exit = True
+        th.join(5)
+    c, cfg = _client()
+    cfg.chat = "http://127.0.0.1:1"
+    h = _tok(cfg)
+    assert c.post("/api/tool", json={"server": "ksx-kpi", "tool": "get_kpi", "args": {}}, headers=h).status_code == 503
+    assert '"type": "error"' in c.post("/api/chat", json={"question": "q"}, headers=h).text
 
 
 def test_g1_no_company_values():

@@ -1,6 +1,7 @@
 # 콘솔 메뉴·관리 권한·서비스 상태 목록(설계안 3·9절). 화면은 이 목록을 /api/me로 받아 그린다.
 #   roles: 이 메뉴를 보는 Keycloak realm 역할(하나라도 있으면 보임). 비우면 로그인한 모든 사용자.
 #   phase: 구현 단계(설계안 11절). P1 이후 단계는 "준비 중" 화면으로 열린다.
+#   ready: true — 단계가 끝나기 전에 먼저 연 화면(단계 안에서 화면별로 연다)
 admin_roles: [pm, pi-consultant, data-engineer, ontology-engineer, ai-engineer, backend-engineer, infra-security]
 # 화면이 준비된 단계. 그 밖의 메뉴는 '준비 중'으로 보인다. 단계 번호(P2…)는 관리 역할에게만 내려 준다(공장 코드 P1·P2와 헷갈리지 않게).
 released_phases: [P1]
@@ -14,11 +15,11 @@ groups:
   - id: user
     label: 업무
     items:
-      - { id: agent, label: AI 에이전트, icon: bot, path: /agent, phase: P2, description: "질문 · 스트리밍 답 · 근거 [R번호] 펼치기 · 대화 기록" }
+      - { id: agent, label: AI 에이전트, icon: bot, path: /agent, phase: P2, ready: true, description: "질문 · 스트리밍 답 · 근거 [R번호] 펼치기 · 대화 기록" }
       - { id: explore, label: 지식 탐색, icon: network, path: /explore, phase: P2, description: "명사 카드 · 개체 검색 · 그래프 이웃 · LOT 계보" }
-      - { id: events, label: 추론 사건, icon: sparkles, path: /events, phase: P2, description: "사건 종류·기간별 목록 · 판단 값·근거 SOP 조항·원인 사슬" }
+      - { id: events, label: 추론 사건, icon: sparkles, path: /events, phase: P2, ready: true, description: "사건 종류·기간별 목록 · 판단 값·근거 SOP 조항·원인 사슬" }
       - { id: quality, label: 데이터 품질, icon: shield, path: /quality, phase: P2, description: "SHACL 위반 현황 · 정제 기록" }
-      - { id: kpi, label: KPI, icon: gauge, path: /kpi, phase: P2, description: "KPI 카탈로그 · 값·분해 · 분석 보고서(P6)" }
+      - { id: kpi, label: KPI, icon: gauge, path: /kpi, phase: P2, ready: true, description: "KPI 카탈로그 · 값·분해 · 분석 보고서(P6)" }
       - { id: docs, label: 문서, icon: book, path: /docs, phase: P2, description: "SOP 검색(현행 판) · 조항 보기" }
 
   - id: admin
@@ -46,4 +47,5 @@ services:
   - { id: opa, label: OPA (범위 정책), group: 보안, kind: http, url: "http://opa:8181/health" }
   - { id: airflow, label: Airflow, group: 파이프라인, kind: http, url: "http://airflow-webserver:8080/health" }
   - { id: embed, label: 임베딩 (bge-m3), group: AI, kind: http, url: "http://embed:80/health", optional: true }
-  - { id: chat, label: 대화 서버 (ksxchat), group: AI, kind: http, url: "http://chat:8090/health", optional: true }
+  - { id: chat, label: 대화 서버·도구 허브 (ksxchat), group: AI, kind: http, url: "http://chat:8090/health", optional: true }
+  - { id: mockllm, label: 모의 LLM (시험용), group: AI, kind: http, url: "http://mockllm:8000/health", optional: true }

@@ -477,6 +477,20 @@ services:
         condition: service_healthy
 
   # ---------------------------------------------------------------
+  # [플랫폼 P2] 모의 LLM(OpenAI 호환) — 실제 모델 API 없이 대화 배관·콘솔 화면 시험(결정 #122) — profile: chat
+  #   docker compose --profile chat up -d mockllm
+  #   KSX_LLM_URL=http://mockllm:8000/v1 docker compose --profile chat up -d chat     ← 대화 서버가 모의 LLM을 쓰게
+  # ---------------------------------------------------------------
+  mockllm:
+    profiles: ["chat"]
+    image: ksx/chat:0.1
+    build: ../../services/ksxchat
+    working_dir: /repo
+    command: ["mockllm", "--host", "0.0.0.0", "--port", "8000"]
+    volumes:
+      - ../..:/repo
+
+  # ---------------------------------------------------------------
   # [플랫폼 P1] 제조 AI 플랫폼 콘솔(services/platform — React 화면 + API) — 기본으로 뜬다
   #   docker compose up -d --build platform            → http://localhost:8088 (Keycloak 로그인: dev-*)
   #   설치는 install/install.sh 가 사전 점검·비밀값·빌드·기동·점검을 한 번에(설계안 5절)
@@ -492,6 +506,7 @@ services:
       KSX_KC_INTERNAL: http://keycloak:8080                    # 서명 키는 컨테이너 안 주소로
       KSX_ENTERPRISE: ${KSX_ENTERPRISE:-}                      # 설치 기업 표시 이름(설치 1개 = 기업 1개, #124)
       QDRANT_API_KEY: ${QDRANT_API_KEY}                        # 상태 점검 머리글에만 — 화면에 내지 않음
+      KSX_CHAT_URL: http://chat:8090                           # P2: 콘솔 데이터·AI 에이전트는 대화 서버(도구 허브)를 거친다 — 사용자 토큰 그대로
     ports:
       - "127.0.0.1:8088:8088"
     depends_on:
