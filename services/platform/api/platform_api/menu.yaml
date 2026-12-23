@@ -16,7 +16,7 @@ groups:
     label: 업무
     items:
       - { id: agent, label: AI 에이전트, icon: bot, path: /agent, phase: P2, ready: true, description: "질문 · 스트리밍 답 · 근거 [R번호] 펼치기 · 대화 기록" }
-      - { id: explore, label: 지식 탐색, icon: network, path: /explore, phase: P2, description: "명사 카드 · 개체 검색 · 그래프 이웃 · LOT 계보" }
+      - { id: explore, label: 지식 탐색, icon: network, path: /explore, phase: P2, ready: true, description: "개체 검색 · 관계 그래프 · 명사 카드 · LOT 계보 · 연결된 SOP·추론 사건·정제" }
       - { id: events, label: 추론 사건, icon: sparkles, path: /events, phase: P2, ready: true, description: "사건 종류·기간별 목록 · 판단 값·근거 SOP 조항·원인 사슬" }
       - { id: quality, label: 데이터 품질, icon: shield, path: /quality, phase: P2, description: "SHACL 위반 현황 · 정제 기록" }
       - { id: kpi, label: KPI, icon: gauge, path: /kpi, phase: P2, ready: true, description: "KPI 카탈로그 · 값·분해 · 분석 보고서(P6)" }
