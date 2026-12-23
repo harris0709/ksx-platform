@@ -82,7 +82,12 @@ def test_menu_by_role():
     assert {i["id"] for i in pm["menu"][-1]["items"]} == {i["id"] for i in cfg.menu["groups"][-1]["items"]}   # pm은 관리 전부
     for g in pm["menu"]:
         for it in g["items"]:
-            assert set(it) == {"id", "label", "icon", "path", "phase", "description"}   # roles 등 내부 값은 내지 않음
+            assert set(it) == {"id", "label", "icon", "path", "ready", "phase", "description"}   # roles 등 내부 값은 내지 않음
+    for g in user["menu"]:
+        for it in g["items"]:
+            assert set(it) == {"id", "label", "icon", "path", "ready", "description"}   # 단계 번호(P2…)는 일반 사용자에게 내지 않음
+    ready = {i["id"]: i["ready"] for g in pm["menu"] for i in g["items"]}
+    assert ready["overview"] and ready["system"] and not ready["agent"]
 
 
 def test_menu_unique_and_phased():

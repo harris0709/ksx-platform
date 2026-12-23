@@ -6,7 +6,7 @@ import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { useSession } from "@/lib/session";
 import { useServices } from "@/lib/useServices";
-import { cn } from "@/lib/utils";
+import { cn, soonTip } from "@/lib/utils";
 
 // 방법론 단계(S0~S9) — 모든 기업에 같은 틀(원칙 G1). 기업별 진행 상태는 P4(관리 › 기업)에서 붙는다.
 const STAGES = [
@@ -65,7 +65,7 @@ export function Overview() {
         <Card>
           <CardHeader>
             <CardTitle>바로 가기</CardTitle>
-            <CardDescription>내 역할로 쓸 수 있는 화면입니다. 준비 중인 화면은 단계(P2~P7)가 표시됩니다.</CardDescription>
+            <CardDescription>내 역할로 쓸 수 있는 화면입니다. ‘준비 중’ 화면은 순서대로 열립니다.</CardDescription>
           </CardHeader>
           <CardContent className="grid gap-3 sm:grid-cols-2">
             {items.map((it, i) => (
@@ -77,7 +77,11 @@ export function Overview() {
                   <span className="min-w-0 flex-1">
                     <span className="flex items-center gap-2 text-sm font-semibold">
                       {it.label}
-                      {it.phase !== "P1" && <Badge className="text-[10px]">{it.phase}</Badge>}
+                      {!it.ready && (
+                        <Badge className="text-[10px]" title={soonTip(it.phase)}>
+                          준비 중
+                        </Badge>
+                      )}
                     </span>
                     <span className="mt-0.5 line-clamp-2 block text-xs text-muted-fg">{it.description}</span>
                   </span>

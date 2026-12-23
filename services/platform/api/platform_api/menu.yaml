@@ -2,6 +2,8 @@
 #   roles: 이 메뉴를 보는 Keycloak realm 역할(하나라도 있으면 보임). 비우면 로그인한 모든 사용자.
 #   phase: 구현 단계(설계안 11절). P1 이후 단계는 "준비 중" 화면으로 열린다.
 admin_roles: [pm, pi-consultant, data-engineer, ontology-engineer, ai-engineer, backend-engineer, infra-security]
+# 화면이 준비된 단계. 그 밖의 메뉴는 '준비 중'으로 보인다. 단계 번호(P2…)는 관리 역할에게만 내려 준다(공장 코드 P1·P2와 헷갈리지 않게).
+released_phases: [P1]
 
 groups:
   - id: home
