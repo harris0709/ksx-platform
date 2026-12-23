@@ -1986,6 +1986,68 @@ def test_decision117_group_sums_and_isolation_judge():
     assert not needs_judge({"id": "ISO-04", "expect": "scoped", "kind": "table", "rubric": ["x"]}, [{"a": 1}])
     assert needs_judge({"id": "D-SC04-19", "expect": "abstain", "kind": "text"}, [])
 
+def test_platform_p2_tool_endpoint_and_mockllm():
+    """플랫폼 P2 — 콘솔 도구 창구(/tool: 토큰·허용 목록·사용자 허브) · 모의 LLM(OpenAI 호환 스트리밍을 LLM 클래스가 그대로 읽음)."""
+    import types
+    import jwt as _jwt
+    from cryptography.hazmat.primitives.asymmetric import rsa
+    from starlette.testclient import TestClient
+    from ksxchat import app as A
+    from ksxchat.auth import Verifier
+    from ksxchat.llm import LLM
+    from ksxchat import mockllm
+    key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    pub = json.loads(_jwt.algorithms.RSAAlgorithm.to_jwk(key.public_key()))
+    pub.update({"kid": "k1", "use": "sig"})
+    iss = "http://kc/realms/ksx"
+    calls = []
+
+    class FakeHub:
+        def __init__(self, plan, repo, claims):
+            self.claims = claims
+
+        async def call(self, srv, tool, args):
+            calls.append((srv, tool, args, tuple(self.claims["plants"])))
+            return {"rows": [{"x": 1}], "provenance": {}, "scope": self.claims, "truncated": False}
+    old = A.LocalHub
+    A.LocalHub = FakeHub
+    try:
+        cc = types.SimpleNamespace(issuer=iss, jwks="x", clients=["ksx-portal"], plan="p", repo=".", hub="local")
+        c = TestClient(A.build(cc, Verifier(iss, "x", ["ksx-portal"], jwks={"keys": [pub]})))
+        now = int(time.time())
+        tok = _jwt.encode({"iss": iss, "azp": "ksx-portal", "iat": now, "exp": now + 60, "sub": "s", "preferred_username": "u",
+                           "enterpriseId": "E1", "siteId": "S1", "plantId": ["A1"], "realm_access": {"roles": []}}, key,
+                          algorithm="RS256", headers={"kid": "k1"})
+        h = {"Authorization": "Bearer " + tok}
+        assert c.post("/tool", json={"server": "ksx-kpi", "tool": "get_kpi", "args": {"kpi": "K1"}}).status_code == 401
+        assert c.post("/tool", json={"server": "ksx-ledger", "tool": "sql_query", "args": {"sql": "select 1"}}, headers=h).status_code == 403
+        assert c.post("/tool", json={"server": "ksx-ontology", "tool": "sparql_query", "args": {}}, headers=h).status_code == 403
+        r = c.post("/tool", json={"server": "ksx-kpi", "tool": "get_kpi", "args": {"kpi": "K1", "plants": ["A9"]}}, headers=h).json()
+        assert r["result"]["rows"] == [{"x": 1}] and calls[-1][3] == ("A1",)        # 범위는 토큰에서(인자의 plants는 도구가 무시)
+    finally:
+        A.LocalHub = old
+    # 모의 LLM: 질문 → 도구 호출, 도구 결과 → 숫자 없는 답
+    tools = [{"type": "function", "function": {"name": "ksx_docs__search_docs"}}, {"type": "function", "function": {"name": "ksx_ontology__find_inferred_events"}}]
+    m1 = mockllm.reply({"messages": [{"role": "user", "content": "포장 SOP 조항은?"}], "tools": tools})
+    assert m1["tool_calls"][0]["function"]["name"] == "ksx_docs__search_docs"
+    m2 = mockllm.reply({"messages": [{"role": "user", "content": "이상 사건은?"}], "tools": tools})
+    assert m2["tool_calls"][0]["function"]["name"] == "ksx_ontology__find_inferred_events"
+    m3 = mockllm.reply({"messages": [{"role": "user", "content": "q"}, {"role": "tool", "content": "[R1] …"}]})
+    assert "[R1]" in m3["content"] and not any(ch.isdigit() for ch in m3["content"].replace("R1", ""))
+    srv = mockllm.serve("127.0.0.1", 0, background=True)
+    try:
+        llm = LLM(url=f"http://127.0.0.1:{srv.server_address[1]}/v1", model="mock")
+        evs = list(llm.stream_turn([{"role": "user", "content": "이상 사건은?"}], tools))
+        msg = [e for e in evs if e[0] == "message"][0][1]
+        assert msg["tool_calls"][0]["function"]["name"] == "ksx_ontology__find_inferred_events"
+        assert json.loads(msg["tool_calls"][0]["function"]["arguments"]) == {"limit": 5}
+        evs = list(llm.stream_turn([{"role": "user", "content": "q"}, {"role": "tool", "content": "x"}]))
+        text = "".join(e[1] for e in evs if e[0] == "delta")
+        assert "[R1]" in text and llm.complete([{"role": "user", "content": "q"}, {"role": "tool", "content": "x"}])["message"]["content"] == text
+    finally:
+        srv.shutdown()
+
+
 if __name__ == "__main__":     # 맨 끝에 둔다 — 중간에 두면 그 아래 시험은 스크립트 실행(CI)에서 빠진다(2026-12-16: 아래 시험이 빠져 있었음)
     import inspect
     import pathlib

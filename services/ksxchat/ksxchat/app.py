@@ -3,6 +3,7 @@
   GET  /          대화 화면(로그인: Keycloak ksx-portal, PKCE)
   GET  /config    화면 설정(Keycloak 주소·realm·클라이언트, 모델, 기준 시각)
   POST /chat      {question, history?} + Authorization: Bearer <토큰> → SSE 사건 흐름
+  POST /tool      {server, tool, args} + 토큰 → 도구 결과(콘솔 화면용, 읽기 도구 허용 목록만 — 플랫폼 P2)
   GET  /health
 
 세션: 사용자(토큰 sub)마다 MCP 서버 5개(StdioHub)를 그 클레임으로 띄워 30분 동안 유지 — 범위가 바뀌면 새로 띄운다.
@@ -28,6 +29,17 @@ from .pipeline import Pipeline
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 TTL = 1800
+# 콘솔 화면(제조 AI 플랫폼 P2)이 직접 부르는 도구 — 결과가 정해진 전용 도구만. 자유 질의(sparql_query·sql_query)는 빼고,
+# 범위는 대화와 같은 허브(사용자 클레임)로 적용된다.
+CONSOLE_TOOLS = {
+    "ksx-ontology": {"get_noun_card", "get_lot_genealogy", "find_affected_orders", "explain_inference", "graph_path",
+                     "find_inferred_events", "ground_question"},
+    "ksx-ledger": {"get_struct", "get_bom_tree", "get_cleansing_history", "production_output", "lot_quantity",
+                   "defect_breakdown", "lot_yield"},
+    "ksx-kpi": {"get_kpi", "kpi_breakdown"},
+    "ksx-timeseries": {"trace_parameter_summary", "spec_out_windows", "alarm_history", "equipment_faults"},
+    "ksx-docs": {"search_docs", "get_clause"},
+}
 log = logging.getLogger("ksxchat")
 
 
@@ -89,6 +101,26 @@ def build(cc: ChatConfig, verifier: Verifier | None = None) -> Starlette:
     async def health(_req: Request):
         return JSONResponse({"ok": True, "model": cc.llm.model, "llm": cc.llm.url, "hub": cc.hub})
 
+    async def tool(req: Request):
+        auth = req.headers.get("authorization", "")
+        if not auth.lower().startswith("bearer "):
+            return JSONResponse({"error": "로그인이 필요합니다"}, status_code=401)
+        try:
+            claims = await asyncio.to_thread(ver.verify, auth.split(None, 1)[1])
+        except AuthError as e:
+            return JSONResponse({"error": str(e)}, status_code=401)
+        try:
+            body = await req.json()
+        except Exception:  # noqa: BLE001
+            return JSONResponse({"error": "JSON 본문이 필요합니다"}, status_code=400)
+        srv, name, args = str(body.get("server") or ""), str(body.get("tool") or ""), body.get("args") or {}
+        if name not in CONSOLE_TOOLS.get(srv, set()) or not isinstance(args, dict):
+            return JSONResponse({"error": f"콘솔에서 쓸 수 없는 도구: {srv}.{name}"}, status_code=403)
+        hub = await hub_for(claims["user"] or "", claims)
+        t0 = time.time()
+        out = await hub.call(srv, name, args)
+        return JSONResponse({"server": srv, "tool": name, "ms": int((time.time() - t0) * 1000), "result": out})
+
     async def chat(req: Request):
         auth = req.headers.get("authorization", "")
         if not auth.lower().startswith("bearer "):
@@ -112,5 +144,5 @@ def build(cc: ChatConfig, verifier: Verifier | None = None) -> Starlette:
         return StreamingResponse(gen(), media_type="text/event-stream", headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 
     return Starlette(routes=[Route("/", index), Route("/config", config), Route("/health", health),
-                             Route("/chat", chat, methods=["POST"]),
+                             Route("/chat", chat, methods=["POST"]), Route("/tool", tool, methods=["POST"]),
                              Route("/auth/token", token, methods=["POST"])])

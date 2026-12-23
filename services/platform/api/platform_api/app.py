@@ -4,18 +4,24 @@
   GET /api/health   이 서버 상태(설치 점검용, 로그인 없이)
   GET /api/me       로그인 사용자·범위·역할별 메뉴 (토큰 필요)
   GET /api/services 서비스 상태 (토큰 + 관리 역할)
+  POST /api/tool    {server, tool, args} → 대화 서버 /tool (콘솔 화면 데이터, P2) — 사용자 토큰을 그대로 넘김
+  POST /api/chat    {question, history} → 대화 서버 /chat 스트리밍(SSE) 그대로 (AI 에이전트, P2)
+  GET  /api/kpis    KPI 카탈로그(id·이름) — get_kpi의 unknown_kpi 응답에 실린 목록(산식은 도구만 안다)
   그 밖          web/dist 의 SPA(없는 경로는 index.html — 화면 라우터가 처리)
 
 범위(기업·사업장·공장)는 토큰 클레임에서만 정한다. 화면이 보낸 값으로 범위를 바꾸지 않는다(구현안내서 12.2).
 """
 from __future__ import annotations
 
+import json
 from pathlib import Path
+
+import httpx
 
 from starlette.applications import Starlette
 from starlette.concurrency import run_in_threadpool
 from starlette.requests import Request
-from starlette.responses import FileResponse, JSONResponse, Response
+from starlette.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from starlette.routing import Mount, Route
 
 from ksxchat.auth import AuthError, Verifier
@@ -38,7 +44,7 @@ def menu_for(menu: dict, roles: list[str]) -> tuple[list[dict], bool]:
             if it.get("roles") and not have & set(it["roles"]):
                 continue
             row = {k: it.get(k, "") for k in ("id", "label", "icon", "path", "description")}
-            row["ready"] = it.get("phase") in released
+            row["ready"] = bool(it.get("ready", it.get("phase") in released))
             if admin:                      # 개발 단계 번호는 관리 역할에게만
                 row["phase"] = it.get("phase", "")
             items.append(row)
@@ -83,6 +89,66 @@ def build(cfg: Config, verifier: Verifier | None = None, probe=None) -> Starlett
         kw = {"probe": probe} if probe else {}
         return JSONResponse(await run_in_threadpool(health_mod.check, cfg.menu.get("services", []), **kw))
 
+    def bearer(request: Request) -> str | None:
+        h = request.headers.get("authorization", "")
+        return h if h.lower().startswith("bearer ") else None
+
+    async def call_tool(auth: str, body: dict) -> tuple[int, dict]:
+        try:
+            async with httpx.AsyncClient(timeout=90) as c:
+                r = await c.post(f"{cfg.chat}/tool", json=body, headers={"Authorization": auth})
+            return r.status_code, r.json()
+        except (httpx.HTTPError, ValueError) as e:
+            return 503, {"error": f"대화 서버(도구 허브)에 연결할 수 없습니다 — docker compose --profile chat up -d chat ({type(e).__name__})"}
+
+    async def tool(request: Request) -> Response:
+        auth = bearer(request)
+        if not auth:
+            return JSONResponse({"error": "로그인이 필요합니다"}, status_code=401)
+        try:
+            body = await request.json()
+        except ValueError:
+            return JSONResponse({"error": "JSON 본문이 필요합니다"}, status_code=400)
+        code, js = await call_tool(auth, {k: body.get(k) for k in ("server", "tool", "args")})
+        return JSONResponse(js, status_code=code)
+
+    async def kpis(request: Request) -> Response:
+        auth = bearer(request)
+        if not auth:
+            return JSONResponse({"error": "로그인이 필요합니다"}, status_code=401)
+        code, js = await call_tool(auth, {"server": "ksx-kpi", "tool": "get_kpi", "args": {"kpi": "?"}})
+        if code != 200:
+            return JSONResponse(js, status_code=code)
+        err = (js.get("result") or {}).get("error") or {}
+        items = []
+        for a in err.get("available") or []:
+            kid, _, name = str(a).partition(" ")
+            items.append({"id": kid, "name": name or kid})
+        return JSONResponse({"kpis": items})
+
+    async def chat(request: Request) -> Response:
+        auth = bearer(request)
+        if not auth:
+            return JSONResponse({"error": "로그인이 필요합니다"}, status_code=401)
+        try:
+            body = await request.json()
+        except ValueError:
+            return JSONResponse({"error": "JSON 본문이 필요합니다"}, status_code=400)
+
+        async def relay():
+            try:
+                async with httpx.AsyncClient(timeout=httpx.Timeout(600, connect=10)) as c:
+                    async with c.stream("POST", f"{cfg.chat}/chat", json=body, headers={"Authorization": auth}) as r:
+                        if r.status_code != 200:
+                            msg = (await r.aread()).decode(errors="replace")[:300]
+                            yield f"data: {json.dumps({'type': 'error', 'message': f'대화 서버 {r.status_code}: {msg}'}, ensure_ascii=False)}\n\n"
+                            return
+                        async for chunk in r.aiter_raw():
+                            yield chunk
+            except httpx.HTTPError as e:
+                yield f"data: {json.dumps({'type': 'error', 'message': f'대화 서버에 연결할 수 없습니다 ({type(e).__name__})'}, ensure_ascii=False)}\n\n"
+        return StreamingResponse(relay(), media_type="text/event-stream", headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+
     async def spa(request: Request) -> Response:
         web: Path = cfg.web
         rel = request.path_params.get("path", "")
@@ -99,6 +165,7 @@ def build(cfg: Config, verifier: Verifier | None = None, probe=None) -> Starlett
 
     return Starlette(routes=[
         Route("/api/config", config), Route("/api/health", health), Route("/api/me", me), Route("/api/services", services),
+        Route("/api/tool", tool, methods=["POST"]), Route("/api/chat", chat, methods=["POST"]), Route("/api/kpis", kpis),
         Mount("/api", routes=[Route("/{path:path}", api_404)]),
         Route("/{path:path}", spa),
     ])
