@@ -458,16 +458,22 @@ function Genealogy({ lot }: { lot: string }) {
       </div>
       {orders.length > 0 && (
         <div>
-          <div className="mb-1 text-xs font-semibold text-muted-fg">영향받는 생산지시·수주(R-010)</div>
+          <div className="mb-1 text-xs font-semibold text-muted-fg">영향받는 수주(R-010) — 이 LOT의 생산실적이 이어진 수주 라인</div>
           <div className="flex flex-wrap gap-1.5">
-            {orders.slice(0, 20).map((o, i) => (
-              <Badge key={i} className="font-mono">
-                {Object.values(o)
-                  .filter((v) => typeof v === "string")
-                  .slice(0, 2)
-                  .join(" · ")}
-              </Badge>
-            ))}
+            {Object.values(
+              orders.reduce<Record<string, { so: string; cust: string; n: number }>>((m, o) => {
+                const so = `${o.salesDocumentNumber ?? ""}${o.salesDocumentSequence != null ? `-${o.salesDocumentSequence}` : ""}`;
+                (m[so] ??= { so, cust: String(o.customerID ?? ""), n: 0 }).n += 1;
+                return m;
+              }, {}),
+            )
+              .slice(0, 20)
+              .map((x) => (
+                <Badge key={x.so} className="font-mono" title={`생산실적 ${x.n}건이 이 수주 라인으로 이어짐`}>
+                  수주 {x.so}
+                  {x.cust && ` · 고객 ${x.cust}`} · 실적 {x.n}건
+                </Badge>
+              ))}
           </div>
         </div>
       )}
