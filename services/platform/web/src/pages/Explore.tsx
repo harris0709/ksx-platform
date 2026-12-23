@@ -1,6 +1,6 @@
 import cytoscape from "cytoscape";
 import { motion } from "framer-motion";
-import { AlertTriangle, ArrowDown, ArrowUp, BookOpen, Boxes, FileText, GitFork, Loader2, Search, Sparkles, Wrench } from "lucide-react";
+import { AlertTriangle, ArrowDown, ArrowUp, BookOpen, Boxes, FileText, GitFork, Loader2, Maximize2, Minimize2, Scan, Search, Sparkles, Wrench } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { Badge } from "@/components/ui/badge";
@@ -39,6 +39,7 @@ export function Explore() {
   const [err, setErr] = useState<string>();
   const [sel, setSel] = useState<string>("");
   const [tab, setTab] = useState<"graph" | "lot">("graph");
+  const [wide, setWide] = useState(false);                // 그래프 넓게 — 목록·카드를 아래로 내림
 
   async function search(text: string) {
     text = text.trim();
@@ -111,8 +112,8 @@ export function Explore() {
       {g && !ents.length && <Card className="p-6 text-sm text-muted-fg">내 범위에서 연결된 개체가 없습니다. 코드·이름을 바꿔 다시 찾아 보세요.</Card>}
 
       {g && ents.length > 0 && (
-        <div className="grid gap-4 xl:grid-cols-[280px_minmax(0,1fr)_320px]">
-          <Card className="h-fit max-h-[640px] overflow-auto p-3">
+        <div className={cn("grid gap-4", wide ? "xl:grid-cols-2" : "xl:grid-cols-[240px_minmax(0,1fr)_300px]")}>
+          <Card className={cn("h-fit max-h-[calc(100vh-220px)] overflow-auto p-3", wide && "order-2")}>
             <div className="mb-2 px-1 text-xs font-semibold text-muted-fg">개체 {ents.length}개 · 검색어가 가리킨 것 먼저</div>
             {ents.map((e) => (
               <button
@@ -141,8 +142,8 @@ export function Explore() {
             ))}
           </Card>
 
-          <Card className="min-w-0">
-            <CardHeader className="flex-row items-center justify-between">
+          <Card className={cn("min-w-0", wide && "order-1 xl:col-span-2")}>
+            <CardHeader className="flex-row items-center justify-between gap-2">
               <div className="flex gap-1 rounded-xl bg-muted p-1">
                 {(
                   [
@@ -165,7 +166,10 @@ export function Explore() {
                   </button>
                 ))}
               </div>
-              <div className="hidden max-w-[55%] flex-wrap justify-end gap-2 md:flex">
+              <Button variant="ghost" size="sm" className="order-last shrink-0" onClick={() => setWide(!wide)} title={wide ? "원래 크기" : "그래프를 넓게"}>
+                {wide ? <Minimize2 /> : <Maximize2 />} {wide ? "원래대로" : "넓게"}
+              </Button>
+              <div className="hidden max-w-[55%] flex-1 flex-wrap justify-end gap-2 md:flex">
                 {labels.slice(0, 8).map((l) => (
                   <span key={l} className="flex items-center gap-1 text-[11px] text-muted-fg">
                     <span className="size-2 rounded-full" style={{ background: color(l) }} />
@@ -192,7 +196,7 @@ export function Explore() {
                   {lot ? <Genealogy lot={lot} /> : <div className="text-sm text-muted-fg">검색 결과에 로트가 있으면 목록에서 고르세요. 로트 ID를 모르면 추론 사건 화면에서 대상 LOT을 누르면 여기로 옵니다.</div>}
                 </div>
               ) : (
-                <Graph g={g} ents={ents} sel={sel} onSel={(k) => {
+                <Graph g={g} ents={ents} sel={sel} wide={wide} onSel={(k) => {
                   setSel(k);
                   if (k.startsWith("Lot:")) {
                     setLot(k.slice(4));
@@ -203,7 +207,7 @@ export function Explore() {
             </CardContent>
           </Card>
 
-          <div className="flex min-w-0 flex-col gap-4">
+          <div className={cn("flex min-w-0 flex-col gap-4", wide && "order-3")}>
             {cur && <NounCard ent={cur} />}
             <Linked g={g} />
           </div>
@@ -213,7 +217,7 @@ export function Explore() {
   );
 }
 
-function Graph({ g, ents, sel, onSel, color }: { g: Ground; ents: Ent[]; sel: string; onSel: (k: string) => void; color: (l: string) => string }) {
+function Graph({ g, ents, sel, wide, onSel, color }: { g: Ground; ents: Ent[]; sel: string; wide: boolean; onSel: (k: string) => void; color: (l: string) => string }) {
   const ref = useRef<HTMLDivElement>(null);
   const cyRef = useRef<cytoscape.Core | null>(null);
   useEffect(() => {
@@ -278,9 +282,31 @@ function Graph({ g, ents, sel, onSel, color }: { g: Ground; ents: Ent[]; sel: st
     }
     cy.on("tap", "node", (e) => onSel(e.target.id()));
     cyRef.current = cy;
-    return () => cy.destroy();
+    const ro = new ResizeObserver(() => cy.resize());          // 넓게·창 크기 바뀌면 다시 맞춤
+    ro.observe(ref.current);
+
+    return () => {
+      ro.disconnect();
+      cy.destroy();
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [g]);
+  useEffect(() => {
+    const cy = cyRef.current;
+    if (!cy) return;
+    const t = setTimeout(() => {
+      cy.resize();
+      cy.fit(undefined, 30);
+      if (cy.zoom() > 1.2) (cy.zoom(1.2), cy.center());
+    }, 60);
+    return () => clearTimeout(t);
+  }, [wide]);
+  const fit = () => {
+    const cy = cyRef.current;
+    if (!cy) return;
+    cy.fit(undefined, 30);
+    if (cy.zoom() > 1.2) (cy.zoom(1.2), cy.center());
+  };
   useEffect(() => {
     const cy = cyRef.current;
     if (!cy) return;
@@ -292,9 +318,14 @@ function Graph({ g, ents, sel, onSel, color }: { g: Ground; ents: Ent[]; sel: st
   }, [sel, g]);
   return (
     <div>
-      <div ref={ref} className="grid-dots h-[520px] w-full rounded-xl border border-border" />
+      <div className="relative">
+        <div ref={ref} className={cn("grid-dots w-full rounded-xl border border-border", wide ? "h-[calc(100vh-200px)] min-h-[640px]" : "h-[calc(100vh-260px)] min-h-[600px]")} />
+        <Button variant="secondary" size="sm" className="absolute right-3 top-3" onClick={fit} title="전체가 보이게 맞춤">
+          <Scan /> 맞춤
+        </Button>
+      </div>
       <div className="mt-2 text-xs text-muted-fg">
-        노드를 누르면 그 개체의 명사 카드와 연결 관계를 봅니다 · 관계 {g.relations.length}개{ents.length > 80 && " · 개체가 많아 처음 80개만 그림"}
+        노드를 누르면 그 개체의 명사 카드와 연결 관계를 봅니다 · 휠로 확대·축소, 끌어서 이동 · 관계 {g.relations.length}개{ents.length > 80 && " · 개체가 많아 처음 80개만 그림"}
       </div>
     </div>
   );

@@ -144,7 +144,7 @@ export function Layout({ children }: { children: ReactNode }) {
           </DropdownMenu>
         </header>
         <main className="flex-1 overflow-y-auto">
-          <motion.div key={loc.pathname} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.25 }} className="mx-auto max-w-7xl p-4 md:p-8">
+          <motion.div key={loc.pathname} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.25 }} className={cn("mx-auto p-4 md:p-8", loc.pathname === "/explore" || loc.pathname === "/agent" ? "max-w-[1840px]" : "max-w-7xl")}>
             {children}
           </motion.div>
         </main>
