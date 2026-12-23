@@ -37,9 +37,26 @@ export async function userManager(): Promise<UserManager> {
   return manager;
 }
 
+// 토큰이 30초 안에 끝나면 미리 새로 받는다(갱신 토큰). PC가 잠들었다 깨면 자동 갱신 타이머가 놓친다 — 2026-12-24 PC 확인
+const SKEW = 30;
 export async function currentUser(): Promise<User | null> {
-  const u = await (await userManager()).getUser();
-  return u && !u.expired ? u : null;
+  const m = await userManager();
+  const u = await m.getUser();
+  if (!u) return null;
+  if ((u.expires_in ?? 0) > SKEW) return u;
+  return renew();
+}
+
+// 갱신 토큰으로 새 토큰 — 실패하면(갱신 토큰도 만료·Keycloak 세션 끝) 저장된 사용자를 지워 로그인 화면으로
+export async function renew(): Promise<User | null> {
+  const m = await userManager();
+  try {
+    const u = await m.signinSilent();
+    return u && !u.expired ? u : null;
+  } catch {
+    await m.removeUser();
+    return null;
+  }
 }
 
 export async function login(returnTo = "/") {
