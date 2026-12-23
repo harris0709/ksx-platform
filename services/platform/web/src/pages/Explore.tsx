@@ -1,7 +1,8 @@
 import cytoscape from "cytoscape";
 import { motion } from "framer-motion";
-import { AlertTriangle, ArrowDown, ArrowUp, BookOpen, Boxes, FileText, GitFork, Loader2, Search, Sparkles, Wrench } from "lucide-react";
+import { AlertTriangle, ArrowDown, ArrowUp, BookOpen, Boxes, FileText, GitFork, Loader2, Maximize2, Minimize2, Scan, Search, Sparkles, Wrench } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -29,12 +30,16 @@ const PALETTE = ["#6366f1", "#06b6d4", "#10b981", "#f59e0b", "#8b5cf6", "#ec4899
 const EXAMPLES = ["다이캐스팅 공정", "포장 SOP", "설비 고장", "LOT 계보"];
 
 export function Explore() {
+  const [params] = useSearchParams();
   const [q, setQ] = useState("");
+  const [lotInput, setLotInput] = useState("");
+  const [lot, setLot] = useState("");
   const [g, setG] = useState<Ground | null>(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string>();
   const [sel, setSel] = useState<string>("");
   const [tab, setTab] = useState<"graph" | "lot">("graph");
+  const [wide, setWide] = useState(false);                // 그래프 넓게 — 목록·카드를 아래로 내림
 
   async function search(text: string) {
     text = text.trim();
@@ -48,7 +53,10 @@ export function Explore() {
       setG(row);
       const first = row?.entities.find((e) => e.direct) ?? row?.entities[0];
       setSel(first ? key(first) : "");
-      setTab("graph");
+      const lotHit = row?.entities.find((e) => e.label === "Lot" && e.direct);
+      setLot(lotHit?.id ?? "");
+      setLotInput(lotHit?.id ?? "");
+      setTab(lotHit ? "lot" : "graph");
     } catch (e) {
       setErr(e instanceof Error ? e.message : String(e));
       setG(null);
@@ -56,6 +64,13 @@ export function Explore() {
       setBusy(false);
     }
   }
+
+  // 다른 화면(추론 사건 등)에서 /explore?q=개체 로 넘어오면 바로 찾는다
+  useEffect(() => {
+    const x = params.get("q");
+    if (x) search(x);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [params]);
 
   const ents = useMemo(() => [...(g?.entities ?? [])].sort((a, b) => Number(!!b.direct) - Number(!!a.direct)), [g]);
   const cur = ents.find((e) => key(e) === sel);
@@ -97,11 +112,19 @@ export function Explore() {
       {g && !ents.length && <Card className="p-6 text-sm text-muted-fg">내 범위에서 연결된 개체가 없습니다. 코드·이름을 바꿔 다시 찾아 보세요.</Card>}
 
       {g && ents.length > 0 && (
-        <div className="grid gap-4 xl:grid-cols-[280px_minmax(0,1fr)_320px]">
-          <Card className="h-fit max-h-[640px] overflow-auto p-3">
+        <div className={cn("grid gap-4", wide ? "xl:grid-cols-2" : "xl:grid-cols-[240px_minmax(0,1fr)_300px]")}>
+          <Card className={cn("h-fit max-h-[calc(100vh-220px)] overflow-auto p-3", wide && "order-2")}>
             <div className="mb-2 px-1 text-xs font-semibold text-muted-fg">개체 {ents.length}개 · 검색어가 가리킨 것 먼저</div>
             {ents.map((e) => (
-              <button key={key(e)} onClick={() => setSel(key(e))} className={cn("mb-0.5 flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-sm", sel === key(e) ? "bg-brand-500/12" : "hover:bg-muted")}>
+              <button
+                key={key(e)}
+                onClick={() => {
+                  setSel(key(e));
+                  if (e.label === "Lot") {
+                    setLot(e.id);
+                    setLotInput(e.id);
+                  }
+                }} className={cn("mb-0.5 flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-sm", sel === key(e) ? "bg-brand-500/12" : "hover:bg-muted")}>
                 <span className="size-2 shrink-0 rounded-full" style={{ background: color(e.label) }} />
                 <span className="min-w-0 flex-1">
                   <span className="block truncate font-mono text-xs">{e.id}</span>
@@ -119,8 +142,8 @@ export function Explore() {
             ))}
           </Card>
 
-          <Card className="min-w-0">
-            <CardHeader className="flex-row items-center justify-between">
+          <Card className={cn("min-w-0", wide && "order-1 xl:col-span-2")}>
+            <CardHeader className="flex-row items-center justify-between gap-2">
               <div className="flex gap-1 rounded-xl bg-muted p-1">
                 {(
                   [
@@ -130,16 +153,23 @@ export function Explore() {
                 ).map(([id, label]) => (
                   <button
                     key={id}
-                    disabled={id === "lot" && cur?.label !== "Lot"}
-                    title={id === "lot" && cur?.label !== "Lot" ? "LOT 개체를 고르면 열립니다" : undefined}
-                    onClick={() => setTab(id)}
+                    onClick={() => {
+                      setTab(id);
+                      if (id === "lot" && cur?.label === "Lot") {
+                        setLot(cur.id);
+                        setLotInput(cur.id);
+                      }
+                    }}
                     className={cn("rounded-lg px-3 py-1.5 text-sm disabled:opacity-40", tab === id ? "bg-card text-fg shadow-sm" : "text-muted-fg")}
                   >
                     {label}
                   </button>
                 ))}
               </div>
-              <div className="hidden max-w-[55%] flex-wrap justify-end gap-2 md:flex">
+              <Button variant="ghost" size="sm" className="order-last shrink-0" onClick={() => setWide(!wide)} title={wide ? "원래 크기" : "그래프를 넓게"}>
+                {wide ? <Minimize2 /> : <Maximize2 />} {wide ? "원래대로" : "넓게"}
+              </Button>
+              <div className="hidden max-w-[55%] flex-1 flex-wrap justify-end gap-2 md:flex">
                 {labels.slice(0, 8).map((l) => (
                   <span key={l} className="flex items-center gap-1 text-[11px] text-muted-fg">
                     <span className="size-2 rounded-full" style={{ background: color(l) }} />
@@ -149,11 +179,35 @@ export function Explore() {
               </div>
             </CardHeader>
             <CardContent>
-              {tab === "lot" && cur?.label === "Lot" ? <Genealogy lot={cur.id} /> : <Graph g={g} ents={ents} sel={sel} onSel={setSel} color={color} />}
+              {tab === "lot" ? (
+                <div className="flex flex-col gap-4">
+                  <form
+                    className="flex items-center gap-2"
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      setLot(lotInput.trim());
+                    }}
+                  >
+                    <input value={lotInput} onChange={(e) => setLotInput(e.target.value)} placeholder="LOT ID를 넣으세요 (목록의 로트를 고르거나, 추론 사건 화면의 대상 LOT)" className="flex-1 rounded-lg border border-border bg-transparent px-3 py-1.5 font-mono text-sm outline-none focus:border-brand-500/50" />
+                    <Button type="submit" size="sm" variant="secondary" disabled={!lotInput.trim()}>
+                      <GitFork /> 계보 보기
+                    </Button>
+                  </form>
+                  {lot ? <Genealogy lot={lot} /> : <div className="text-sm text-muted-fg">검색 결과에 로트가 있으면 목록에서 고르세요. 로트 ID를 모르면 추론 사건 화면에서 대상 LOT을 누르면 여기로 옵니다.</div>}
+                </div>
+              ) : (
+                <Graph g={g} ents={ents} sel={sel} wide={wide} onSel={(k) => {
+                  setSel(k);
+                  if (k.startsWith("Lot:")) {
+                    setLot(k.slice(4));
+                    setLotInput(k.slice(4));
+                  }
+                }} color={color} />
+              )}
             </CardContent>
           </Card>
 
-          <div className="flex min-w-0 flex-col gap-4">
+          <div className={cn("flex min-w-0 flex-col gap-4", wide && "order-3")}>
             {cur && <NounCard ent={cur} />}
             <Linked g={g} />
           </div>
@@ -163,7 +217,7 @@ export function Explore() {
   );
 }
 
-function Graph({ g, ents, sel, onSel, color }: { g: Ground; ents: Ent[]; sel: string; onSel: (k: string) => void; color: (l: string) => string }) {
+function Graph({ g, ents, sel, wide, onSel, color }: { g: Ground; ents: Ent[]; sel: string; wide: boolean; onSel: (k: string) => void; color: (l: string) => string }) {
   const ref = useRef<HTMLDivElement>(null);
   const cyRef = useRef<cytoscape.Core | null>(null);
   useEffect(() => {
@@ -215,7 +269,10 @@ function Graph({ g, ents, sel, onSel, color }: { g: Ground; ents: Ent[]; sel: st
         { selector: "edge.near", style: { label: "data(label)", "line-color": "#818cf8", "target-arrow-color": "#818cf8", width: 2 } },
         { selector: "node.sel", style: { "border-color": "#22d3ee", "border-width": 4, width: 38, height: 38 } },
       ],
-      layout: { name: "breadthfirst", roots: ents.filter((e) => e.direct).map((e) => `[id = "${key(e)}"]`).join(",") || undefined, directed: false, spacingFactor: 1.15, padding: 40, animate: false } as cytoscape.LayoutOptions,
+      // 개체가 적으면 검색 개체를 위에 둔 나무 모양, 많으면 힘 배치(겹치지 않게)
+      layout: (ents.length <= 12
+        ? { name: "breadthfirst", roots: ents.filter((e) => e.direct).map((e) => `[id = "${key(e)}"]`).join(",") || undefined, directed: false, spacingFactor: 1.15, padding: 40, animate: false }
+        : { name: "cose", animate: false, padding: 30, nodeRepulsion: () => 60000, idealEdgeLength: () => 90, nodeOverlap: 40, gravity: 0.4, numIter: 2000, randomize: true }) as cytoscape.LayoutOptions,
       wheelSensitivity: 0.2,
       maxZoom: 2.5,
     });
@@ -225,9 +282,31 @@ function Graph({ g, ents, sel, onSel, color }: { g: Ground; ents: Ent[]; sel: st
     }
     cy.on("tap", "node", (e) => onSel(e.target.id()));
     cyRef.current = cy;
-    return () => cy.destroy();
+    const ro = new ResizeObserver(() => cy.resize());          // 넓게·창 크기 바뀌면 다시 맞춤
+    ro.observe(ref.current);
+
+    return () => {
+      ro.disconnect();
+      cy.destroy();
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [g]);
+  useEffect(() => {
+    const cy = cyRef.current;
+    if (!cy) return;
+    const t = setTimeout(() => {
+      cy.resize();
+      cy.fit(undefined, 30);
+      if (cy.zoom() > 1.2) (cy.zoom(1.2), cy.center());
+    }, 60);
+    return () => clearTimeout(t);
+  }, [wide]);
+  const fit = () => {
+    const cy = cyRef.current;
+    if (!cy) return;
+    cy.fit(undefined, 30);
+    if (cy.zoom() > 1.2) (cy.zoom(1.2), cy.center());
+  };
   useEffect(() => {
     const cy = cyRef.current;
     if (!cy) return;
@@ -239,9 +318,14 @@ function Graph({ g, ents, sel, onSel, color }: { g: Ground; ents: Ent[]; sel: st
   }, [sel, g]);
   return (
     <div>
-      <div ref={ref} className="grid-dots h-[520px] w-full rounded-xl border border-border" />
+      <div className="relative">
+        <div ref={ref} className={cn("grid-dots w-full rounded-xl border border-border", wide ? "h-[calc(100vh-200px)] min-h-[640px]" : "h-[calc(100vh-260px)] min-h-[600px]")} />
+        <Button variant="secondary" size="sm" className="absolute right-3 top-3" onClick={fit} title="전체가 보이게 맞춤">
+          <Scan /> 맞춤
+        </Button>
+      </div>
       <div className="mt-2 text-xs text-muted-fg">
-        노드를 누르면 그 개체의 명사 카드와 연결 관계를 봅니다 · 관계 {g.relations.length}개{ents.length > 80 && " · 개체가 많아 처음 80개만 그림"}
+        노드를 누르면 그 개체의 명사 카드와 연결 관계를 봅니다 · 휠로 확대·축소, 끌어서 이동 · 관계 {g.relations.length}개{ents.length > 80 && " · 개체가 많아 처음 80개만 그림"}
       </div>
     </div>
   );
@@ -405,16 +489,22 @@ function Genealogy({ lot }: { lot: string }) {
       </div>
       {orders.length > 0 && (
         <div>
-          <div className="mb-1 text-xs font-semibold text-muted-fg">영향받는 생산지시·수주(R-010)</div>
+          <div className="mb-1 text-xs font-semibold text-muted-fg">영향받는 수주(R-010) — 이 LOT의 생산실적이 이어진 수주 라인</div>
           <div className="flex flex-wrap gap-1.5">
-            {orders.slice(0, 20).map((o, i) => (
-              <Badge key={i} className="font-mono">
-                {Object.values(o)
-                  .filter((v) => typeof v === "string")
-                  .slice(0, 2)
-                  .join(" · ")}
-              </Badge>
-            ))}
+            {Object.values(
+              orders.reduce<Record<string, { so: string; cust: string; n: number }>>((m, o) => {
+                const so = `${o.salesDocumentNumber ?? ""}${o.salesDocumentSequence != null ? `-${o.salesDocumentSequence}` : ""}`;
+                (m[so] ??= { so, cust: String(o.customerID ?? ""), n: 0 }).n += 1;
+                return m;
+              }, {}),
+            )
+              .slice(0, 20)
+              .map((x) => (
+                <Badge key={x.so} className="font-mono" title={`생산실적 ${x.n}건이 이 수주 라인으로 이어짐`}>
+                  수주 {x.so}
+                  {x.cust && ` · 고객 ${x.cust}`} · 실적 {x.n}건
+                </Badge>
+              ))}
           </div>
         </div>
       )}

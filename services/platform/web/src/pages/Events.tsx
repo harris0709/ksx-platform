@@ -1,6 +1,7 @@
 import { motion } from "framer-motion";
 import { AlertTriangle, ArrowDown, ArrowUp, Loader2, RefreshCw } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
+import { Link } from "react-router-dom";
 import { Chart } from "@/components/charts/Chart";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -148,7 +149,13 @@ export function Events() {
                       <span className="mr-1.5 inline-block size-2 rounded-full" style={{ background: color(e.event) }} />
                       {e.event}
                     </td>
-                    <td className="max-w-44 truncate py-2.5 pr-2 font-mono text-xs">{subjectOf(e)}</td>
+                    <td className="max-w-44 truncate py-2.5 pr-2 font-mono text-xs">
+                      {subjectOf(e) && (
+                        <Link to={`/explore?q=${encodeURIComponent(String(e.lot ?? subjectOf(e)))}`} onClick={(ev) => ev.stopPropagation()} className="hover:text-brand-500 hover:underline" title="지식 탐색에서 보기">
+                          {subjectOf(e)}
+                        </Link>
+                      )}
+                    </td>
                     <td className="py-2.5 pr-2 font-mono text-xs text-muted-fg">{e.rule_id}</td>
                     <td className="py-2.5 text-xs text-muted-fg">{LINK_KEYS.some((k) => e[k]) ? "●" : ""}</td>
                   </tr>
