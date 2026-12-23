@@ -300,9 +300,9 @@ function Detail({ k, cat, ym }: { k: K; cat: Catalog; ym: string }) {
               </div>
             </div>
             {snap && (
-              <div className="flex gap-2 rounded-lg bg-amber-500/10 p-2 text-amber-700 dark:text-amber-300">
-                <Info className="size-4 shrink-0" />
-                시점 KPI — 원천이 현재 상태만 보관해 기준일 값만 있습니다. 월별·일별 추이는 일별 스냅샷 적재(S3 이력)가 있어야 합니다.
+              <div className="flex gap-2 rounded-lg bg-muted/60 p-2">
+                <Info className="size-4 shrink-0 text-brand-500" />
+                시점 KPI — 기준일 현재 값으로 봅니다(월 선택과 무관).
               </div>
             )}
             {k.prov?.note && <div className="rounded-lg bg-muted/60 p-2">참고: {k.prov.note}</div>}
