@@ -96,6 +96,13 @@ docker compose up -d --build platform
 모의 LLM은 질문에 SOP·조항·문서·절차가 있으면 `search_docs`, 그 밖에는 `find_inferred_events`를 한 번 부르고, 결과에 근거 번호만 붙인 짧은 답(“모의 LLM 답”)을 낸다. 도구 호출·근거 패널·점검 표시까지 실제 흐름 그대로 시험된다.
 실제 모델로 되돌리기: `docker compose --profile chat up -d chat`(KSX_LLM_URL 없이).
 
+## 4-2. 대화 기록(#136)
+
+- AI 에이전트 대화는 플랫폼 컨테이너의 SQLite 파일(`/data/platform.db`, 볼륨 `platform-data`)에 사용자별로 저장된다. 다시 빌드해도 남는다.
+- API: `GET/POST /api/conversations`, `GET/PATCH/DELETE /api/conversations/{id}`, `POST /api/conversations/{id}/turns` — 소유자는 토큰(기업/사용자).
+- 백업: `docker compose cp platform:/data/platform.db ./platform-backup.db` (대화에는 원장 값이 들어 있을 수 있다 — 백업 파일도 같은 보안 등급으로 보관).
+- 개발 모드(compose 없이)는 `services/platform/data/platform.db`(git 제외) 또는 `PLATFORM_DATA`로 바꾼다.
+
 ## 5. 문제 해결
 
 **로그인 후 "연결할 수 없습니다 · Failed to fetch"** — 브라우저가 Keycloak 토큰 주소(:8180)를 부를 때 CORS로 막힌 것이다. `ksx-portal` 클라이언트의 웹 출처(webOrigins)에 콘솔 주소(`http://localhost:8088`, 개발 모드 `http://localhost:5173`)가 있어야 한다. 돌아올 주소가 `http://localhost:*`처럼 와일드카드이면 `+`(돌아올 주소에서 출처를 자동으로 만듦)가 출처를 만들지 못한다.

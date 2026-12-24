@@ -9,6 +9,8 @@
   GET  /api/kpis    KPI 카탈로그 메타(이름·단위·주기·방향·목표·대표값·차원) — 대화 서버 /kpi_catalog
   GET  /api/quality 데이터 품질 요약(S3 정제 기록·S6 SHACL) — 대화 서버 /quality
   GET  /api/docs    현행 판 문서 목록(번호·판·제목·절) — 대화 서버 /docs_catalog
+  GET/POST /api/conversations · GET/PATCH/DELETE /api/conversations/{id} · POST /api/conversations/{id}/turns
+                    AI 에이전트 대화 기록(#136) — 토큰의 사용자 것만
   그 밖          web/dist 의 SPA(없는 경로는 index.html — 화면 라우터가 처리)
 
 범위(기업·사업장·공장)는 토큰 클레임에서만 정한다. 화면이 보낸 값으로 범위를 바꾸지 않는다(구현안내서 12.2).
@@ -30,6 +32,7 @@ from ksxchat.auth import AuthError, Verifier
 
 from . import health as health_mod
 from .config import Config
+from .store import Store
 
 
 def menu_for(menu: dict, roles: list[str]) -> tuple[list[dict], bool]:
@@ -55,8 +58,9 @@ def menu_for(menu: dict, roles: list[str]) -> tuple[list[dict], bool]:
     return out, admin
 
 
-def build(cfg: Config, verifier: Verifier | None = None, probe=None) -> Starlette:
+def build(cfg: Config, verifier: Verifier | None = None, probe=None, store: Store | None = None) -> Starlette:
     ver = verifier or Verifier(cfg.issuer, cfg.jwks, [cfg.client])
+    st = store or Store(cfg.data)
 
     def scope(request: Request) -> dict:
         h = request.headers.get("authorization", "")
@@ -157,6 +161,58 @@ def build(cfg: Config, verifier: Verifier | None = None, probe=None) -> Starlett
                 yield f"data: {json.dumps({'type': 'error', 'message': f'대화 서버에 연결할 수 없습니다 ({type(e).__name__})'}, ensure_ascii=False)}\n\n"
         return StreamingResponse(relay(), media_type="text/event-stream", headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 
+    # ---- 대화 기록(#136) — 소유자는 토큰의 기업/사용자
+    def owner_of(request: Request) -> tuple[str, dict]:
+        s = scope(request)
+        return f"{s['enterpriseId']}/{s['user']}", s
+
+    async def conv_list(request: Request) -> Response:
+        try:
+            owner, s = owner_of(request)
+        except AuthError as e:
+            return JSONResponse({"error": str(e)}, status_code=401)
+        if request.method == "POST":
+            try:
+                body = await request.json()
+            except ValueError:
+                body = {}
+            return JSONResponse(await run_in_threadpool(st.create, owner, str(body.get("title") or ""), s["plants"]), status_code=201)
+        return JSONResponse({"conversations": await run_in_threadpool(st.list, owner)})
+
+    async def conv_one(request: Request) -> Response:
+        try:
+            owner, _ = owner_of(request)
+        except AuthError as e:
+            return JSONResponse({"error": str(e)}, status_code=401)
+        cid = request.path_params["cid"]
+        if request.method == "DELETE":
+            ok = await run_in_threadpool(st.delete, owner, cid)
+        elif request.method == "PATCH":
+            try:
+                body = await request.json()
+            except ValueError:
+                body = {}
+            ok = await run_in_threadpool(st.rename, owner, cid, str(body.get("title") or ""))
+        else:
+            c = await run_in_threadpool(st.get, owner, cid)
+            return JSONResponse(c) if c else JSONResponse({"error": "대화가 없습니다"}, status_code=404)
+        return JSONResponse({"ok": True}) if ok else JSONResponse({"error": "대화가 없습니다"}, status_code=404)
+
+    async def conv_turn(request: Request) -> Response:
+        try:
+            owner, _ = owner_of(request)
+        except AuthError as e:
+            return JSONResponse({"error": str(e)}, status_code=401)
+        try:
+            body = await request.json()
+        except ValueError:
+            return JSONResponse({"error": "JSON 본문이 필요합니다"}, status_code=400)
+        try:
+            r = await run_in_threadpool(st.add_turn, owner, request.path_params["cid"], body)
+        except ValueError as e:
+            return JSONResponse({"error": str(e)}, status_code=409)
+        return JSONResponse(r, status_code=201) if r else JSONResponse({"error": "대화가 없습니다"}, status_code=404)
+
     async def spa(request: Request) -> Response:
         web: Path = cfg.web
         rel = request.path_params.get("path", "")
@@ -173,6 +229,9 @@ def build(cfg: Config, verifier: Verifier | None = None, probe=None) -> Starlett
 
     return Starlette(routes=[
         Route("/api/config", config), Route("/api/health", health), Route("/api/me", me), Route("/api/services", services),
+        Route("/api/conversations", conv_list, methods=["GET", "POST"]),
+        Route("/api/conversations/{cid}", conv_one, methods=["GET", "PATCH", "DELETE"]),
+        Route("/api/conversations/{cid}/turns", conv_turn, methods=["POST"]),
         Route("/api/tool", tool, methods=["POST"]), Route("/api/chat", chat, methods=["POST"]), Route("/api/kpis", kpis), Route("/api/quality", quality), Route("/api/docs", docs),
         Mount("/api", routes=[Route("/{path:path}", api_404)]),
         Route("/{path:path}", spa),
