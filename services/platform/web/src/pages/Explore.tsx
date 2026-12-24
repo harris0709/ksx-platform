@@ -6,6 +6,7 @@ import { useSearchParams } from "react-router-dom";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { api } from "@/lib/api";
 import { callTool } from "@/lib/tools";
 import { cn } from "@/lib/utils";
 
@@ -39,6 +40,7 @@ export function Explore() {
   const [err, setErr] = useState<string>();
   const [sel, setSel] = useState<string>("");
   const [tab, setTab] = useState<"graph" | "lot">("graph");
+  const [via, setVia] = useState<string>("");             // 문서 번호로 찾으면 그 문서 제목으로 바꿔 찾았다는 표시
   const [wide, setWide] = useState(false);                // 그래프 넓게 — 목록·카드를 아래로 내림
 
   async function search(text: string) {
@@ -48,7 +50,17 @@ export function Explore() {
     setBusy(true);
     setErr(undefined);
     try {
-      const r = await callTool<Ground>("ksx-ontology", "ground_question", { question: text });
+      // 문서 번호(SOP-DC-001)는 개체가 아니다 — 질문 연결은 문서를 제목 낱말로 고르고, 고른 문서가 가리키는 개체를 더한다(A3)
+      let question = text;
+      setVia("");
+      if (/^[A-Z]{2,5}-[A-Z]{2,4}-\d{3}$/.test(text)) {
+        const d = (await api<{ documents: { doc_id: string; title: string }[] }>("/api/docs").catch(() => ({ documents: [] }))).documents.find((x) => x.doc_id === text);
+        if (d) {
+          question = d.title;
+          setVia(`문서 ${d.doc_id} 「${d.title}」의 제목으로 찾았습니다 — 그 문서가 연결표(sop_links)로 가리키는 개체가 함께 나옵니다`);
+        }
+      }
+      const r = await callTool<Ground>("ksx-ontology", "ground_question", { question });
       const row = r.rows?.[0] ?? null;
       setG(row);
       const first = row?.entities.find((e) => e.direct) ?? row?.entities[0];
@@ -109,7 +121,13 @@ export function Explore() {
           <AlertTriangle className="mt-0.5 size-4" /> {err}
         </Card>
       )}
-      {g && !ents.length && <Card className="p-6 text-sm text-muted-fg">내 범위에서 연결된 개체가 없습니다. 코드·이름을 바꿔 다시 찾아 보세요.</Card>}
+      {via && <div className="rounded-lg bg-brand-500/10 px-3 py-2 text-xs text-brand-600 dark:text-brand-400">{via}</div>}
+      {g && !ents.length && (
+        <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_360px]">
+          <Card className="p-6 text-sm text-muted-fg">내 범위에서 연결된 개체가 없습니다. 설비·LOT·품목 코드나 업무 말(예: 다이캐스팅 공정)로 다시 찾아 보세요.</Card>
+          <Linked g={g} />
+        </div>
+      )}
 
       {g && ents.length > 0 && (
         <div className={cn("grid gap-4", wide ? "xl:grid-cols-2" : "xl:grid-cols-[240px_minmax(0,1fr)_300px]")}>
