@@ -1,4 +1,4 @@
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@radix-ui/react-dropdown-menu";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuPortal, DropdownMenuSeparator, DropdownMenuTrigger } from "@radix-ui/react-dropdown-menu";
 import { AnimatePresence, motion } from "framer-motion";
 import { ChevronsLeft, LogOut, Menu as MenuIcon, UserRound } from "lucide-react";
 import { useState, type ReactNode } from "react";
@@ -125,7 +125,9 @@ export function Layout({ children }: { children: ReactNode }) {
                 <span className="hidden sm:inline">{me.name}</span>
               </button>
             </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" sideOffset={8} className="glass z-50 min-w-56 rounded-xl p-1.5 shadow-xl">
+            {/* 본문 카드(애니메이션 층) 위로 — 문서 맨 위 층에 그린다(PC 확인: 로그아웃 메뉴가 카드에 가림) */}
+            <DropdownMenuPortal>
+            <DropdownMenuContent align="end" sideOffset={8} className="z-[100] min-w-56 rounded-xl border border-border bg-[var(--bg)] p-1.5 shadow-2xl">
               <DropdownMenuLabel className="px-2.5 py-2">
                 <div className="text-sm font-semibold">{me.name}</div>
                 <div className="mt-1 flex flex-wrap gap-1">
@@ -141,6 +143,7 @@ export function Layout({ children }: { children: ReactNode }) {
                 <LogOut className="size-4" /> 로그아웃
               </DropdownMenuItem>
             </DropdownMenuContent>
+            </DropdownMenuPortal>
           </DropdownMenu>
         </header>
         <main className="flex-1 overflow-y-auto">

@@ -228,7 +228,7 @@ function DocView({ doc, sec, onSec }: { doc: Doc; sec: string; onSec: (s: string
                 </div>
                 <div className="mt-5 flex flex-wrap items-center gap-2 border-t border-border pt-3 text-xs text-muted-fg">
                   출처 {c.doc_id} v{c.version} {c.clause}
-                  <Link to={`/explore?q=${encodeURIComponent(c.doc_id)}`} className="ml-auto text-brand-500 hover:underline">
+                  <Link to={`/explore?q=${encodeURIComponent(c.doc_id)}`} className="ml-auto text-brand-500 hover:underline" title="문서 제목으로 질문 연결 — 연결표(sop_links)가 가리키는 개체">
                     지식 탐색에서 연결된 개체 보기 →
                   </Link>
                 </div>
