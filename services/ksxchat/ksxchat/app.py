@@ -3,6 +3,7 @@
   GET  /          대화 화면(로그인: Keycloak ksx-portal, PKCE)
   GET  /config    화면 설정(Keycloak 주소·realm·클라이언트, 모델, 기준 시각)
   POST /chat      {question, history?} + Authorization: Bearer <토큰> → SSE 사건 흐름
+  GET  /docs_catalog 현행 판 문서 목록(번호·판·제목·절) + 토큰 — 콘솔 문서 화면(P2)
   GET  /quality   데이터 품질 요약(S3 정제 기록·S6 SHACL) + 토큰 — 콘솔 데이터 품질 화면(P2)
   POST /tool      {server, tool, args} + 토큰 → 도구 결과(콘솔 화면용, 읽기 도구 허용 목록만 — 플랫폼 P2)
   GET  /kpi_catalog + 토큰 → KPI 카탈로그 메타(이름·단위·주기·방향·목표·대표값·차원 — 값·산식 SQL 없음, 콘솔 KPI 화면)
@@ -182,6 +183,52 @@ def build(cc: ChatConfig, verifier: Verifier | None = None) -> Starlette:
         except Exception as e:  # noqa: BLE001
             return JSONResponse({"error": f"품질 요약을 읽지 못했습니다: {type(e).__name__}: {str(e)[:200]}"}, status_code=500)
 
+    async def docs_catalog(req: Request):
+        """문서 화면(P2) — 허용 사업장의 현행 판 문서 목록(번호·판·제목·절 목록). Qdrant documents를 search_docs와 같은 필터로 훑는다
+        (임베딩 없이 — 목록·조항 보기는 임베딩 서비스가 꺼져 있어도 된다). 본문은 내지 않는다."""
+        auth = req.headers.get("authorization", "")
+        if not auth.lower().startswith("bearer "):
+            return JSONResponse({"error": "로그인이 필요합니다"}, status_code=401)
+        try:
+            claims = await asyncio.to_thread(ver.verify, auth.split(None, 1)[1])
+        except AuthError as e:
+            return JSONResponse({"error": str(e)}, status_code=401)
+
+        def catalog():
+            import re as _re
+            from ksxmcp import core, docs
+            ctx = core.load(cc.plan, cc.repo, claims)
+            q = docs._clients(ctx)[0]
+            out: dict[str, dict] = {}
+            off = None
+            while True:
+                body = {"limit": 512, "with_payload": ["doc_id", "version", "status", "title", "section", "chunk", "text"],
+                        "with_vector": False, "filter": docs._flt(ctx)}
+                if off is not None:
+                    body["offset"] = off
+                r = q.req("POST", f"/collections/{docs.COLL}/points/scroll", body)
+                for pt in r["points"]:
+                    p_ = pt["payload"]
+                    d = out.setdefault(p_["doc_id"], {"doc_id": p_["doc_id"], "version": p_.get("version"), "status": p_.get("status"),
+                                                      "title": p_.get("title"), "chunks": 0, "_sec": {}})
+                    d["chunks"] += 1
+                    secs = [p_.get("section") or ""] + _re.findall(r"^\[(.+)\]$", p_.get("text", ""), flags=_re.M)
+                    for sec in secs:
+                        if sec and _re.match(r"^\d", sec):
+                            d["_sec"].setdefault(sec, (p_.get("chunk") or 0))
+                off = r.get("next_page_offset")
+                if off is None:
+                    break
+            items = []
+            for d in sorted(out.values(), key=lambda x: x["doc_id"]):
+                d["sections"] = [k for k, _ in sorted(d.pop("_sec").items(), key=lambda kv: (kv[1], [int(x) for x in _re.findall(r"\d+", kv[0].split()[0])]))]
+                items.append(d)
+            return {"documents": items, "note": "허용 사업장의 현행 판만(폐기·초안 제외) — 본문은 조항을 고르면 get_clause로"}
+        try:
+            return JSONResponse(await asyncio.to_thread(catalog))
+        except Exception as e:  # noqa: BLE001
+            return JSONResponse({"error": f"문서 목록을 읽지 못했습니다(벡터 색인 Qdrant 확인): {type(e).__name__}: {str(e)[:200]}"}, status_code=500)
+
     async def chat(req: Request):
         auth = req.headers.get("authorization", "")
         if not auth.lower().startswith("bearer "):
@@ -205,5 +252,5 @@ def build(cc: ChatConfig, verifier: Verifier | None = None) -> Starlette:
         return StreamingResponse(gen(), media_type="text/event-stream", headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 
     return Starlette(routes=[Route("/", index), Route("/config", config), Route("/health", health),
-                             Route("/chat", chat, methods=["POST"]), Route("/tool", tool, methods=["POST"]), Route("/kpi_catalog", kpi_catalog), Route("/quality", quality),
+                             Route("/chat", chat, methods=["POST"]), Route("/tool", tool, methods=["POST"]), Route("/kpi_catalog", kpi_catalog), Route("/quality", quality), Route("/docs_catalog", docs_catalog),
                              Route("/auth/token", token, methods=["POST"])])

@@ -20,7 +20,7 @@ groups:
       - { id: events, label: 추론 사건, icon: sparkles, path: /events, phase: P2, ready: true, description: "사건 종류·기간별 목록 · 판단 값·근거 SOP 조항·원인 사슬" }
       - { id: quality, label: 데이터 품질, icon: shield, path: /quality, phase: P2, ready: true, description: "정제 기록(S3) · SHACL 검증(S6) · 규칙별 원천 행" }
       - { id: kpi, label: KPI, icon: gauge, path: /kpi, phase: P2, ready: true, description: "KPI 카탈로그 · 값·분해 · 분석 보고서(P6)" }
-      - { id: docs, label: 문서, icon: book, path: /docs, phase: P2, description: "SOP 검색(현행 판) · 조항 보기" }
+      - { id: docs, label: 문서, icon: book, path: /docs, phase: P2, ready: true, description: "SOP 목록·의미 검색(현행 판) · 절 목록·조항 본문" }
 
   - id: admin
     label: 관리
