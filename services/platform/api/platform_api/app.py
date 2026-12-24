@@ -8,6 +8,7 @@
   POST /api/chat    {question, history} → 대화 서버 /chat 스트리밍(SSE) 그대로 (AI 에이전트, P2)
   GET  /api/kpis    KPI 카탈로그 메타(이름·단위·주기·방향·목표·대표값·차원) — 대화 서버 /kpi_catalog
   GET  /api/quality 데이터 품질 요약(S3 정제 기록·S6 SHACL) — 대화 서버 /quality
+  GET  /api/docs    현행 판 문서 목록(번호·판·제목·절) — 대화 서버 /docs_catalog
   그 밖          web/dist 의 SPA(없는 경로는 index.html — 화면 라우터가 처리)
 
 범위(기업·사업장·공장)는 토큰 클레임에서만 정한다. 화면이 보낸 값으로 범위를 바꾸지 않는다(구현안내서 12.2).
@@ -130,6 +131,9 @@ def build(cfg: Config, verifier: Verifier | None = None, probe=None) -> Starlett
     async def quality(request: Request) -> Response:
         return await relay_get(request, "/quality")
 
+    async def docs(request: Request) -> Response:
+        return await relay_get(request, "/docs_catalog")
+
     async def chat(request: Request) -> Response:
         auth = bearer(request)
         if not auth:
@@ -169,7 +173,7 @@ def build(cfg: Config, verifier: Verifier | None = None, probe=None) -> Starlett
 
     return Starlette(routes=[
         Route("/api/config", config), Route("/api/health", health), Route("/api/me", me), Route("/api/services", services),
-        Route("/api/tool", tool, methods=["POST"]), Route("/api/chat", chat, methods=["POST"]), Route("/api/kpis", kpis), Route("/api/quality", quality),
+        Route("/api/tool", tool, methods=["POST"]), Route("/api/chat", chat, methods=["POST"]), Route("/api/kpis", kpis), Route("/api/quality", quality), Route("/api/docs", docs),
         Mount("/api", routes=[Route("/{path:path}", api_404)]),
         Route("/{path:path}", spa),
     ])

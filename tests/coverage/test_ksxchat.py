@@ -2054,6 +2054,27 @@ def test_platform_p2_tool_endpoint_and_mockllm():
             assert qj["cleansing"][0]["note"] == "중복 품목" and qj["cleansing"][0]["decision"] == "최근 행 유지"
             assert [r["n"] for r in qj["shacl"]] == [2] and qj["shacl"][0]["shape"] == "S1" and qj["shacl"][0]["cls"] == "Lot"
             assert qj["shacl"][0]["graph"] == "data/S1/A1"
+            # 문서 목록(/docs_catalog): 현행 판 문서·절 목록, 본문은 내지 않음
+            from ksxmcp import docs as D
+            K.load = lambda plan, repo, cl: types.SimpleNamespace(scope=types.SimpleNamespace(site="S1", graphs=frozenset()), cache={})
+            seen_f = []
+
+            class FQ:
+                def req(self, m, path, body):
+                    seen_f.append(body["filter"])
+                    return {"points": [{"payload": {"doc_id": "SOP-DC-001", "version": "3", "status": "현행", "title": "다이캐스팅 작업표준", "section": "1. 적용 범위", "chunk": 0,
+                                                    "text": "[다이캐스팅 작업표준 SOP-DC-001 v3 · 1. 적용 범위]\n본문\n[2. 공정 조건]\n본문"}},
+                                       {"payload": {"doc_id": "SOP-DC-001", "version": "3", "status": "현행", "title": "다이캐스팅 작업표준", "section": "3. 이상 시 조치", "chunk": 1, "text": "[머리]\n본문"}}],
+                            "next_page_offset": None}
+            saved_c = D._clients
+            D._clients = lambda ctx: (FQ(), None, None, {})
+            try:
+                dj = c.get("/docs_catalog", headers=h).json()
+                d0 = dj["documents"][0]
+                assert d0["doc_id"] == "SOP-DC-001" and d0["sections"] == ["1. 적용 범위", "2. 공정 조건", "3. 이상 시 조치"] and "text" not in d0
+                assert {"key": "site", "match": {"any": ["S1"]}} in seen_f[0]["must"]          # 허용 사업장 필터(search_docs와 같은)
+            finally:
+                D._clients = saved_c
         finally:
             K.load, K.ledger_rows, L.rule_notes = saved
     finally:

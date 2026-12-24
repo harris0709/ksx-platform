@@ -101,7 +101,7 @@ export function Quality() {
                   legend: { top: 0, right: 0, textStyle: { color: "#8b95ad" }, itemWidth: 10, itemHeight: 10 },
                   grid: { left: 8, right: 16, top: 28, bottom: 8, containLabel: true },
                   tooltip: { trigger: "axis", axisPointer: { type: "shadow" } },
-                  xAxis: { type: "value", splitLine: { lineStyle: { color: "rgba(148,163,184,0.15)" } } },
+                  xAxis: { type: "value", minInterval: 1, splitLine: { lineStyle: { color: "rgba(148,163,184,0.15)" } } },
                   yAxis: { type: "category", data: nouns, axisTick: { show: false } },
                   series: byAction.map(([a]) => ({
                     name: act(a).label,

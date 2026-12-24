@@ -87,7 +87,7 @@ def test_menu_by_role():
         for it in g["items"]:
             assert set(it) == {"id", "label", "icon", "path", "ready", "description"}   # 단계 번호(P2…)는 일반 사용자에게 내지 않음
     ready = {i["id"]: i["ready"] for g in pm["menu"] for i in g["items"]}
-    assert ready["overview"] and ready["system"] and ready["agent"] and ready["kpi"] and ready["explore"] and ready["quality"] and not ready["docs"] and not ready["pipeline"]
+    assert ready["overview"] and ready["system"] and ready["agent"] and ready["kpi"] and ready["explore"] and ready["quality"] and ready["docs"] and not ready["pipeline"]
 
 
 def test_menu_unique_and_phased():
@@ -170,7 +170,9 @@ def test_p2_proxy_to_chat_server():
     async def quality(req):
         seen.append((req.headers.get("authorization"), "quality"))
         return J({"cleansing": [{"rule_id": "R01", "n": 3}], "shacl": []})
-    fake = Starlette(routes=[Route("/quality", quality), Route("/tool", tool, methods=["POST"]), Route("/chat", chat, methods=["POST"]), Route("/kpi_catalog", kpi_catalog)])
+    async def docs(req):
+        return J({"documents": [{"doc_id": "SOP-DC-001", "sections": ["1. 적용 범위"]}]})
+    fake = Starlette(routes=[Route("/quality", quality), Route("/docs_catalog", docs), Route("/tool", tool, methods=["POST"]), Route("/chat", chat, methods=["POST"]), Route("/kpi_catalog", kpi_catalog)])
     import socket
     sk = socket.socket(); sk.bind(("127.0.0.1", 0)); port = sk.getsockname()[1]; sk.close()
     server = uvicorn.Server(uvicorn.Config(fake, host="127.0.0.1", port=port, log_level="error"))
@@ -189,6 +191,7 @@ def test_p2_proxy_to_chat_server():
         assert c.get("/api/kpis", headers=h).json()["kpis"][0]["headline"] == "전체" and seen[-1] == (h["Authorization"], "catalog")
         assert c.get("/api/quality").status_code == 401
         assert c.get("/api/quality", headers=h).json()["cleansing"][0]["rule_id"] == "R01" and seen[-1] == (h["Authorization"], "quality")
+        assert c.get("/api/docs", headers=h).json()["documents"][0]["doc_id"] == "SOP-DC-001"
         body = c.post("/api/chat", json={"question": "q"}, headers=h).text
         assert '"type": "delta"' in body and '"type": "final"' in body
     finally:
