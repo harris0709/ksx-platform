@@ -15,6 +15,22 @@ type Doc = { doc_id: string; version: string; status: string; title: string; chu
 type Hit = { doc_id: string; version: string; title: string; section: string; score: number; text: string; iris: string[] };
 type Clause = { doc_id: string; version: string; title: string; clause: string; text: string };
 
+// 검색 조각(500~800자)은 여러 절에 걸칠 수 있다 — 조각 머리의 절은 '시작 절'일 뿐. 조각을 [절] 표시로 나눠
+// 질문 낱말이 가장 많이 들어 있는 절을 '관련 절'로 고른다(화면 표시용 — 검색 순위는 도구 그대로).
+function bestSection(h: Hit, query: string): { sec: string; all: string[] } {
+  const lines = h.text.split("\n").slice(1);
+  const segs: { sec: string; text: string }[] = [{ sec: h.section, text: "" }];
+  for (const ln of lines) {
+    const m = ln.trim().match(/^\[(\d.+)\]$/);
+    if (m) segs.push({ sec: m[1], text: "" });
+    else segs[segs.length - 1].text += ` ${ln}`;
+  }
+  const words = query.split(/[\s,.?!·]+/).flatMap((w) => (w.length >= 4 ? [w.slice(0, 2), w.slice(2, 4), w] : w.length >= 2 ? [w] : []));
+  const score = (s: { sec: string; text: string }) => words.reduce((n, w) => n + (s.text.includes(w) ? 1 : 0) + (s.sec.includes(w) ? 2 : 0), 0);
+  const best = segs.reduce((a, b) => (score(b) > score(a) ? b : a), segs[0]);
+  return { sec: best.sec, all: [...new Set(segs.map((s) => s.sec).filter(Boolean))] };
+}
+
 const clauseNo = (sec: string) => (sec.match(/^(\d+(?:\.\d+)*)/) ?? [])[1] ?? "";
 const family = (id: string) => id.split("-").slice(0, 2).join("-");
 
@@ -106,25 +122,46 @@ export function Docs() {
         {hits && (
           <div className="mt-3 grid gap-2 md:grid-cols-2">
             {hits.length === 0 && <div className="text-sm text-muted-fg">맞는 조항이 없습니다.</div>}
-            {hits.map((h, i) => (
-              <motion.button
-                key={`${h.doc_id}-${h.section}-${i}`}
-                initial={{ opacity: 0, y: 6 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ delay: i * 0.03 }}
-                onClick={() => setSel({ doc: h.doc_id, sec: h.section })}
-                className="rounded-xl border border-border p-3 text-left transition-colors hover:border-brand-500/40 hover:bg-brand-500/5"
-              >
-                <div className="flex items-center gap-2 text-xs">
-                  <span className="font-mono font-semibold">{h.doc_id}</span>
-                  <span className="text-muted-fg">v{h.version}</span>
-                  <span className="truncate text-muted-fg">· {h.section}</span>
-                  <span className="ml-auto tabular-nums text-muted-fg/70">{h.score.toFixed(2)}</span>
-                </div>
-                <div className="mt-1 text-sm font-medium">{h.title}</div>
-                <div className="mt-1 line-clamp-2 text-xs text-muted-fg">{h.text.split("\n").slice(1).join(" ")}</div>
-              </motion.button>
-            ))}
+            {hits.map((h, i) => {
+              const b = bestSection(h, q);
+              return (
+                <motion.div
+                  key={`${h.doc_id}-${h.section}-${i}`}
+                  initial={{ opacity: 0, y: 6 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{ delay: i * 0.03 }}
+                  onClick={() => setSel({ doc: h.doc_id, sec: b.sec })}
+                  className="cursor-pointer rounded-xl border border-border p-3 text-left transition-colors hover:border-brand-500/40 hover:bg-brand-500/5"
+                >
+                  <div className="flex items-center gap-2 text-xs">
+                    <span className="font-mono font-semibold">{h.doc_id}</span>
+                    <span className="text-muted-fg">v{h.version}</span>
+                    <span className="truncate text-muted-fg">{h.title}</span>
+                    <span className="ml-auto tabular-nums text-muted-fg/70">{h.score.toFixed(2)}</span>
+                  </div>
+                  <div className="mt-1 text-sm font-medium">
+                    <span className="text-brand-500">관련 절</span> {b.sec}
+                  </div>
+                  <div className="mt-1 line-clamp-2 text-xs text-muted-fg">{h.text.split("\n").slice(1).join(" ")}</div>
+                  {b.all.length > 1 && (
+                    <div className="mt-1.5 flex flex-wrap gap-1">
+                      {b.all.map((s) => (
+                        <button
+                          key={s}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setSel({ doc: h.doc_id, sec: s });
+                          }}
+                          className={cn("rounded-md border px-1.5 py-0.5 text-[10px]", s === b.sec ? "border-brand-500/50 text-brand-600 dark:text-brand-400" : "border-border text-muted-fg hover:text-fg")}
+                        >
+                          {s}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </motion.div>
+              );
+            })}
           </div>
         )}
       </Card>
