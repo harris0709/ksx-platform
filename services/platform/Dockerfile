@@ -16,7 +16,8 @@ COPY services/ksxchat/ksxchat/__init__.py services/ksxchat/ksxchat/auth.py ./ksx
 COPY services/platform/api/platform_api ./platform_api
 COPY --from=web /web/dist ./web/dist
 ENV PLATFORM_WEB=/app/web/dist PYTHONUNBUFFERED=1 PYTHONUTF8=1
-RUN useradd -r -u 10001 app
+RUN useradd -r -u 10001 app && mkdir -p /data && chown app /data      # 대화 기록(볼륨 platform-data)
+ENV PLATFORM_DATA=/data/platform.db
 USER app
 EXPOSE 8088
 HEALTHCHECK --interval=15s --timeout=3s --retries=5 CMD python -c "import urllib.request;urllib.request.urlopen('http://localhost:8088/api/health',timeout=2)"

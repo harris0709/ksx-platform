@@ -1,9 +1,10 @@
 import { AnimatePresence, motion } from "framer-motion";
-import { AlertTriangle, ArrowUp, Bot, ChevronDown, Database, FileText, Gauge, History, Loader2, Mic, Network, Plus, Sparkles, Square, Timer } from "lucide-react";
+import { AlertTriangle, ArrowUp, Bot, ChevronDown, Database, FileText, Gauge, History, Loader2, MessageSquare, Mic, Network, Plus, Sparkles, Square, Timer, Trash2 } from "lucide-react";
 import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { api } from "@/lib/api";
 import { useSession } from "@/lib/session";
 import { chatStream, type ChatEvent } from "@/lib/tools";
 import { cn } from "@/lib/utils";
@@ -16,13 +17,30 @@ const SAMPLES = ["이번 달 추론 사건 중 심각한 것은?", "품질 관�
 type Source = { n: number; server: string; tool: string; args?: Record<string, unknown>; ms?: number; error?: { message?: string } | null; row_count?: number; rows?: Record<string, unknown>[]; done: boolean };
 type Turn = { id: number; q: string; answer: string; sources: Source[]; status: "run" | "ok" | "warn" | "error"; check?: { ok: boolean; problems?: string[] }; ms?: number; error?: string };
 
+type Conv = { id: string; title: string; scope: string[]; updated_at: number; n: number };
+type Saved = { question: string; answer: string; sources: Omit<Source, "done">[]; check?: Turn["check"]; ms?: number; status: "ok" | "warn" | "error" };
+
 const short = (s: string) => s.replace(/^ksx-/, "");
+const when = (t: number) => {
+  const d = new Date(t * 1000);
+  return d.toDateString() === new Date().toDateString() ? d.toLocaleTimeString("ko-KR", { hour: "2-digit", minute: "2-digit" }) : d.toLocaleDateString("ko-KR", { month: "short", day: "numeric" });
+};
 
 export function Agent() {
   const s = useSession();
   const [turns, setTurns] = useState<Turn[]>([]);
   const [draft, setDraft] = useState("");
   const [open, setOpen] = useState<{ t: number; n: number } | null>(null);
+  const [convs, setConvs] = useState<Conv[]>([]);
+  const [cid, setCid] = useState<string | null>(null);           // 지금 대화(저장된 대화 id) — 첫 질문 때 만든다(#136)
+  const [saveErr, setSaveErr] = useState<string>();
+  const loadList = () =>
+    api<{ conversations: Conv[] }>("/api/conversations")
+      .then((r) => setConvs(r.conversations))
+      .catch(() => undefined);
+  useEffect(() => {
+    loadList();
+  }, []);
   const abort = useRef<AbortController | null>(null);
   const end = useRef<HTMLDivElement>(null);
   const busy = turns.some((t) => t.status === "run");
@@ -34,15 +52,44 @@ export function Agent() {
 
   const update = (id: number, f: (t: Turn) => Turn) => setTurns((ts) => ts.map((t) => (t.id === id ? f(t) : t)));
 
+  async function openConv(id: string) {
+    if (busy) return;
+    const c = await api<{ id: string; turns: Saved[] }>(`/api/conversations/${id}`).catch(() => null);
+    if (!c) return loadList();
+    setCid(c.id);
+    setOpen(null);
+    setTurns(c.turns.map((t, i) => ({ id: i + 1, q: t.question, answer: t.answer, sources: (t.sources ?? []).map((x) => ({ ...x, done: true })), status: t.status, check: t.check ?? undefined, ms: t.ms ?? undefined })));
+  }
+
+  async function removeConv(id: string) {
+    if (!window.confirm("이 대화를 지울까요? 되돌릴 수 없습니다.")) return;
+    await api(`/api/conversations/${id}`, { method: "DELETE" }).catch(() => undefined);
+    if (id === cid) newConv();
+    loadList();
+  }
+
+  function newConv() {
+    setCid(null);
+    setTurns([]);
+    setOpen(null);
+  }
+
   async function ask(q: string) {
     q = q.trim();
     if (!q || busy) return;
     const id = Date.now();
+    const rec: Saved = { question: q, answer: "", sources: [], status: "ok" };   // 저장용 — 화면 상태와 같은 사건을 받아 채운다
     const history = turns.flatMap((t) => [{ role: "user", content: t.q }, { role: "assistant", content: t.answer }]).slice(-6);
     setTurns((ts) => [...ts, { id, q, answer: "", sources: [], status: "run" }]);
     setDraft("");
     abort.current = new AbortController();
     const on = (e: ChatEvent) => {
+      if (e.type === "tool_call") rec.sources.push({ n: e.n as number, server: e.server as string, tool: e.tool as string, args: e.args as Record<string, unknown> });
+      else if (e.type === "tool_result") rec.sources = rec.sources.map((x) => (x.n === e.n ? { ...x, ms: e.ms as number, error: e.error as Source["error"], row_count: e.row_count as number, rows: e.rows as Source["rows"] } : x));
+      else if (e.type === "delta") rec.answer += e.text as string;
+      else if (e.type === "discard") rec.answer = "";
+      else if (e.type === "final") Object.assign(rec, { answer: (e.answer as string) || rec.answer, check: e.check, status: e.verified ? "ok" : "warn", ms: (e.metrics as { total_ms?: number })?.total_ms });
+      else if (e.type === "error") Object.assign(rec, { status: "error", answer: rec.answer || `오류: ${e.message as string}` });
       if (e.type === "tool_call") update(id, (t) => ({ ...t, sources: [...t.sources, { n: e.n as number, server: e.server as string, tool: e.tool as string, args: e.args as Record<string, unknown>, done: false }] }));
       else if (e.type === "tool_result")
         update(id, (t) => ({
@@ -55,12 +102,32 @@ export function Agent() {
         update(id, (t) => ({ ...t, answer: (e.answer as string) || t.answer, check: e.check as Turn["check"], status: e.verified ? "ok" : "warn", ms: (e.metrics as { total_ms?: number })?.total_ms }));
       else if (e.type === "error") update(id, (t) => ({ ...t, status: "error", error: e.message as string }));
     };
+    let conv = cid;
+    try {
+      if (!conv) {
+        const c = await api<Conv>("/api/conversations", { method: "POST", body: JSON.stringify({ title: q }) });
+        conv = c.id;
+        setCid(c.id);
+      }
+    } catch {
+      conv = null;                                       // 저장이 안 돼도 대화는 한다
+    }
     try {
       await chatStream(q, history, on, abort.current.signal);
       update(id, (t) => (t.status === "run" ? { ...t, status: t.answer ? "ok" : "error", error: t.answer ? undefined : "응답이 끝나지 않았습니다" } : t));
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       update(id, (t) => ({ ...t, status: "error", error: msg.includes("abort") ? "중지했습니다" : msg }));
+      Object.assign(rec, { status: "error", answer: rec.answer || (msg.includes("abort") ? "중지했습니다" : `오류: ${msg}`) });
+    }
+    if (conv) {
+      try {
+        await api(`/api/conversations/${conv}/turns`, { method: "POST", body: JSON.stringify(rec) });
+        setSaveErr(undefined);
+      } catch (e) {
+        setSaveErr(`대화를 저장하지 못했습니다: ${e instanceof Error ? e.message : String(e)}`);
+      }
+      loadList();
     }
   }
 
@@ -69,9 +136,28 @@ export function Agent() {
   return (
     <div className="grid gap-4 xl:grid-cols-[220px_minmax(0,1fr)_340px]">
       <Card className="hidden h-fit p-3 xl:block">
-        <Button variant="secondary" size="sm" className="mb-3 w-full" onClick={() => setTurns([])} disabled={busy}>
+        <Button variant="secondary" size="sm" className="mb-3 w-full" onClick={newConv} disabled={busy}>
           <Plus /> 새 대화
         </Button>
+        <div className="mb-1 flex items-center gap-1.5 px-1 text-[11px] font-semibold uppercase tracking-wider text-muted-fg">
+          <MessageSquare className="size-3.5" /> 지난 대화
+        </div>
+        <div className="mb-3 max-h-[40vh] overflow-auto">
+          {convs.length === 0 && <div className="px-2 py-1 text-xs text-muted-fg">저장된 대화가 없습니다</div>}
+          {convs.map((c) => (
+            <div key={c.id} className={cn("group mb-0.5 flex items-center rounded-lg", cid === c.id ? "bg-brand-500/10" : "hover:bg-muted")}>
+              <button onClick={() => openConv(c.id)} disabled={busy} className="min-w-0 flex-1 px-2.5 py-1.5 text-left">
+                <div className={cn("truncate text-sm", cid === c.id ? "text-fg" : "text-muted-fg")}>{c.title}</div>
+                <div className="text-[10px] text-muted-fg/80">
+                  {when(c.updated_at)} · 질문 {c.n}
+                </div>
+              </button>
+              <button onClick={() => removeConv(c.id)} className="mr-1 hidden rounded p-1 text-muted-fg hover:text-rose-500 group-hover:block" aria-label="대화 지우기" title="대화 지우기">
+                <Trash2 className="size-3.5" />
+              </button>
+            </div>
+          ))}
+        </div>
         <div className="mb-2 flex items-center gap-1.5 px-1 text-[11px] font-semibold uppercase tracking-wider text-muted-fg">
           <History className="size-3.5" /> 이 대화의 질문
         </div>
@@ -81,7 +167,8 @@ export function Agent() {
             {t.q}
           </button>
         ))}
-        <div className="mt-3 px-1 text-[11px] text-muted-fg/80">지난 대화 저장은 다음 단계에서 붙습니다.</div>
+        <div className="mt-3 px-1 text-[11px] text-muted-fg/80">대화는 내 계정에만 저장됩니다(다른 사람은 볼 수 없음).</div>
+        {saveErr && <div className="mt-2 px-1 text-[11px] text-rose-500">{saveErr}</div>}
       </Card>
 
       <div className="flex min-w-0 flex-col gap-4">

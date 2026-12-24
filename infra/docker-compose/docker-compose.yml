@@ -507,6 +507,8 @@ services:
       KSX_ENTERPRISE: ${KSX_ENTERPRISE:-}                      # 설치 기업 표시 이름(설치 1개 = 기업 1개, #124)
       QDRANT_API_KEY: ${QDRANT_API_KEY}                        # 상태 점검 머리글에만 — 화면에 내지 않음
       KSX_CHAT_URL: http://chat:8090                           # P2: 콘솔 데이터·AI 에이전트는 대화 서버(도구 허브)를 거친다 — 사용자 토큰 그대로
+    volumes:
+      - platform-data:/data                                    # AI 에이전트 대화 기록(SQLite, #136) — 사용자별, 다시 빌드해도 남음
     ports:
       - "127.0.0.1:8088:8088"
     depends_on:
@@ -535,3 +537,4 @@ volumes:
   qdrant-data:
   tei-data:
   impix-src-data:
+  platform-data:

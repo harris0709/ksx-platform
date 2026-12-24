@@ -19,6 +19,7 @@ from ksxchat.auth import Verifier  # noqa: E402
 from platform_api.app import build, menu_for  # noqa: E402
 from platform_api.config import load  # noqa: E402
 from platform_api import health  # noqa: E402
+from platform_api.store import Store  # noqa: E402
 
 KEY, OTHER = (rsa.generate_private_key(public_exponent=65537, key_size=2048) for _ in range(2))
 
@@ -31,7 +32,7 @@ def _client(web: Path | None = None, probe=None):
         env["PLATFORM_WEB"] = str(web)
     cfg = load(env)
     v = Verifier(cfg.issuer, "unused", [cfg.client], jwks={"keys": [pub]})
-    return TestClient(build(cfg, verifier=v, probe=probe)), cfg
+    return TestClient(build(cfg, verifier=v, probe=probe, store=Store(":memory:"))), cfg
 
 
 def _tok(cfg, roles=(), key=KEY, **c):
@@ -202,6 +203,38 @@ def test_p2_proxy_to_chat_server():
     h = _tok(cfg)
     assert c.post("/api/tool", json={"server": "ksx-kpi", "tool": "get_kpi", "args": {}}, headers=h).status_code == 503
     assert '"type": "error"' in c.post("/api/chat", json={"question": "q"}, headers=h).text
+
+
+def test_conversations_per_user():
+    """#136 — 대화 기록: 토큰 사용자 것만(다른 사용자는 404), 만들기·질문 추가·목록·이름 바꾸기·지우기, 근거 행은 20행까지."""
+    c, cfg = _client()
+    a, b = _tok(cfg, preferred_username="alice", plantId=["A1"]), _tok(cfg, preferred_username="bob")
+    assert c.get("/api/conversations").status_code == 401
+    cv = c.post("/api/conversations", json={"title": "  성형 OEE 하락 원인  "}, headers=a).json()
+    assert cv["title"] == "성형 OEE 하락 원인" and cv["scope"] == ["A1"]
+    t = {"question": "q1", "answer": "답 [R1]", "status": "ok", "ms": 1234, "check": {"ok": True},
+         "sources": [{"n": 1, "server": "ksx-kpi", "tool": "get_kpi", "args": {"kpi": "K1"}, "row_count": 50, "rows": [{"i": i} for i in range(50)], "secret": "x"}]}
+    assert c.post(f"/api/conversations/{cv['id']}/turns", json=t, headers=a).json() == {"seq": 1}
+    assert c.post(f"/api/conversations/{cv['id']}/turns", json={**t, "question": "q2"}, headers=a).json() == {"seq": 2}
+    got = c.get(f"/api/conversations/{cv['id']}", headers=a).json()
+    assert [x["question"] for x in got["turns"]] == ["q1", "q2"] and got["turns"][0]["check"] == {"ok": True}
+    s0 = got["turns"][0]["sources"][0]
+    assert len(s0["rows"]) == 20 and s0["row_count"] == 50 and "secret" not in s0
+    # 다른 사용자: 목록에 없고, 읽기·추가·이름·지우기 모두 404(있는지도 알리지 않음)
+    assert c.get("/api/conversations", headers=b).json()["conversations"] == []
+    assert c.get(f"/api/conversations/{cv['id']}", headers=b).status_code == 404
+    assert c.post(f"/api/conversations/{cv['id']}/turns", json=t, headers=b).status_code == 404
+    assert c.patch(f"/api/conversations/{cv['id']}", json={"title": "x"}, headers=b).status_code == 404
+    assert c.delete(f"/api/conversations/{cv['id']}", headers=b).status_code == 404
+    lst = c.get("/api/conversations", headers=a).json()["conversations"]
+    assert len(lst) == 1 and lst[0]["n"] == 2
+    assert c.patch(f"/api/conversations/{cv['id']}", json={"title": "새 이름"}, headers=a).json() == {"ok": True}
+    assert c.get(f"/api/conversations/{cv['id']}", headers=a).json()["title"] == "새 이름"
+    assert c.delete(f"/api/conversations/{cv['id']}", headers=a).json() == {"ok": True}
+    assert c.get(f"/api/conversations/{cv['id']}", headers=a).status_code == 404
+    # 같은 이름이라도 다른 기업이면 다른 사용자
+    cv2 = c.post("/api/conversations", json={"title": "t"}, headers=a).json()
+    assert c.get(f"/api/conversations/{cv2['id']}", headers=_tok(cfg, preferred_username="alice", enterpriseId="E2")).status_code == 404
 
 
 def test_g1_no_company_values():
