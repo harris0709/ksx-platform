@@ -27,7 +27,7 @@ KS X 9101 표준 온톨로지로 정리한 제조 데이터(원장·지식 그�
 
 | 포함 | 제외(별도 과제) |
 |---|---|
-| 설치 패키지(`install/`) · 콘솔(`services/platform`) · AI 에이전트(`services/ksxchat`) · MCP 도구(`services/ksxmcp`) · 작업 실행기(`services/worker`, P3) · 음성 입력(`services/stt`) · 통합 모니터링(P7) | S10 실시간(Kafka·Debezium·BOD 게이트웨이)·S11 Action 연동 — **보류(#122)**. 저장소의 `bod-gateway`·`decision-engine`·`mcp-action`·`pg-sync`·`rule-runner`는 이 설계서 범위 밖 |
+| 설치 패키지(`install/`) · 콘솔(`services/platform`) · AI 에이전트(`services/ksxchat`) · MCP 도구(`services/ksxmcp`) · 작업 실행기(`services/worker`, P3) · 음성 입력(`services/stt`) · 통합 모니터링(P7) | **후속 과제(프론트엔드 단 후, #141)**: S10 의사결정 엔진·BOD(Action 연동) · S11 운영(CDC·야간 배치·운영 지표·압축 운영). 저장소의 `bod-gateway`·`decision-engine`·`mcp-action`·`pg-sync`·`rule-runner`는 이 설계서 범위 밖 |
 | 데모 기업 IMPIX(원천 시뮬레이터) 전체 실행 | 방법론 웹시스템(이 플랫폼 완료 후, 같은 기술로) |
 | 모의 LLM으로 전체 배관 시험, 실제 모델은 관리자가 켤 때만 | 온프레미스 LLM 정확도 개선(PB-005) |
 
@@ -687,7 +687,6 @@ Grafana는 Keycloak 단일 로그인, 콘솔 메뉴에서 연다. AGPL — 수�
 | P7 | 통합 모니터링·대시보드(Grafana + 콘솔 요약·AI 품질 상세) · 알림 | 지표 수집·대시보드·알림 동작 | 설계 |
 | P8 | 통합 시험(화면 시험 CI)·HTTPS·업그레이드·설치·사용자·개발자 가이드 | 새 서버에 설치 가이드대로 → 데모 전체 실행 → 화면 시험 통과 | 설계 |
 | 후속 | 방법론 웹시스템(컨설팅·구축 방법론, Phase·Task·Activity, 템플릿·엑셀, AI 지원, 유스케이스) | — | 플랫폼 완료 후 |
-| 보류 | S10 실시간 · S11 Action 연동(#122) | — | 보류 |
 
 
 ### 13.3 컨설턴트 검토 요청 — 프론트엔드 개발 때 안내(#141)
@@ -733,3 +732,4 @@ Grafana는 Keycloak 단일 로그인, 콘솔 메뉴에서 연다. AGPL — 수�
 | 140 | 12-26 | 결정 | **시스템 설계서 v1.0** · P3 범위(S3 실행 + S5~S9)·모의 LLM 기본·역할 + 확인 창·`audit.run` 재사용 |
 | 141 | 12-26 | 결정 | 백엔드 단(S0~S9)·프론트엔드 단(사용자용 → 관리자용)으로 나눔 · 백엔드 S9 ⑧(응답 속도 D-6·부하·격리·인과 전수) 먼저 |
 | 142 | 12-26 | 구현 | S9 ⑧ 응답 속도 1차 — Anthropic API·프롬프트 캐시·도구 병렬·진행 문장·허브 기동·계측 |
+| 143 | 12-26 | 수정 | LLM 스트림 예외 때 멈춤 수정(PC 측정 2회차) |
