@@ -7,6 +7,7 @@ import { api } from "./api";
 //   off           마이크 버튼 없음
 export type SttConfig = { engine: "whisper" | "browser" | "off" | "mock"; max_s: number; external: boolean; note: string };
 export type DictState = "idle" | "rec" | "busy";
+export type CodeCandidate = { text: string; options: string[] };
 
 const BARS = 36;
 
@@ -37,6 +38,7 @@ export function useDictation(cfg: SttConfig | null, onText: (t: string) => void)
   const [interim, setInterim] = useState("");
   const [error, setError] = useState<string>();
   const [info, setInfo] = useState<string>();
+  const [cands, setCands] = useState<CodeCandidate[]>([]);
   const r = useRef<{ rec?: MediaRecorder; stream?: MediaStream; ctx?: AudioContext; raf?: number; timer?: number; t0?: number; chunks: Blob[]; sr?: SR; final: string }>({ chunks: [], final: "" });
   const textRef = useRef(onText);
   textRef.current = onText;
@@ -117,10 +119,12 @@ export function useDictation(cfg: SttConfig | null, onText: (t: string) => void)
     const t0 = performance.now();
     try {
       const blob = new Blob(x.chunks, { type });
-      const res = await api<{ text: string; ms?: number; via?: string }>("/api/stt", { method: "POST", body: blob, headers: { "Content-Type": type.split(";")[0] } });
+      const res = await api<{ text: string; ms?: number; asr_ms?: number; via?: string; candidates?: CodeCandidate[] }>("/api/stt", { method: "POST", body: blob, headers: { "Content-Type": type.split(";")[0] } });
       const wait = (performance.now() - t0) / 1000;
       if (res.text.trim()) textRef.current(res.text.trim());
-      setInfo(res.text.trim() ? `받아쓰기 ${wait.toFixed(1)}초${res.via === "fallback" ? " · 대체 서버(CPU)" : ""} — 확인 후 보내세요` : "말소리를 찾지 못했습니다 — 다시 말해 보세요");
+      setCands(res.candidates ?? []);
+      const asr = res.asr_ms !== undefined && res.asr_ms !== null ? ` (변환 ${(res.asr_ms / 1000).toFixed(1)}초)` : "";
+      setInfo(res.text.trim() ? `받아쓰기 ${wait.toFixed(1)}초${asr}${res.via === "fallback" ? " · 대체 서버(CPU)" : ""} — 확인 후 보내세요` : "말소리를 찾지 못했습니다 — 다시 말해 보세요");
     } catch (e) {
       setError(errText(e));
     } finally {
@@ -173,6 +177,7 @@ export function useDictation(cfg: SttConfig | null, onText: (t: string) => void)
     }
     setError(undefined);
     setInfo(undefined);
+    setCands([]);
     try {
       setState("rec");
       if (cfg.engine === "browser") startBrowser(cfg.max_s);
@@ -185,5 +190,10 @@ export function useDictation(cfg: SttConfig | null, onText: (t: string) => void)
     }
   }
 
-  return { state, levels, elapsed, interim, error, info, toggle, clearInfo: () => setInfo(undefined) };
+  return {
+    state, levels, elapsed, interim, error, info, toggle, cands,
+    clearInfo: () => setInfo(undefined),
+    dropCand: (text: string) => setCands((c) => c.filter((x) => x.text !== text)),
+    clearCands: () => setCands([]),
+  };
 }
