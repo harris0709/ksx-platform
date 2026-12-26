@@ -9,7 +9,7 @@ import time
 from pathlib import Path
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
-sys.path[:0] = [os.path.join(ROOT, p) for p in ("services/ksxchat", "services/platform/api")]
+sys.path[:0] = [os.path.join(ROOT, p) for p in ("services/ksxchat", "services/platform/api", "services/stt")]
 
 import jwt  # noqa: E402
 from cryptography.hazmat.primitives.asymmetric import rsa  # noqa: E402
@@ -237,10 +237,62 @@ def test_conversations_per_user():
     assert c.get(f"/api/conversations/{cv2['id']}", headers=_tok(cfg, preferred_username="alice", enterpriseId="E2")).status_code == 404
 
 
+def test_stt_engine_setting_and_fallback():
+    """음성 입력(설계안 12절) — 엔진 설정은 관리 › 시스템 역할만, /api/stt는 주 서비스가 꺼져 있으면 대체(CPU)로, 키를 넘기고, 음성·글은 기록에 남기지 않는다."""
+    import socket
+    import threading
+    import uvicorn
+    from ksxstt.engine import MockEngine, Settings
+    from ksxstt.server import build as stt_build
+    from ksxstt.evaluate import cer, code_hit, score
+
+    eng = MockEngine(Settings(mock_text="DCM-02 설비 스펙아웃 사건은?"))
+    sk = socket.socket(); sk.bind(("127.0.0.1", 0)); port = sk.getsockname()[1]; sk.close()
+    server = uvicorn.Server(uvicorn.Config(stt_build(engine=eng, key="sk1"), host="127.0.0.1", port=port, log_level="error"))
+    th = threading.Thread(target=server.run, daemon=True); th.start()
+    for _ in range(50):
+        if server.started:
+            break
+        time.sleep(0.1)
+    try:
+        c, cfg = _client()
+        cfg.stt_url, cfg.stt_fallback, cfg.stt_key = "http://127.0.0.1:1", f"http://127.0.0.1:{port}", "sk1"
+        user, admin = _tok(cfg, roles=["customer-reviewer"]), _tok(cfg, roles=["infra-security"])
+        assert c.get("/api/stt/config").status_code == 401
+        assert c.get("/api/stt/config", headers=user).json()["engine"] == "whisper"
+        r = c.post("/api/stt", content=b"\x1a\x45webm", headers={**user, "content-type": "audio/webm"})
+        assert r.status_code == 200 and r.json()["text"].startswith("DCM-02") and r.json()["via"] == "fallback", r.text
+        assert c.post("/api/stt", content=b"", headers=user).status_code == 400
+        assert c.post("/api/stt", content=b"x" * (4 * 1024 * 1024 + 1), headers=user).status_code == 413
+        # 관리: 일반 사용자는 못 바꾼다
+        assert c.get("/api/admin/stt", headers=user).status_code == 403
+        a = c.get("/api/admin/stt", headers=admin).json()
+        assert a["engine"] == "whisper" and a["stats"]["fallback"] == 1 and a["fallback"]["ok"] and not a["primary"]["ok"]
+        assert c.put("/api/admin/stt", json={"engine": "mock"}, headers=admin).status_code == 400   # 개발용은 화면에서 못 고름
+        a = c.put("/api/admin/stt", json={"engine": "browser"}, headers=admin).json()
+        assert a["engine"] == "browser" and a["updated_by"] == "E1/u1"
+        cf = c.get("/api/stt/config", headers=user).json()
+        assert cf["engine"] == "browser" and cf["external"] is True
+        assert c.post("/api/stt", content=b"abc", headers=user).status_code == 409    # 브라우저 변환이면 서버는 받지 않음
+        c.put("/api/admin/stt", json={"engine": "whisper"}, headers=admin)
+        cfg.stt_key = "wrong"
+        assert c.post("/api/stt", content=b"abc", headers=user).status_code == 400    # stt 키가 틀리면 거부(401 → 400)
+        cfg.stt_fallback = ""
+        assert c.post("/api/stt", content=b"abc", headers=user).status_code == 503
+    finally:
+        server.should_exit = True
+        th.join(5)
+    # 평가 지표
+    assert cer("DCM-02 설비 금형온도", "DCM 02 설비 금형 온도") == 0 and code_hit("H261003A1", "에이치 H261003 A1")
+    sents = {"q1": {"text": "가나다라 AB-01", "codes": ["AB-01"]}}
+    sm = score(sents, [{"speaker": "s1", "id": "q1", "text": "가나다마 AB 01", "ms": 500}])
+    assert sm["cer"] == 0.125 and sm["code"] == 1.0 and sm["pass"]["p50"] and not sm["pass"]["cer"]
+
+
 def test_g1_no_company_values():
     """원칙 G1 — 플랫폼 코드·메뉴에 특정 기업 값(가상기업 이름·공장 코드)을 두지 않는다."""
     bad = ("IMPIX", "impix")
-    for base in ("services/platform/api", "services/platform/web/src", "install"):
+    for base in ("services/platform/api", "services/platform/web/src", "services/stt", "install"):
         for p in Path(ROOT, base).rglob("*"):
             if p.is_file() and p.suffix in {".py", ".yaml", ".ts", ".tsx", ".css", ".sh"}:
                 t = p.read_text(encoding="utf-8")

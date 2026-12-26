@@ -1,6 +1,8 @@
 """AI 에이전트 대화 기록(P2, 결정 #136) — 사용자마다 자기 대화만. SQLite 파일 하나(단일 서버, 볼륨 platform-data).
 
   conversation  id · owner(기업/사용자) · 제목 · 그때의 범위(공장) · 만든·고친 시각
+  setting       관리 설정(키·값·바꾼 사람·시각) — 음성 입력 엔진 등
+  stt_log       음성 입력 기록 — 엔진·경로·길이·처리 ms·성공만(음성·글·사용자는 남기지 않음, 설계안 12.5)
   turn          대화 id · 순번 · 질문 · 답 · 근거(도구 호출 요약, 결과 행은 근거마다 20행까지) · 점검 · 응답 ms · 상태
 
 소유자 확인은 토큰에서(화면이 보낸 값이 아님). 다른 사용자의 대화는 있는지도 알려 주지 않는다(없음과 같이 404).
@@ -25,6 +27,12 @@ create table if not exists turn (
   question text not null, answer text not null, sources text not null default '[]', check_json text,
   ms integer, status text not null, created_at real not null,
   primary key (conv_id, seq)
+);
+create table if not exists setting (
+  key text primary key, value text not null, updated_by text, updated_at real not null
+);
+create table if not exists stt_log (
+  at real not null, engine text not null, via text, audio_s real, ms integer, ok integer not null
 );
 """
 MAX_ROWS = 20          # 근거마다 저장하는 결과 행(화면 펼치기용) — 전체는 다시 물으면 된다
@@ -108,3 +116,28 @@ class Store:
             return False
         self._q("delete from conversation where id = ?", (cid,))
         return True
+
+    # ---- 관리 설정·음성 입력 기록(설계안 12절)
+    def setting(self, key: str) -> dict | None:
+        r = self._q("select key, value, updated_by, updated_at from setting where key = ?", (key,))
+        return dict(r[0]) if r else None
+
+    def set_setting(self, key: str, value: str, by: str) -> dict:
+        now = time.time()
+        self._q("insert into setting(key, value, updated_by, updated_at) values (?, ?, ?, ?) "
+                "on conflict(key) do update set value = excluded.value, updated_by = excluded.updated_by, updated_at = excluded.updated_at",
+                (key, value, by, now))
+        return {"key": key, "value": value, "updated_by": by, "updated_at": now}
+
+    def stt_log(self, engine: str, via: str | None, audio_s: float | None, ms: int | None, ok: bool) -> None:
+        self._q("insert into stt_log(at, engine, via, audio_s, ms, ok) values (?, ?, ?, ?, ?, ?)", (time.time(), engine, via, audio_s, ms, int(ok)))
+        self._q("delete from stt_log where rowid in (select rowid from stt_log order by at desc limit -1 offset 5000)")
+
+    def stt_stats(self, n: int = 200) -> dict:
+        rows = self._q("select engine, via, audio_s, ms, ok from stt_log order by at desc limit ?", (n,))
+        ms = sorted(r["ms"] for r in rows if r["ok"] and r["ms"] is not None)
+
+        def pct(p: float):
+            return ms[min(len(ms) - 1, int(round((len(ms) - 1) * p)))] if ms else None
+        return {"n": len(rows), "fail": sum(1 for r in rows if not r["ok"]), "fallback": sum(1 for r in rows if r["via"] == "fallback"),
+                "p50": pct(0.5), "p95": pct(0.95)}

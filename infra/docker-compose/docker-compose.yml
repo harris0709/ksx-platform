@@ -507,6 +507,10 @@ services:
       KSX_ENTERPRISE: ${KSX_ENTERPRISE:-}                      # 설치 기업 표시 이름(설치 1개 = 기업 1개, #124)
       QDRANT_API_KEY: ${QDRANT_API_KEY}                        # 상태 점검 머리글에만 — 화면에 내지 않음
       KSX_CHAT_URL: http://chat:8090                           # P2: 콘솔 데이터·AI 에이전트는 대화 서버(도구 허브)를 거친다 — 사용자 토큰 그대로
+      KSX_STT_ENGINE: ${KSX_STT_ENGINE:-whisper}               # 음성 입력 기본 엔진(관리 › 시스템에서 바꾸면 그 값) — 설계안 12절
+      KSX_STT_URL: ${KSX_STT_URL:-http://stt:8000}             # 주 stt — 클라우드 GPU면 그 주소(https://…)
+      KSX_STT_FALLBACK_URL: ${KSX_STT_FALLBACK_URL:-}          # 주 stt가 꺼져 있을 때 — 클라우드 GPU를 주로 쓰면 http://stt:8000(CPU)
+      KSX_STT_KEY: ${KSX_STT_KEY:-}                            # stt 키(클라우드 GPU) — .env에만
     volumes:
       - platform-data:/data                                    # AI 에이전트 대화 기록(SQLite, #136) — 사용자별, 다시 빌드해도 남음
     ports:
@@ -514,6 +518,28 @@ services:
     depends_on:
       keycloak:
         condition: service_healthy
+
+  # ---------------------------------------------------------------
+  # [플랫폼 P2] 음성 입력(STT) — Whisper(faster-whisper), 설계안 12절·결정 #129·#130 — profile: stt
+  #   docker compose --profile stt up -d stt     ← 처음 뜰 때 모델을 받아 stt-models 볼륨에 둔다(수 분)
+  #   CPU용(설치 서버). 클라우드 GPU는 같은 이미지를 GPU=1로 빌드해 띄우고 KSX_STT_URL을 그쪽으로(개발자 가이드).
+  # ---------------------------------------------------------------
+  stt:
+    profiles: ["stt"]
+    build: ../../services/stt
+    image: ksx/stt:0.1
+    environment:
+      KSX_STT_ENGINE: whisper
+      KSX_STT_MODEL: ${KSX_STT_MODEL:-large-v3-turbo}        # 한국어 미세조정본은 평가 세트로 골라 여기에
+      KSX_STT_DEVICE: cpu
+      KSX_STT_BEAM: ${KSX_STT_BEAM:-1}
+      KSX_STT_TERMS: /repo/mapping/impix/stt_terms.txt         # 기업 용어(인식 보정) — 기업 값은 mapping에만(G1)
+      KSX_STT_KEY: ${KSX_STT_KEY:-}
+    volumes:
+      - stt-models:/models
+      - ../../mapping:/repo/mapping:ro
+    ports:
+      - "127.0.0.1:8095:8000"                                  # 평가(python -m ksxstt eval)용
 
   # ---------------------------------------------------------------
   # [S4] 온톨로지 일관성 검사(ROBOT + HermiT) — profile: tools
@@ -538,3 +564,4 @@ volumes:
   tei-data:
   impix-src-data:
   platform-data:
+  stt-models:

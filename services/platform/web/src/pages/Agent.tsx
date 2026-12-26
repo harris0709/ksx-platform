@@ -6,11 +6,12 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { api } from "@/lib/api";
 import { useSession } from "@/lib/session";
+import { useDictation, type SttConfig } from "@/lib/stt";
 import { chatStream, type ChatEvent } from "@/lib/tools";
 import { cn } from "@/lib/utils";
 
 // AI 에이전트 — 대화 서버(/chat SSE)의 사건 흐름: scope·tool_call·tool_result·delta·discard·check·final·error(설계안 3절)
-// 근거 [R번호]는 도구 결과 번호. 음성 입력(설계안 12절)은 STT 서비스와 함께 붙는다.
+// 근거 [R번호]는 도구 결과 번호. 음성 입력(설계안 12절)은 받아쓰기 후 확인 — 질문창에 채우기만 한다.
 const SERVER_ICON: Record<string, typeof Database> = { "ksx-kpi": Gauge, "ksx-ledger": Database, "ksx-timeseries": Timer, "ksx-ontology": Network, "ksx-docs": FileText };
 const SAMPLES = ["이번 달 추론 사건 중 심각한 것은?", "품질 관련 SOP 조항을 찾아줘", "지난달 KPI 중 목표에 못 미친 것은?"];
 
@@ -38,8 +39,12 @@ export function Agent() {
     api<{ conversations: Conv[] }>("/api/conversations")
       .then((r) => setConvs(r.conversations))
       .catch(() => undefined);
+  const [stt, setStt] = useState<SttConfig | null>(null);
   useEffect(() => {
     loadList();
+    api<SttConfig>("/api/stt/config")
+      .then(setStt)
+      .catch(() => setStt(null));
   }, []);
   const abort = useRef<AbortController | null>(null);
   const end = useRef<HTMLDivElement>(null);
@@ -227,7 +232,7 @@ export function Agent() {
 
         {/* 입력창은 스크롤해도 화면 아래에 붙어 있다(PC 확인: 긴 답 뒤에 입력창이 밀려 내려감) */}
         <div className="sticky bottom-0 z-20 -mx-2 -mb-4 bg-gradient-to-t from-[var(--bg)] from-70% to-transparent px-2 pb-4 pt-6 md:-mb-8 md:pb-8">
-          <Composer draft={draft} setDraft={setDraft} busy={busy} plants={plants} onSend={() => ask(draft)} onStop={() => abort.current?.abort()} />
+          <Composer stt={stt} draft={draft} setDraft={setDraft} busy={busy} plants={plants} onSend={() => ask(draft)} onStop={() => abort.current?.abort()} />
         </div>
         {turns.length === 0 && (
           <div className="flex flex-wrap gap-2">
@@ -412,12 +417,33 @@ function SourceCard({ src, open, onToggle }: { src: Source; open: boolean; onTog
   );
 }
 
-function Composer({ draft, setDraft, busy, plants, onSend, onStop }: { draft: string; setDraft: (v: string) => void; busy: boolean; plants: string; onSend: () => void; onStop: () => void }) {
+function Composer({ stt, draft, setDraft, busy, plants, onSend, onStop }: { stt: SttConfig | null; draft: string; setDraft: (v: string | ((d: string) => string)) => void; busy: boolean; plants: string; onSend: () => void; onStop: () => void }) {
+  const box = useRef<HTMLTextAreaElement>(null);
+  const d = useDictation(stt, (t) => {
+    setDraft((v) => (v.trim() ? `${v.trimEnd()} ${t}` : t));
+    setTimeout(() => box.current?.focus(), 0);
+  });
+  const mic = !!stt && stt.engine !== "off";
+  useEffect(() => {
+    if (!mic) return;
+    const key = (e: KeyboardEvent) => {
+      if (e.ctrlKey && e.shiftKey && e.code === "Space") {
+        e.preventDefault();
+        void d.toggle();
+      }
+    };
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
+  });
   return (
     <Card className="p-3">
       <textarea
+        ref={box}
         value={draft}
-        onChange={(e) => setDraft(e.target.value)}
+        onChange={(e) => {
+          setDraft(e.target.value);
+          d.clearInfo();
+        }}
         onKeyDown={(e) => {
           if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
             e.preventDefault();
@@ -426,26 +452,76 @@ function Composer({ draft, setDraft, busy, plants, onSend, onStop }: { draft: st
         }}
         rows={2}
         maxLength={2000}
-        placeholder="질문을 입력하세요 (Enter 보내기 · Shift+Enter 줄바꿈)"
+        placeholder={mic ? "질문을 입력하거나 마이크로 말하세요 (Enter 보내기 · Shift+Enter 줄바꿈 · Ctrl+Shift+Space 음성)" : "질문을 입력하세요 (Enter 보내기 · Shift+Enter 줄바꿈)"}
         className="w-full resize-none bg-transparent px-2 py-1 text-[14.5px] outline-none placeholder:text-muted-fg/70"
       />
+      <AnimatePresence initial={false}>
+        {d.state !== "idle" && <Recording d={d} max={stt?.max_s ?? 60} />}
+      </AnimatePresence>
+      {(d.error || d.info) && d.state === "idle" && <div className={cn("px-2 pb-1 text-xs", d.error ? "text-rose-500" : "text-muted-fg")}>{d.error ?? d.info}</div>}
       <div className="flex items-center gap-2 border-t border-border px-1 pt-2">
         <Badge>범위 {plants}</Badge>
+        {stt?.engine === "browser" && <span className="text-[11px] text-muted-fg">음성 인식: 브라우저(외부 전송)</span>}
         <div className="ml-auto flex items-center gap-2">
-          <Button variant="ghost" size="icon" aria-label="음성 입력" title="음성 입력 — STT 서비스와 함께 열립니다(설계안 12절)" disabled>
-            <Mic />
-          </Button>
+          {mic && (
+            <Button
+              variant={d.state === "rec" ? "primary" : "ghost"}
+              size="icon"
+              aria-label={d.state === "rec" ? "녹음 끝" : "음성 입력"}
+              title={d.state === "rec" ? "다시 누르면 끝 (Ctrl+Shift+Space)" : "음성 입력 — 누르고 말한 뒤 다시 누르세요 (Ctrl+Shift+Space)"}
+              onClick={() => void d.toggle()}
+              disabled={d.state === "busy"}
+              className={cn(d.state === "rec" && "bg-rose-500 text-white shadow-lg shadow-rose-500/40 hover:bg-rose-600")}
+            >
+              {d.state === "busy" ? <Loader2 className="animate-spin" /> : d.state === "rec" ? <Square className="fill-current" /> : <Mic />}
+            </Button>
+          )}
           {busy ? (
             <Button size="icon" variant="outline" aria-label="중지" onClick={onStop}>
               <Square />
             </Button>
           ) : (
-            <Button size="icon" aria-label="보내기" onClick={onSend} disabled={!draft.trim()}>
+            <Button size="icon" aria-label="보내기" onClick={onSend} disabled={!draft.trim() || d.state !== "idle"}>
               <ArrowUp />
             </Button>
           )}
         </div>
       </div>
     </Card>
+  );
+}
+
+function Recording({ d, max }: { d: ReturnType<typeof useDictation>; max: number }) {
+  const mmss = (x: number) => `${Math.floor(x / 60)}:${String(Math.floor(x % 60)).padStart(2, "0")}`;
+  return (
+    <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: "auto", opacity: 1 }} exit={{ height: 0, opacity: 0 }} className="overflow-hidden">
+      <div className="mx-1 mb-2 flex items-center gap-3 rounded-xl bg-rose-500/8 px-3 py-2">
+        {d.state === "rec" ? (
+          <>
+            <span className="relative flex size-2.5">
+              <span className="absolute inline-flex size-full animate-ping rounded-full bg-rose-500/60" />
+              <span className="relative inline-flex size-2.5 rounded-full bg-rose-500" />
+            </span>
+            <span className="w-20 shrink-0 text-xs tabular-nums text-rose-600 dark:text-rose-400">
+              {mmss(d.elapsed)} / {mmss(max)}
+            </span>
+            {d.interim ? (
+              <span className="min-w-0 flex-1 truncate text-sm italic text-muted-fg">{d.interim}</span>
+            ) : (
+              <span className="flex h-7 min-w-0 flex-1 items-center gap-[3px]">
+                {d.levels.map((v, i) => (
+                  <span key={i} className="w-1 flex-1 rounded-full bg-gradient-to-t from-rose-500 to-brand-500 transition-[height] duration-75" style={{ height: `${Math.max(8, v * 100)}%`, opacity: 0.35 + v * 0.65 }} />
+                ))}
+              </span>
+            )}
+            <span className="hidden shrink-0 text-[11px] text-muted-fg sm:inline">다시 누르면 끝</span>
+          </>
+        ) : (
+          <span className="flex items-center gap-2 text-sm text-muted-fg">
+            <Loader2 className="size-4 animate-spin" /> 받아쓰는 중…
+          </span>
+        )}
+      </div>
+    </motion.div>
   );
 }

@@ -9,6 +9,10 @@
   KSX_ENTERPRISE    설치 기업 표시 이름(설치 1개 = 기업 1개, #124) 기본 ""(토큰의 enterpriseId를 보여 줌)
   KSX_CHAT_URL      대화 서버(도구 허브) — 콘솔 데이터·AI 에이전트(P2)  기본 http://localhost:8090
   PLATFORM_DATA     대화 기록 파일(SQLite, #136)                         기본 이 파일 기준 ../../data/platform.db
+  KSX_STT_ENGINE    음성 입력 기본 엔진(관리자가 화면에서 바꾸면 그 값) whisper | browser | off | mock   기본 whisper
+  KSX_STT_URL       Whisper stt 서비스(클라우드 GPU면 그 주소)             기본 http://localhost:8095
+  KSX_STT_FALLBACK_URL  위가 안 될 때 쓸 stt(설치 서버 CPU, 12.2)          기본 ""(없음)
+  KSX_STT_KEY       stt 서비스 키(머리글 x-stt-key) — .env에만              기본 ""
 """
 from __future__ import annotations
 
@@ -33,6 +37,10 @@ class Config:
     enterprise: str = ""
     chat: str = "http://localhost:8090"
     data: str = ""
+    stt_engine: str = "whisper"
+    stt_url: str = "http://localhost:8095"
+    stt_fallback: str = ""
+    stt_key: str = ""
     product: str = "제조 AI 플랫폼"
     version: str = __version__
 
@@ -52,4 +60,8 @@ def load(env: dict | None = None) -> Config:
         enterprise=e.get("KSX_ENTERPRISE", ""),
         chat=e.get("KSX_CHAT_URL", "http://localhost:8090").rstrip("/"),
         data=e.get("PLATFORM_DATA") or str(HERE.parent.parent / "data" / "platform.db"),
+        stt_engine=(e.get("KSX_STT_ENGINE") or "whisper").strip().lower(),
+        stt_url=(e.get("KSX_STT_URL") or "http://localhost:8095").rstrip("/"),
+        stt_fallback=(e.get("KSX_STT_FALLBACK_URL") or "").rstrip("/"),
+        stt_key=e.get("KSX_STT_KEY", ""),
     )

@@ -103,6 +103,30 @@ docker compose up -d --build platform
 - 백업: `docker compose cp platform:/data/platform.db ./platform-backup.db` (대화에는 원장 값이 들어 있을 수 있다 — 백업 파일도 같은 보안 등급으로 보관).
 - 개발 모드(compose 없이)는 `services/platform/data/platform.db`(git 제외) 또는 `PLATFORM_DATA`로 바꾼다.
 
+## 4-3. 음성 입력(STT, 설계안 12절·결정 #138)
+
+- 흐름: 질문창 마이크(또는 Ctrl+Shift+Space) → 녹음(webm/opus, 60초까지) → `POST /api/stt` → `stt` 서비스(Whisper) → 글을 **질문창에 채우기만**(받아쓰기 후 확인, #129). 브라우저 엔진은 화면 안에서 변환(Web Speech API).
+- 엔진 고르기: 관리 › 시스템 › 음성 입력(STT) — Whisper · 브라우저 내장(외부 전송, 고르기 전 확인) · 끄기. 기본값은 `.env` `KSX_STT_ENGINE`, 화면에서 바꾸면 그 값(SQLite `setting`).
+- 기록: `stt_log`에 엔진·경로(주/대체)·길이·처리 ms·성공만. **음성·받아쓴 글·사용자는 남기지 않는다.**
+- 설치 서버 CPU로 켜기(처음엔 모델을 받느라 수 분):
+  ```
+  docker compose --profile stt up -d stt
+  docker compose logs stt --tail 5        # "ksxstt: whisper · large-v3-turbo · cpu · 용어 N개"
+  ```
+  PC 메모리가 빠듯하면 `.env`에 `KSX_STT_MODEL=small`(빠르지만 인식률 낮음 — 평가 세트로 비교).
+- 클라우드 GPU(기본 엔진, 12.2): 같은 이미지를 GPU용으로 빌드해 GPU 서버(RunPod 등, 한국 가까운 리전)에서 띄운다.
+  ```
+  docker build --build-arg GPU=1 -t ksx/stt:0.1-gpu services/stt
+  # GPU 서버에서: -e KSX_STT_DEVICE=cuda -e KSX_STT_KEY=<키> -e KSX_STT_TERMS=… -p 8000:8000 -v <볼륨>:/models
+  ```
+  설치 서버 `.env`: `KSX_STT_URL=https://<GPU 주소>` · `KSX_STT_FALLBACK_URL=http://stt:8000` · `KSX_STT_KEY=<같은 키>` → 플랫폼을 다시 띄운다. GPU가 꺼져 있으면(연결 실패·502·503·504) CPU로 자동 전환하고 관리 화면에 "대체 사용" 수가 오른다. 키는 `.env`에만.
+- 용어 사전: `mapping/<기업>/stt_terms.txt`(한 줄에 하나) → Whisper 앞말·hotwords. P4에서 온톨로지 라벨·KPI·설비·품목 목록으로 자동 생성.
+- 평가: `mapping/<기업>/stt_eval/`(문장 100개, 녹음은 `audio/<화자-환경>/<id>.wav`) →
+  `PYTHONPATH=services/stt python -m ksxstt eval --set mapping/impix/stt_eval --url http://localhost:8095 --out docs/STT_평가_<이름>.md`
+  (CER·코드 정확도·지연 p50/p95를 합격 기준과 비교).
+- 마이크는 **HTTPS나 localhost**에서만 열린다. 다른 PC에서 쓰려면 HTTPS 설정(P8).
+- 시험: `tests/coverage/test_platform.py`(모의 엔진 — 엔진 설정 권한·대체 전환·키·크기 제한), CI는 stt 이미지를 Whisper tiny로 띄워 변환 경로 확인.
+
 ## 5. 문제 해결
 
 **로그인 후 "연결할 수 없습니다 · Failed to fetch"** — 브라우저가 Keycloak 토큰 주소(:8180)를 부를 때 CORS로 막힌 것이다. `ksx-portal` 클라이언트의 웹 출처(webOrigins)에 콘솔 주소(`http://localhost:8088`, 개발 모드 `http://localhost:5173`)가 있어야 한다. 돌아올 주소가 `http://localhost:*`처럼 와일드카드이면 `+`(돌아올 주소에서 출처를 자동으로 만듦)가 출처를 만들지 못한다.

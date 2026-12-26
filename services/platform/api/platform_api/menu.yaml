@@ -48,4 +48,5 @@ services:
   - { id: airflow, label: Airflow, group: 파이프라인, kind: http, url: "http://airflow-webserver:8080/health" }
   - { id: embed, label: 임베딩 (bge-m3), group: AI, kind: http, url: "http://embed:80/health", optional: true }
   - { id: chat, label: 대화 서버·도구 허브 (ksxchat), group: AI, kind: http, url: "http://chat:8090/health", optional: true }
+  - { id: stt, label: 음성 인식 (Whisper), group: AI, kind: http, url: "http://stt:8000/health", optional: true }
   - { id: mockllm, label: 모의 LLM (시험용), group: AI, kind: http, url: "http://mockllm:8000/health", optional: true }

@@ -48,7 +48,7 @@ jobs:
       - name: ksxchat 회귀 시험(S9 ④ 답변 검사·토큰 검증·도구 이름·시스템 지시)
         run: pip install "PyJWT[crypto]>=2.8" "mcp>=1.9,<3" "jsonschema>=4.20" && python tests/coverage/test_ksxchat.py
       - name: 플랫폼 콘솔 API 회귀 시험(로그인·역할별 메뉴·서비스 상태 권한·화면 내보내기·G1)
-        run: pip install "starlette>=0.40" httpx uvicorn && python tests/coverage/test_platform.py
+        run: pip install "starlette>=0.40" httpx uvicorn PyYAML && python tests/coverage/test_platform.py
       - uses: actions/setup-node@v4
         with: { node-version: "22", cache: npm, cache-dependency-path: services/platform/web/package-lock.json }
       - name: 플랫폼 화면 빌드(형식 검사 tsc + vite) · 이미지 빌드
@@ -58,6 +58,16 @@ jobs:
           cid=$(docker run -d -p 18088:8088 ksx/platform:ci)
           for i in $(seq 1 20); do curl -fsS http://localhost:18088/api/health >/dev/null 2>&1 && break; sleep 1; done
           curl -fsS http://localhost:18088/api/health | grep -q '"web":true' && curl -fsS http://localhost:18088/admin/system | grep -q 'id="root"'
+          docker rm -f "$cid" >/dev/null
+      - name: 음성 입력 stt 이미지(Whisper tiny로 디코드·변환 경로 확인 — 인식률은 평가 세트로)
+        run: |
+          docker build -q -t ksx/stt:ci services/stt >/dev/null
+          cid=$(docker run -d -p 18095:8000 -e KSX_STT_MODEL=tiny -e KSX_STT_KEY=ci ksx/stt:ci)
+          for i in $(seq 1 90); do curl -fsS http://localhost:18095/health >/dev/null 2>&1 && break; sleep 2; done
+          curl -fsS http://localhost:18095/health | grep -q '"engine":"whisper"'
+          python -c "import wave,math,struct;w=wave.open('/tmp/t.wav','wb');w.setnchannels(1);w.setsampwidth(2);w.setframerate(16000);w.writeframes(b''.join(struct.pack('<h',int(3000*math.sin(i/8))) for i in range(32000)));w.close()"
+          test "$(curl -s -o /dev/null -w '%{http_code}' --data-binary @/tmp/t.wav http://localhost:18095/transcribe)" = 401
+          curl -fsS -H 'x-stt-key: ci' --data-binary @/tmp/t.wav http://localhost:18095/transcribe | tee /tmp/stt.json | grep -q '"audio_s":2.0'
           docker rm -f "$cid" >/dev/null
       - name: 산업 표준 SOP·기업 적용본 (sopkit check — 원본 유효성·적용본 최신·S1 차이 보고서)
         run: PYTHONPATH=tools/sopkit python -m sopkit check --company mapping/impix && python tests/coverage/test_sopkit.py
