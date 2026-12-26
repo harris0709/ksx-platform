@@ -1218,7 +1218,8 @@ def test_decision76_measure_env_recorded():
                                "aux_prompt": False, "aux_checks": False,    # PB-008·원칙 F8: 보조 층 적용 여부(결정 #119 기본 끔)
                                "endpoint": "127.0.0.1", "served": None,     # #80: 주소·모델 ID도 남김
                                "budget": {k: None for k in ("max_steps", "max_error_steps", "max_same_tool", "max_rows",
-                                                            "max_chars", "max_context_chars")}}   # #98: 한도도 남김
+                                                            "max_chars", "max_context_chars")},   # #98: 한도도 남김
+                               "api": "chat", "cache": False, "plan_line": False, "parallel_tools": False}   # #142: 호출 형식·캐시·진행 문장·병렬
     sh = open(os.path.join(ROOT, "infra/gpu/runpod/llm.sh"), encoding="utf-8").read()
     assert 'VLLM_VERSION=${VLLM_VERSION:-0.35.0}' in sh and '"vllm==$VLLM_VERSION"' in sh and 'install -q "vllm>=' not in sh
 
@@ -1902,6 +1903,7 @@ def _pb008_pipeline(plants, **kw):
     import yaml as _y
     from ksxchat.pipeline import Pipeline, Settings
     st = Settings.from_plan(_y.safe_load(open(os.path.join(ROOT, "mapping", "impix", "s9_plan.yaml"), encoding="utf-8")), "claude-opus-5.5")
+    st.plan_line = False                 # 결정 #142 진행 문장은 따로 시험(test_s9_8_system_cache_prefix_and_plan_line) — 여기서는 PB-008 전후 동일성
     for k, v in kw.items():
         setattr(st, k, v)
 
@@ -2103,6 +2105,235 @@ def test_platform_p2_tool_endpoint_and_mockllm():
         assert "[R1]" in text and llm.complete([{"role": "user", "content": "q"}, {"role": "tool", "content": "x"}])["message"]["content"] == text
     finally:
         srv.shutdown()
+
+
+
+# ------------------------------------------------------------------ S9 ⑧ 응답 속도(D-6, 결정 #142)
+def test_s9_8_anthropic_messages_cache_and_stream():
+    """Anthropic Messages API — 형식 변환(tool_use·tool_result 합치기)·캐시 지점(도구·고정 지시·마지막 메시지)·스트림 → 같은 사건."""
+    import http.server
+    import threading
+
+    from ksxchat.llm import LLM
+    seen = []
+
+    class H(http.server.BaseHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+
+        def do_POST(self):
+            body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            seen.append((self.path, {k.lower(): v for k, v in self.headers.items()}, body))
+            tool = len(seen) == 1
+            evs = [{"type": "message_start", "message": {"usage": {"input_tokens": 100, "cache_read_input_tokens": 9000, "cache_creation_input_tokens": 0}}}]
+            evs += [{"type": "content_block_start", "index": 0, "content_block": {"type": "text"}},
+                    {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": "설비 사건을 조회합니다."}}]
+            if tool:
+                evs += [{"type": "content_block_start", "index": 1, "content_block": {"type": "tool_use", "id": "tu1", "name": "ksx_kpi__get_kpi"}},
+                        {"type": "content_block_delta", "index": 1, "delta": {"type": "input_json_delta", "partial_json": '{"kpi": "QM'}},
+                        {"type": "content_block_delta", "index": 1, "delta": {"type": "input_json_delta", "partial_json": '05"}'}}]
+            evs += [{"type": "message_delta", "delta": {"stop_reason": "tool_use" if tool else "end_turn"}, "usage": {"output_tokens": 20}},
+                    {"type": "message_stop"}]
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream")
+            self.end_headers()
+            for e in evs:
+                self.wfile.write(f"event: {e['type']}\ndata: {json.dumps(e, ensure_ascii=False)}\n\n".encode())
+
+    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    try:
+        llm = LLM(url=f"http://127.0.0.1:{srv.server_port}/v1", model="claude-x", api_key="k", api="anthropic", omit=("temperature",), max_tokens=500)
+        tools = [{"type": "function", "function": {"name": "ksx_kpi__get_kpi", "description": "KPI", "parameters": {"type": "object", "properties": {"kpi": {"type": "string"}}}}}]
+        msgs = [{"role": "system", "content": "고정 지시문[힌트] DCM-02", "cache_prefix": 6}, {"role": "user", "content": "10월 PPM은?"}]
+        evs = list(llm.stream_turn(msgs, tools))
+        msg, meta = [e for e in evs if e[0] == "message"][0][1:]
+        assert [e[1] for e in evs if e[0] == "delta"] == ["설비 사건을 조회합니다."]
+        assert msg["tool_calls"][0]["function"]["name"] == "ksx_kpi__get_kpi" and json.loads(msg["tool_calls"][0]["function"]["arguments"]) == {"kpi": "QM05"}
+        assert meta["finish"] == "tool_calls" and meta["usage"]["prompt_tokens"] == 9100 and meta["usage"]["cached_tokens"] == 9000
+        path, hdr, b = seen[0]
+        assert path == "/v1/messages" and hdr.get("x-api-key") == "k" and "temperature" not in b and b["stream"]
+        assert b["system"][0] == {"type": "text", "text": "고정 지시문", "cache_control": {"type": "ephemeral"}}   # 고정 앞부분만 캐시
+        assert b["system"][1] == {"type": "text", "text": "[힌트] DCM-02"} and b["tools"][-1]["cache_control"] == {"type": "ephemeral"}
+        assert b["messages"][-1]["content"][-1]["cache_control"] == {"type": "ephemeral"} and b["tool_choice"] == {"type": "auto"}
+        # 다음 단계: 도구 결과(연속)는 user 한 메시지로, 도구 없이 부르면 같은 도구 목록 + tool_choice none
+        msgs += [{"role": "assistant", "content": "설비 사건을 조회합니다.", "tool_calls": msg["tool_calls"]},
+                 {"role": "tool", "tool_call_id": "tu1", "content": "[R1] 결과"}, {"role": "user", "content": "[안내] 지금까지 결과로 답하라"}]
+        evs = list(llm.stream_turn(msgs, None))
+        b = seen[1][2]
+        roles = [m["role"] for m in b["messages"]]
+        assert roles == ["user", "assistant", "user"], roles
+        last = b["messages"][-1]["content"]
+        assert last[0]["type"] == "tool_result" and last[0]["tool_use_id"] == "tu1" and last[1]["type"] == "text"
+        assert b["messages"][1]["content"][1] == {"type": "tool_use", "id": "tu1", "name": "ksx_kpi__get_kpi", "input": {"kpi": "QM05"}}
+        assert b["tool_choice"] == {"type": "none"} and b["tools"][0]["name"] == "ksx_kpi__get_kpi"
+        # OpenAI 호환 형식은 cache_prefix를 빼고 보낸다
+        chat = LLM(url="http://x/v1", model="m")
+        assert all("cache_prefix" not in m for m in chat._body(msgs[:2])["messages"])
+    finally:
+        srv.shutdown()
+
+
+def test_s9_8_api_selection():
+    """모델 표 api: anthropic이어도 KSX_LLM_URL(모의 LLM·vLLM 터널)이면 OpenAI 호환, KSX_LLM_API가 있으면 그것."""
+    from ksxchat.config import api_of
+    m = {"api": "anthropic"}
+    assert api_of(m, {}.get) == "anthropic"
+    assert api_of(m, {"KSX_LLM_URL": "http://mockllm:8000/v1"}.get) == "chat"
+    assert api_of(m, {"KSX_LLM_API": "chat"}.get) == "chat" and api_of({}, {}.get) == "chat"
+
+
+def test_s9_8_parallel_tools_progress_and_first_visible():
+    """한 단계의 도구 여러 개는 동시에(근거 번호는 호출 순서), 도구 앞의 말은 진행 문장으로 남기고 첫 화면 표시 시각을 잰다."""
+    import asyncio
+    import time
+
+    from ksxchat.pipeline import Pipeline, Settings
+
+    class L:
+        model, api = "fake", "chat"
+
+        def __init__(self):
+            self.n = 0
+
+        def stream_turn(self, messages, tools=None, **kw):
+            self.n += 1
+            if self.n == 1:
+                yield ("delta", "KPI 두 개를 조회합니다.")
+                yield ("message", {"content": "KPI 두 개를 조회합니다.", "tool_calls": [
+                    {"id": "a", "type": "function", "function": {"name": "ksx_kpi__get_kpi", "arguments": json.dumps({"kpi": "QM05"})}},
+                    {"id": "b", "type": "function", "function": {"name": "ksx_kpi__get_kpi", "arguments": json.dumps({"kpi": "PR01"})}}]},
+                       {"ms": 5, "first_event_ms": 2, "ttft_ms": 3, "usage": {"prompt_tokens": 1000, "cached_tokens": 800}})
+            else:
+                yield ("delta", "QM05는 3,125이고 PR01도 3,125입니다[R1][R2].")
+                yield ("message", {"content": "QM05는 3,125이고 PR01도 3,125입니다[R1][R2]."}, {"ms": 5, "usage": {"prompt_tokens": 1200, "cached_tokens": 1000}})
+
+    class Hb(_Hub):
+        async def call(self, srv, tool, args):
+            self.calls.append((srv, tool, args))
+            await asyncio.sleep(0.3)
+            return {"rows": [{"kpi": args.get("kpi"), "value": 3125}], "provenance": {}}
+
+    for par in (True, False):
+        hub = Hb()
+        p = Pipeline(L(), hub, {"enterprise": "IMPIX", "site": "HQ", "plants": ["P1"]}, "2026-10-20 17:00",
+                     Settings(hints=False, log_dir="/tmp/ksxchat-test", parallel_tools=par), ROOT)
+
+        async def go():
+            return [ev async for ev in p.run("10월 QM05와 PR01은?")]
+        t0 = time.time()
+        evs = asyncio.run(go())
+        el = time.time() - t0
+        fin = evs[-1]
+        m = fin["metrics"]
+        assert [e["args"]["kpi"] for e in evs if e["type"] == "tool_call"] == ["QM05", "PR01"]
+        assert [(e["n"], e["rows"][0]["kpi"]) for e in evs if e["type"] == "tool_result"] == [(1, "QM05"), (2, "PR01")]
+        prog = [e for e in evs if e["type"] == "discard" and e.get("progress")]
+        assert prog and prog[0]["progress"] == "KPI 두 개를 조회합니다." and m["progress"] == ["KPI 두 개를 조회합니다."]
+        assert m["first_visible_ms"] is not None and m["first_visible_ms"] <= m["ttft_ms"]
+        assert m["cached_tokens"] == 1800 and m["prompt_tokens"] == 2200 and m["step_log"][0]["first_event_ms"] == 2
+        assert fin["verified"]
+        if par:
+            assert el < 0.55 and m["parallel_calls"] == 2, el                     # 0.3초 두 개를 동시에
+        else:
+            assert el >= 0.6 and "parallel_calls" not in m
+
+
+def test_s9_8_system_cache_prefix_and_plan_line():
+    """지시문 고정 앞부분 길이(캐시 지점) — 힌트는 맨 끝, plan_line이면 진행 문장 규칙이 고정 부분에 들어간다."""
+    from ksxchat.pipeline import PLAN_LINE, Pipeline
+    for plan in (False, True):
+        st = _impix_settings()
+        st.hints, st.log_dir, st.plan_line = False, "/tmp/ksxchat-test", plan
+        p = Pipeline(_LLM([]), _Hub(), {"enterprise": "IMPIX", "site": "HQ", "plants": ["P1"]}, "2026-10-20 17:00", st, ROOT)
+        a = p.system(["설비 DCM-02"])
+        static = a[: p._static_len]
+        assert a[p._static_len:].startswith("[질문과 관련된 명사 후보]") and "DCM-02" not in static
+        assert (PLAN_LINE in static) == plan
+        assert p.system(["품목 X"])[: p._static_len] == static                   # 질문이 달라도 앞부분은 같다(캐시 적중)
+
+
+def test_s9_8_latency_summary_d6():
+    """D-6 판정 — 유형별 답변 끝 p95와 첫 토큰(화면 표시) p95, 시간 몫·캐시 적중."""
+    from ksxchat.evalrun import d6_group, latency_lines, latency_summary
+    assert d6_group({"id": "CAU-01"}, "causal") == "인과" and d6_group({"id": "D-SC07-15", "type": "진단"}, "dev") == "진단·판단"
+    assert d6_group({"id": "Q-SC01-03", "type": "집계"}, "dev") == "조회·집계·추적"
+    res = [{"d6": "조회·집계·추적", "total_ms": 8000, "first_visible_ms": 1500, "llm_ms": 6000, "tools_ms": 1000, "prep_ms": 500, "check_ms": 10,
+            "steps": 2, "retries": 0, "prompt_tokens": 20000, "cached_tokens": 15000, "step_ms": [3000, 3000], "step_first_ms": [900, 800]},
+           {"d6": "진단·판단", "total_ms": 25000, "first_visible_ms": 1800, "llm_ms": 20000, "tools_ms": 3000, "prep_ms": 500, "check_ms": 10,
+            "steps": 4, "retries": 1, "prompt_tokens": 60000, "cached_tokens": 45000, "step_ms": [5000] * 4, "step_first_ms": [1000] * 4}]
+    s = latency_summary(res)
+    assert s["d6_groups"]["조회·집계·추적"]["pass"] and not s["d6_groups"]["진단·판단"]["pass"] and s["d6_first_pass"]
+    assert s["cache_hit"] == 0.75 and s["retry_rate"] == 0.5 and round(s["share"]["llm_ms"], 2) == 0.79
+    s.update(n=2, concurrency=10, wall_s=30)
+    txt = "\n".join(latency_lines(s, lambda v, pct=False: "—" if v is None else f"{v / 1000:.1f}초"))
+    assert "동시 10" in txt and "미달" in txt and "75%" in txt
+
+
+
+def test_s9_8_hub_for_concurrent_start_and_warm():
+    """도구 허브 기동은 잠금 밖에서 — 다른 사용자는 함께 기동(줄 서지 않음), 같은 사용자의 동시 요청은 기동 하나를 공유. /warm은 미리 띄운다."""
+    import asyncio
+    import types
+    import httpx
+    import jwt as _jwt
+    from cryptography.hazmat.primitives.asymmetric import rsa
+    from ksxchat import app as A
+    from ksxchat.auth import Verifier
+    key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    pub = json.loads(_jwt.algorithms.RSAAlgorithm.to_jwk(key.public_key()))
+    pub.update({"kid": "k1", "use": "sig"})
+    iss = "http://kc/realms/ksx"
+    started = []
+
+    class SlowHub:
+        alive = True
+
+        def __init__(self, plan, repo, claims):
+            self.claims = claims
+
+        async def start(self):
+            started.append(self.claims["plants"])
+            await asyncio.sleep(0.3)
+            return self
+
+        async def call(self, srv, tool, args):
+            return {"rows": [{"x": 1}], "provenance": {}}
+
+        async def close(self):
+            pass
+    old = A.StdioHub
+    A.StdioHub = SlowHub
+    try:
+        cc = types.SimpleNamespace(issuer=iss, jwks="x", clients=["ksx-portal"], plan="p", repo=".", hub="stdio")
+        app = A.build(cc, Verifier(iss, "x", ["ksx-portal"], jwks={"keys": [pub]}))
+        now = int(time.time())
+
+        def tok(user, plant):
+            return "Bearer " + _jwt.encode({"iss": iss, "azp": "ksx-portal", "iat": now, "exp": now + 60, "sub": user, "preferred_username": user,
+                                            "enterpriseId": "E1", "siteId": "S1", "plantId": [plant], "realm_access": {"roles": []}}, key,
+                                           algorithm="RS256", headers={"kid": "k1"})
+        body = {"server": "ksx-kpi", "tool": "get_kpi", "args": {"kpi": "K1"}}
+
+        async def go():
+            async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://t") as c:
+                t0 = time.time()
+                rs = await asyncio.gather(c.post("/tool", json=body, headers={"Authorization": tok("a", "A1")}),
+                                          c.post("/tool", json=body, headers={"Authorization": tok("b", "A2")}),
+                                          c.post("/tool", json=body, headers={"Authorization": tok("a", "A1")}))
+                el = time.time() - t0
+                assert all(r.status_code == 200 for r in rs) and el < 0.55, el          # 줄 서면 0.6초 이상
+                assert sorted(map(tuple, started)) == [("A1",), ("A2",)]                 # 같은 사용자 두 요청 → 기동 하나
+                r = await c.post("/warm", headers={"Authorization": tok("c", "A3")})
+                assert r.status_code == 202 and (await c.post("/warm")).status_code == 401
+                await asyncio.sleep(0.4)
+                assert ["A3"] in started
+                t0 = time.time()
+                await c.post("/tool", json=body, headers={"Authorization": tok("c", "A3")})
+                assert time.time() - t0 < 0.2                                             # 미리 띄워 두어 기동 대기 없음
+        asyncio.run(go())
+    finally:
+        A.StdioHub = old
 
 
 if __name__ == "__main__":     # 맨 끝에 둔다 — 중간에 두면 그 아래 시험은 스크립트 실행(CI)에서 빠진다(2026-12-16: 아래 시험이 빠져 있었음)

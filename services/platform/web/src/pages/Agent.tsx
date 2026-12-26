@@ -1,5 +1,5 @@
 import { AnimatePresence, motion } from "framer-motion";
-import { AlertTriangle, ArrowUp, Bot, ChevronDown, Database, FileText, Gauge, History, Loader2, MessageSquare, Mic, Network, Plus, Sparkles, Square, Timer, Trash2 } from "lucide-react";
+import { AlertTriangle, ArrowUp, Bot, ChevronDown, ChevronRight, Database, FileText, Gauge, History, Loader2, MessageSquare, Mic, Network, Plus, Sparkles, Square, Timer, Trash2 } from "lucide-react";
 import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -16,7 +16,7 @@ const SERVER_ICON: Record<string, typeof Database> = { "ksx-kpi": Gauge, "ksx-le
 const SAMPLES = ["이번 달 추론 사건 중 심각한 것은?", "품질 관련 SOP 조항을 찾아줘", "지난달 KPI 중 목표에 못 미친 것은?"];
 
 type Source = { n: number; server: string; tool: string; args?: Record<string, unknown>; ms?: number; error?: { message?: string } | null; row_count?: number; rows?: Record<string, unknown>[]; done: boolean };
-type Turn = { id: number; q: string; answer: string; sources: Source[]; status: "run" | "ok" | "warn" | "error"; check?: { ok: boolean; problems?: string[] }; ms?: number; error?: string };
+type Turn = { id: number; q: string; answer: string; sources: Source[]; status: "run" | "ok" | "warn" | "error"; check?: { ok: boolean; problems?: string[] }; ms?: number; first?: number; progress?: string[]; error?: string };
 
 type Conv = { id: string; title: string; scope: string[]; updated_at: number; n: number };
 type Saved = { question: string; answer: string; sources: Omit<Source, "done">[]; check?: Turn["check"]; ms?: number; status: "ok" | "warn" | "error" };
@@ -102,9 +102,13 @@ export function Agent() {
           sources: t.sources.map((x) => (x.n === e.n ? { ...x, ms: e.ms as number, error: e.error as Source["error"], row_count: e.row_count as number, rows: e.rows as Source["rows"], done: true } : x)),
         }));
       else if (e.type === "delta") update(id, (t) => ({ ...t, answer: t.answer + (e.text as string) }));
-      else if (e.type === "discard") update(id, (t) => ({ ...t, answer: "" }));
-      else if (e.type === "final")
-        update(id, (t) => ({ ...t, answer: (e.answer as string) || t.answer, check: e.check as Turn["check"], status: e.verified ? "ok" : "warn", ms: (e.metrics as { total_ms?: number })?.total_ms }));
+      else if (e.type === "discard")
+        // 도구 앞의 말은 진행 문장으로 남긴다(결정 #142 — D-6 첫 토큰), 그 밖의 되돌림은 지운다
+        update(id, (t) => ({ ...t, answer: "", progress: e.progress ? [...(t.progress ?? []), e.progress as string] : t.progress }));
+      else if (e.type === "final") {
+        const m = e.metrics as { total_ms?: number; first_visible_ms?: number; hub_ms?: number } | undefined;
+        update(id, (t) => ({ ...t, answer: (e.answer as string) || t.answer, check: e.check as Turn["check"], status: e.verified ? "ok" : "warn", ms: m?.total_ms, first: m?.first_visible_ms != null ? m.first_visible_ms + (m.hub_ms ?? 0) : undefined }));
+      }
       else if (e.type === "error") update(id, (t) => ({ ...t, status: "error", error: e.message as string }));
     };
     let conv = cid;
@@ -203,6 +207,15 @@ export function Agent() {
               </span>
               <div className="min-w-0 flex-1">
                 <ToolTrail sources={t.sources} />
+                {!!t.progress?.length && (
+                  <div className="mt-2 space-y-0.5">
+                    {t.progress.map((p, i) => (
+                      <div key={i} className="flex items-start gap-1.5 text-[13px] leading-6 text-muted-fg">
+                        <ChevronRight className="mt-1 size-3.5 shrink-0 text-brand-500" /> <span>{p}</span>
+                      </div>
+                    ))}
+                  </div>
+                )}
                 {t.answer ? (
                   <div className="mt-3 space-y-1.5 text-[14.5px] leading-7">
                     <Markdown text={t.answer} active={open?.t === t.id ? open.n : null} onRef={(n) => setOpen({ t: t.id, n })} />
@@ -221,6 +234,7 @@ export function Agent() {
                   <div className="mt-4 flex flex-wrap items-center gap-2 text-xs text-muted-fg">
                     {t.check && <Badge tone={t.check.ok ? "ok" : "warn"}>{t.check.ok ? "점검 통과" : `점검: ${t.check.problems?.[0] ?? "확정 못함"}`}</Badge>}
                     <Badge>범위 {plants}</Badge>
+                    {t.first != null && <span>첫 표시 {(t.first / 1000).toFixed(1)}초 ·</span>}
                     {t.ms && <span>응답 {(t.ms / 1000).toFixed(1)}초</span>}
                   </div>
                 )}

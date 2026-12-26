@@ -1,0 +1,16 @@
+# S9 ⑧ 응답 속도(D-6) 측정 표본 30문항 — 결정 #142. 개발 세트에서 유형별 층화·시드 142 무작위(홀드아웃 없음, H4).
+#   유형별 수: 조회 5 · 집계 9 · 추적 5 · 요약 1(→ D-6 '조회·집계·추적' 20) · 진단 7 · 판단 3(→ '진단·판단' 10).
+#   같은 표본으로 개선 전·후를 같은 조건에서 비교한다(원칙 F5). 인과는 causal 세트(--set causal), 격리는 isolation 세트로 따로.
+#   실행: docker compose --profile chat run --rm chat eval --set dev --only @mapping/impix/s9/eval/s9_8_sample.txt
+#   조회
+D-SC01-04 D-SC01-16 D-SC02-11 D-SC06-01 D-SC07-17
+#   집계
+D-SC02-06 D-SC03-06 D-SC03-11 D-SC04-07 D-SC06-09 D-SC06-15 Q-SC03-17 Q-SC05-12 Q-SC07-09
+#   추적
+D-SC01-09 D-SC02-19 D-SC03-15 D-SC06-11 Q-SC02-02
+#   진단
+D-SC01-17 D-SC03-03 D-SC04-02 D-SC05-08 D-SC05-13 Q-SC02-19 Q-SC03-20
+#   판단
+D-SC02-20 D-SC04-20 Q-SC06-19
+#   요약
+D-SC05-19

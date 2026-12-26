@@ -46,7 +46,7 @@ jobs:
       - name: ksxmcp 회귀 시험(S9 ③ 범위·생성 질의 검사·KPI 규칙·도구 스키마)
         run: pip install "jsonschema>=4.20" && python tests/coverage/test_ksxmcp.py   # #78: 실행 블록을 끝으로 옮겨 드러난 #73 시험(registry)이 jsonschema를 쓴다
       - name: ksxchat 회귀 시험(S9 ④ 답변 검사·토큰 검증·도구 이름·시스템 지시)
-        run: pip install "PyJWT[crypto]>=2.8" "mcp>=1.9,<3" "jsonschema>=4.20" && python tests/coverage/test_ksxchat.py
+        run: pip install "PyJWT[crypto]>=2.8" "mcp>=1.9,<3" "jsonschema>=4.20" httpx && python tests/coverage/test_ksxchat.py   # httpx: 허브 동시 기동 시험(결정 #142)
       - name: 플랫폼 콘솔 API 회귀 시험(로그인·역할별 메뉴·서비스 상태 권한·화면 내보내기·G1)
         run: pip install "starlette>=0.40" httpx uvicorn PyYAML && python tests/coverage/test_platform.py
       - uses: actions/setup-node@v4

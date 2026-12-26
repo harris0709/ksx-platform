@@ -31,6 +31,7 @@ def main(argv=None) -> int:
     ap.add_argument("--plants", default="P1,P2")
     ap.add_argument("--set", default="dev", choices=["dev", "isolation", "causal", "holdout"])
     ap.add_argument("--limit", type=int)
+    ap.add_argument("--concurrency", type=int, default=1, help="eval: 동시 요청 수(부하 시험, D-6 동시 10)")
     ap.add_argument("--only", nargs="*")
     ap.add_argument("--model")
     ap.add_argument("--json", action="store_true", help="ground: 부분 그래프 전체(JSON)")
@@ -150,12 +151,28 @@ def main(argv=None) -> int:
             print("홀드아웃은 ⑤ 최종 측정에서 한 번만 — 실행하려면 --i-know")
             return 2
         from .evalrun import run
-        s = asyncio.run(run(a.plan, a.repo, a.set, a.limit, a.only))
+        s = asyncio.run(run(a.plan, a.repo, a.set, a.limit, expand_only(a.only, a.repo), concurrency=a.concurrency))
         print(json.dumps(s, ensure_ascii=False))
         return 0
     return 2
 
 
+
+
+def expand_only(only, repo: str):
+    """--only @표본파일 — 파일의 #가 아닌 줄의 문항 ID(공백 구분)를 읽는다(결정 #108 표본 파일 형식)."""
+    if not only:
+        return only
+    out = []
+    for x in only:
+        if x.startswith("@"):
+            path = x[1:] if os.path.isabs(x[1:]) else os.path.join(repo, x[1:])
+            for line in open(path, encoding="utf-8"):
+                line = line.split("#", 1)[0]
+                out += [t for t in line.replace(",", " ").split() if t]
+        else:
+            out.append(x)
+    return out
 
 
 def ground_report(a) -> int:

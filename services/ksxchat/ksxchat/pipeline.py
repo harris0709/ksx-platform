@@ -79,6 +79,8 @@ SYSTEM = """당신은 {ent} 제조 데이터 도우미입니다. KS X 9101 표�
 
 NUDGE = ("[안내] 아직 도구를 부르지 않았습니다. 답하기 전에 도구 선택 순서에 맞는 도구로 확인하세요. "
          "도구로 확인할 수 없는 질문이면 그 이유를 한 문장으로 답하세요.")
+PLAN_LINE = ("[진행 문장] 도구를 부르는 단계에서는 도구를 부르기 전에 지금 무엇을 확인하려는지 한 문장으로 먼저 쓴다(사용자에게 진행 상황으로 보인다). "
+             "이 문장에는 수치·결론을 쓰지 않는다.")
 LAST = "[안내] 도구 사용 한도에 닿았습니다. 더 부르지 말고 지금까지의 도구 결과만으로 답하세요(성공한 0행이면 '확인된 데이터가 없습니다[R번호]', 조회 실패면 '조회하지 못했습니다(오류)')."
 EMPTY = "[안내] 답변이 비었습니다. 지금까지의 도구 결과로 답하세요(성공한 0행이면 '확인된 데이터가 없습니다[R번호]', 조회 실패면 '조회하지 못했습니다(오류)')."
 EMPTY_NODATA = ("[안내] 답변이 비었고, 아직 성공한 조회가 없습니다: {why} 도구 결과의 suggest·columns·안내를 보고 "
@@ -120,6 +122,8 @@ class Settings:
     ground_chars: int = 3000
     prefetch: bool = False            # 근거 먼저 조회(결정 #77, P2 수정안) — 연결된 근거 출처를 시스템이 조회해 [R] 결과로. KSX_PREFETCH=1
     prefetch_max: int = 3
+    plan_line: bool = False           # S9 ⑧(결정 #142): 도구를 부르기 전에 무엇을 조회할지 한 문장 — 첫 토큰(D-6)을 도구 조회 전에. KSX_PLAN_LINE=0/1
+    parallel_tools: bool = True       # S9 ⑧: 한 단계의 도구 호출 여러 개를 동시에 실행(결과·근거 번호 순서는 그대로)
 
     @classmethod
     def from_plan(cls, raw: dict, model: str = "") -> "Settings":
@@ -135,7 +139,7 @@ class Settings:
             s.prefetch = True
         elif os.environ.get("KSX_PREFETCH") in ("0", "false", "off"):
             s.prefetch = False
-        for k in ("aux_prompt", "aux_checks"):                       # 원칙 F8: 보조 층을 켜고 끄는 측정용 — 환경으로만 바꾼다
+        for k in ("aux_prompt", "aux_checks", "plan_line", "parallel_tools"):                       # 원칙 F8: 보조 층을 켜고 끄는 측정용 — 환경으로만 바꾼다
             v = os.environ.get("KSX_" + k.upper())
             if v in ("1", "true", "on", "0", "false", "off"):
                 setattr(s, k, v in ("1", "true", "on"))
@@ -163,7 +167,10 @@ def step_entry(step, tools_offered: bool, msg: dict | None, meta: dict) -> dict:
     return {"step": step, "tools": tools_offered, "finish": (meta or {}).get("finish"),
             "content_chars": len((msg or {}).get("content") or ""), "calls": len((msg or {}).get("tool_calls") or []),
             "reasoning_chars": (meta or {}).get("reasoning_chars", 0), "reasoning_tokens": det.get("reasoning_tokens"),
-            "completion_tokens": u.get("completion_tokens")}
+            "completion_tokens": u.get("completion_tokens"),
+            # S9 ⑧(결정 #142): 단계별 지연 분해 — 호출 시간·첫 사건·첫 글자·입력 토큰·캐시 적중
+            "ms": (meta or {}).get("ms"), "first_event_ms": (meta or {}).get("first_event_ms"), "ttft_ms": (meta or {}).get("ttft_ms"),
+            "prompt_tokens": u.get("prompt_tokens"), "cached_tokens": u.get("cached_tokens")}
 
 
 PREFETCH_CLEANSING = {"quarantine", "nullify_orphan", "replace_orphan"}   # 원장에서 사라지거나 바뀐 원천 사실 — 정제 기록에만 있다
@@ -300,8 +307,13 @@ class Pipeline:
                   + dictionary)
         plants = list(self.scope.get("plants") or [])
         tpl = render_template(SYSTEM, (company_values(self.repo, self.s.company_values).get("prompt") or {}), self.s.aux_prompt)
-        return tpl.format(ent=self.ent, site=self.scope.get("site", ""), plants=",".join(plants), plant=(plants or ["<공장 ID>"])[0],
-                          as_of=self.as_of, today=today, month=month, prev_month=prev, hints=h.strip(), kpis=self.kpi_lines())
+        # 결정 #142: {hints}는 지시문 맨 끝 — 앞부분(범위·기준 시각·KPI 목록·규칙)은 사용자·날짜마다 같아 프롬프트 캐시로 재사용, 질문별 힌트만 뒤에
+        static = tpl.format(ent=self.ent, site=self.scope.get("site", ""), plants=",".join(plants), plant=(plants or ["<공장 ID>"])[0],
+                            as_of=self.as_of, today=today, month=month, prev_month=prev, hints="", kpis=self.kpi_lines())
+        if self.s.plan_line:
+            static = static.rstrip("\n") + "\n" + PLAN_LINE + "\n"
+        self._static_len = len(static)
+        return static + h.strip()
 
     @staticmethod
     def _why_retry(sources: list[dict], text: str) -> str:
@@ -337,9 +349,12 @@ class Pipeline:
         t0 = time.time()
         turn = Turn(question)
         m = {"steps": 0, "step_log": [], "tool_calls": 0, "arg_errors": 0, "ident_fixes": 0, "param_resolved": 0, "llm_ms": 0, "tools_ms": 0, "ttft_ms": None, "retries": 0,
-             "prompt_tokens": 0, "completion_tokens": 0, "model": self.llm.model}
+             "prompt_tokens": 0, "completion_tokens": 0, "cached_tokens": 0, "first_visible_ms": None, "model": self.llm.model,
+             "api": getattr(self.llm, "api", "chat"), "plan_line": self.s.plan_line, "parallel_tools": self.s.parallel_tools,
+             "hub_ms": getattr(self, "hub_ms", 0)}
         yield {"type": "scope", "scope": self.scope, "as_of": self.as_of}
         hints = []
+        t1 = time.time()
         if self.s.hints and self.hint_fn:
             try:
                 try:
@@ -348,12 +363,16 @@ class Pipeline:
                     hints = await asyncio.to_thread(self.hint_fn, question)
             except Exception as e:  # noqa: BLE001 — 해석 보조는 실패해도 계속
                 turn.trace.append({"hint_error": str(e)[:200]})
+        m["hints_ms"] = int((time.time() - t1) * 1000)
+        t1 = time.time()
         try:
             linked, dic = await self.dictionary(question, hints)
         except Exception as e:  # noqa: BLE001 — 사전은 보조: 실패해도 도구로 진행
             linked, dic = [], ""
             turn.trace.append({"dictionary_error": str(e)[:200]})
         m["dictionary"] = linked
+        m["dict_ms"] = int((time.time() - t1) * 1000)
+        t1 = time.time()
         grounded, grow = "", None
         if (self.s.ground or self.s.prefetch) and "ground_question" in self.hub.schemas.get("ksx-ontology", {}):
             try:                                               # 결정 #75 P1: 구축한 자산 전체로 질문 연결(실패해도 계속)
@@ -370,8 +389,11 @@ class Pipeline:
                                    "relations": len(row.get("relations") or []), "notes": prov.get("notes") or []}
             except Exception as e:  # noqa: BLE001
                 turn.trace.append({"ground_error": str(e)[:200]})
+        m["ground_ms"] = int((time.time() - t1) * 1000)
         yield {"type": "hints", "nouns": hints, "dictionary": linked, "ground": m.get("ground")}
-        msgs = [{"role": "system", "content": self.system(hints, dic, grounded)}] + (history or []) + [{"role": "user", "content": question}]
+        sys_text = self.system(hints, dic, grounded)
+        msgs = ([{"role": "system", "content": sys_text, "cache_prefix": getattr(self, "_static_len", 0)}]
+                + (history or []) + [{"role": "user", "content": question}])
         text, final_meta, seen, ok = "", {}, {}, {}
         if self.s.prefetch and grow:
             # 결정 #77(P2 수정안, 원칙 H3): 연결된 근거 출처를 시스템이 먼저 조회해 도구 결과([R1]…)로 넣는다 — 지시문의 글로 준
@@ -431,6 +453,8 @@ class Pipeline:
                 if ev[0] == "delta":
                     if m["ttft_ms"] is None:
                         m["ttft_ms"] = int((time.time() - t0) * 1000)
+                    if m["first_visible_ms"] is None:                 # D-6 첫 토큰: 화면에 처음 글자가 보인 시각(진행 문장 포함, 되돌려도 지우지 않음)
+                        m["first_visible_ms"] = m["ttft_ms"]
                     out = sn.feed(ev[1])
                     if out:
                         streamed.append(out)
@@ -447,8 +471,9 @@ class Pipeline:
             m["step_log"].append(step_entry(step, tools is not None, msg, meta))
             m["llm_ms"] += meta.get("ms", 0)
             u = meta.get("usage") or {}
-            m["prompt_tokens"] += u.get("prompt_tokens", 0)
-            m["completion_tokens"] += u.get("completion_tokens", 0)
+            m["prompt_tokens"] += u.get("prompt_tokens", 0) or 0
+            m["completion_tokens"] += u.get("completion_tokens", 0) or 0
+            m["cached_tokens"] += u.get("cached_tokens", 0) or 0
             calls = (msg or {}).get("tool_calls") or []
             if not calls:
                 text, final_meta = chk.normalize((msg or {}).get("content") or ""), meta
@@ -493,10 +518,14 @@ class Pipeline:
                         continue
                 break
             if streamed:
-                yield {"type": "discard"}                      # 도구 호출 앞의 말은 답변이 아니다
+                # 도구 호출 앞의 말은 답변이 아니다 — 화면은 진행 문장으로 남긴다(결정 #142, D-6 첫 토큰)
+                yield {"type": "discard", "progress": "".join(streamed)[:300]}
+                m.setdefault("progress", []).append("".join(streamed)[:200])
                 m["ttft_ms"] = None
             msgs.append({"role": "assistant", "content": msg.get("content") or None, "tool_calls": calls})
             step_ok = False
+            # S9 ⑧(결정 #142): 검사(인자·같은 호출·횟수)는 순서대로, 도구 실행은 한꺼번에(parallel_tools) — 근거 번호는 호출 순서 그대로
+            planned = []                                       # [c, srv, tool, args, out(None이면 실행), counted]
             for c in calls:
                 srv, tool = split_fn(c["function"]["name"])
                 try:
@@ -504,31 +533,43 @@ class Pipeline:
                     if not isinstance(args, dict):
                         raise ValueError("객체가 아님")
                 except ValueError as e:
-                    m["arg_errors"] += 1
-                    args, out = {}, {"error": {"code": "invalid_args", "message": f"인자 JSON 오류: {e}"}}
+                    planned.append([c, srv, tool, {}, {"error": {"code": "invalid_args", "message": f"인자 JSON 오류: {e}"}}, False])
+                    continue
+                srv = route_server(self.hub.schemas, srv, tool)
+                args = floor_limit(tool, args)
+                key = json.dumps([srv, tool, args], sort_keys=True, ensure_ascii=False)
+                same = ok.get((srv, tool), 0)                     # 결과를 낸 호출만 센다(오류로 고쳐 부르는 것은 막지 않음)
+                if srv not in self.hub.schemas or tool not in self.hub.schemas.get(srv, {}):
+                    out = {"error": {"code": "invalid_args", "message": f"도구 {c['function']['name']} 없음"}}
+                elif key in seen:
+                    out = {"error": {"code": "invalid_args", "message": f"같은 호출을 되풀이함 — [R{seen[key]}] 결과와 같다. "
+                                     "인자를 고치거나 다른 도구를 쓰거나, 지금까지의 결과로 답하라"}}
+                elif same >= self.s.max_same_tool and tool not in self.s.uncapped:
+                    out = {"error": {"code": "invalid_args", "message": f"{tool}은 한 질문에 {self.s.max_same_tool}번까지 — "
+                                     "지금까지의 결과로 답하거나 다른 도구를 쓰라"}}
                 else:
-                    srv = route_server(self.hub.schemas, srv, tool)
-                    args = floor_limit(tool, args)
-                    key = json.dumps([srv, tool, args], sort_keys=True, ensure_ascii=False)
-                    same = ok.get((srv, tool), 0)                     # 결과를 낸 호출만 센다(오류로 고쳐 부르는 것은 막지 않음)
-                    if srv not in self.hub.schemas or tool not in self.hub.schemas.get(srv, {}):
-                        out = {"error": {"code": "invalid_args", "message": f"도구 {c['function']['name']} 없음"}}
-                    elif key in seen:
-                        out = {"error": {"code": "invalid_args", "message": f"같은 호출을 되풀이함 — [R{seen[key]}] 결과와 같다. "
-                                         "인자를 고치거나 다른 도구를 쓰거나, 지금까지의 결과로 답하라"}}
-                    elif same >= self.s.max_same_tool and tool not in self.s.uncapped:
-                        out = {"error": {"code": "invalid_args", "message": f"{tool}은 한 질문에 {self.s.max_same_tool}번까지 — "
-                                         "지금까지의 결과로 답하거나 다른 도구를 쓰라"}}
-                    else:
-                        yield {"type": "tool_call", "n": len(turn.sources) + 1, "server": srv, "tool": tool, "args": args}
-                        t1 = time.time()
-                        out = await self.hub.call(srv, tool, args)
-                        m["tools_ms"] += int((time.time() - t1) * 1000)
-                        seen[key] = len(turn.sources) + 1
-                        if "error" not in out:
-                            ok[(srv, tool)] = ok.get((srv, tool), 0) + 1
-                    if (out.get("error") or {}).get("code") == "invalid_args":
-                        m["arg_errors"] += 1
+                    out = None
+                    seen[key] = len(turn.sources) + 1 + len(planned)
+                    ok[(srv, tool)] = same + 1                    # 실행 예정으로 센다 — 오류로 끝나면 아래에서 되돌림
+                planned.append([c, srv, tool, args, out, out is None])
+            for k, (c, srv, tool, args, out, _) in enumerate(planned):
+                if out is None:
+                    yield {"type": "tool_call", "n": len(turn.sources) + 1 + k, "server": srv, "tool": tool, "args": args}
+            run = [p for p in planned if p[4] is None]
+            t1 = time.time()
+            if self.s.parallel_tools and len(run) > 1:
+                outs = await asyncio.gather(*(self.hub.call(p[1], p[2], p[3]) for p in run), return_exceptions=True)
+                m["parallel_calls"] = m.get("parallel_calls", 0) + len(run)
+            else:
+                outs = [await self.hub.call(p[1], p[2], p[3]) for p in run]
+            m["tools_ms"] += int((time.time() - t1) * 1000)
+            for p, o in zip(run, outs):
+                p[4] = o if isinstance(o, dict) else {"error": {"code": "unavailable", "message": f"도구 실행 오류: {o}"[:300]}}
+            for c, srv, tool, args, out, counted in planned:
+                if counted and "error" in out:
+                    ok[(srv, tool)] = max(0, ok.get((srv, tool), 1) - 1)
+                if (out.get("error") or {}).get("code") == "invalid_args":
+                    m["arg_errors"] += 1
                 m["tool_calls"] += 1
                 src = {"n": len(turn.sources) + 1, "server": srv, "tool": tool, "args": args, "rows": out.get("rows") or [],
                        "provenance": out.get("provenance"), "error": out.get("error"), "truncated": out.get("truncated"),
@@ -550,7 +591,9 @@ class Pipeline:
                 m["error_steps"] = err_steps
                 if err_steps > self.s.max_error_steps:
                     used += 1
+        t1 = time.time()
         result = chk.check(text, turn.sources, question, self.s.aux_checks)
+        m["check_ms"] = int((time.time() - t1) * 1000)
         if not result["ok"]:
             # 결정 #89 ⑦(원칙 E5): 결론 밖 문장의 문제는 그 문장만 빼고 알림 — 다시 쓰게 하면 확인된 내용까지 잃는다
             sv = chk.salvage(text, turn.sources, question)

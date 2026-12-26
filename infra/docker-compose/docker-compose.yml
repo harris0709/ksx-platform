@@ -465,6 +465,9 @@ services:
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
       KSX_GROUND: ${KSX_GROUND:-0}          # 질문 연결(결정 #75 P1) — KSX_GROUND=1 docker compose … 로 켬
       KSX_PREFETCH: ${KSX_PREFETCH:-0}      # 근거 먼저 조회(결정 #77) — KSX_PREFETCH=1 docker compose … 로 켬
+      KSX_LLM_API: ${KSX_LLM_API:-}         # 호출 형식(결정 #142) — 비우면 모델 표(claude: anthropic Messages API·프롬프트 캐시), chat이면 OpenAI 호환
+      KSX_PLAN_LINE: ${KSX_PLAN_LINE:-}     # 진행 문장(결정 #142) — 비우면 계획(chat.pipeline.plan_line), 0/1로 비교 측정
+      KSX_PARALLEL_TOOLS: ${KSX_PARALLEL_TOOLS:-}   # 도구 병렬(결정 #142) — 비우면 계획, 0/1로 비교 측정
       KSX_KC_INTERNAL: http://keycloak:8080
     extra_hosts:
       - "host.docker.internal:host-gateway"

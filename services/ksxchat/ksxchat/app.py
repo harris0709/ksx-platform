@@ -56,24 +56,53 @@ def build(cc: ChatConfig, verifier: Verifier | None = None) -> Starlette:
     except Exception:  # noqa: BLE001 — 임베딩·색인이 없어도 대화는 된다
         hints = None
 
+    pending: dict[str, asyncio.Future] = {}
+
     async def hub_for(user: str, claims: dict):
+        """사용자·범위별 도구 허브. S9 ⑧(결정 #142): 잠금은 찾기·정리에만 — 허브 기동(1~2초)은 잠금 밖에서, 같은 사용자의 동시 요청은
+        기동 하나를 함께 기다린다(전에는 기동 동안 다른 사용자 요청까지 줄을 섰다 — 동시 10이면 마지막이 약 20초 대기)."""
         key = json.dumps({"u": user, "e": claims["enterpriseId"], "s": claims["siteId"], "p": claims["plants"]}, sort_keys=True)
+        stale = []
         async with lock:
             now = time.time()
             for k, (h, at) in list(hubs.items()):
                 if now - at > TTL or not getattr(h, "alive", True):   # 오래됐거나 도구 서버 연결이 끊긴 허브는 닫고 새로
                     hubs.pop(k)
-                    try:
-                        await h.close()
-                    except Exception as e:  # noqa: BLE001 — 낡은 허브 정리 실패가 새 질문을 막지 않게
-                        log.warning("허브 닫기 실패(무시): %s", e)
+                    stale.append(h)
             if key in hubs:
                 h, _ = hubs[key]
+                hubs[key] = (h, now)
+                fut, mine = None, False
             else:
-                mcp_claims = {k: claims[k] for k in ("enterpriseId", "siteId", "plants", "roles")}
-                h = await StdioHub(cc.plan, cc.repo, mcp_claims).start() if cc.hub == "stdio" else LocalHub(cc.plan, cc.repo, mcp_claims)
-            hubs[key] = (h, now)
+                h = None
+                fut = pending.get(key)
+                mine = fut is None
+                if mine:
+                    fut = asyncio.get_running_loop().create_future()
+                    pending[key] = fut
+        for old in stale:
+            try:
+                await old.close()
+            except Exception as e:  # noqa: BLE001 — 낡은 허브 정리 실패가 새 질문을 막지 않게
+                log.warning("허브 닫기 실패(무시): %s", e)
+        if h is not None:
             return h
+        if not mine:
+            return await asyncio.shield(fut)
+        try:
+            mcp_claims = {k: claims[k] for k in ("enterpriseId", "siteId", "plants", "roles")}
+            h = await StdioHub(cc.plan, cc.repo, mcp_claims).start() if cc.hub == "stdio" else LocalHub(cc.plan, cc.repo, mcp_claims)
+        except BaseException as e:
+            async with lock:
+                pending.pop(key, None)
+            fut.set_exception(e)
+            fut.exception()                                  # 기다리는 쪽이 없어도 '가져가지 않은 예외' 경고를 내지 않게
+            raise
+        async with lock:
+            hubs[key] = (h, time.time())
+            pending.pop(key, None)
+        fut.set_result(h)
+        return h
 
     async def index(_req: Request):
         # 화면을 고친 뒤 브라우저가 예전 파일을 캐시에서 쓰지 않게 — 매번 서버에 확인(바뀌지 않았으면 304로 가볍게)
@@ -100,6 +129,24 @@ def build(cc: ChatConfig, verifier: Verifier | None = None) -> Starlette:
                 return e.code, {"error": e.read().decode(errors="replace")[:300]}
         code, js = await asyncio.to_thread(ex)
         return JSONResponse({k: js.get(k) for k in ("access_token", "expires_in", "error")}, status_code=code)
+
+    async def warm(req: Request):
+        """S9 ⑧(결정 #142): 로그인 직후 콘솔이 부른다 — 첫 질문 전에 도구 허브(도구 서버 5개)를 미리 띄워 첫 질문의 기동 대기를 없앤다."""
+        auth = req.headers.get("authorization", "")
+        if not auth.lower().startswith("bearer "):
+            return JSONResponse({"error": "로그인이 필요합니다"}, status_code=401)
+        try:
+            claims = await asyncio.to_thread(ver.verify, auth.split(None, 1)[1])
+        except AuthError as e:
+            return JSONResponse({"error": str(e)}, status_code=401)
+
+        async def go():
+            try:
+                await hub_for(claims["user"] or "", claims)
+            except Exception as e:  # noqa: BLE001 — 미리 띄우기 실패는 첫 질문에서 다시
+                log.warning("허브 미리 띄우기 실패: %s", e)
+        asyncio.get_running_loop().create_task(go())
+        return JSONResponse({"ok": True}, status_code=202)
 
     async def health(_req: Request):
         return JSONResponse({"ok": True, "model": cc.llm.model, "llm": cc.llm.url, "hub": cc.hub})
@@ -242,9 +289,11 @@ def build(cc: ChatConfig, verifier: Verifier | None = None) -> Starlette:
         if not q or len(q) > 2000:
             return JSONResponse({"error": "질문은 1~2,000자"}, status_code=400)
         history = [m for m in (body.get("history") or [])[-6:] if m.get("role") in ("user", "assistant") and isinstance(m.get("content"), str)]
+        t_hub = time.time()
         hub = await hub_for(claims["user"] or "", claims)
         p = Pipeline(cc.llm, hub, {"enterprise": claims["enterpriseId"], "site": claims["siteId"], "plants": claims["plants"],
                                    "user": claims["user"]}, cc.as_of, cc.settings, cc.repo, hints, cc.ent)
+        p.hub_ms = int((time.time() - t_hub) * 1000)          # 결정 #142: 도구 허브 기동 대기(미리 띄우면 0에 가깝다)
 
         async def gen():
             async for ev in p.run(q, history):
@@ -253,4 +302,4 @@ def build(cc: ChatConfig, verifier: Verifier | None = None) -> Starlette:
 
     return Starlette(routes=[Route("/", index), Route("/config", config), Route("/health", health),
                              Route("/chat", chat, methods=["POST"]), Route("/tool", tool, methods=["POST"]), Route("/kpi_catalog", kpi_catalog), Route("/quality", quality), Route("/docs_catalog", docs_catalog),
-                             Route("/auth/token", token, methods=["POST"])])
+                             Route("/auth/token", token, methods=["POST"]), Route("/warm", warm, methods=["POST"])])

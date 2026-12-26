@@ -84,12 +84,12 @@ chat:                                # ④ 대화 서버(services/ksxchat, D-10 
       hcx-seed-14b:    { stage: 검증, gpu: 48GB, hf: naver-hyperclovax/HyperCLOVAX-SEED-Think-14B, license: "HyperCLOVA X SEED(조건부 — 운영은 법무 확인)" }
       # 상한 측정(결정 #80) — 운영 후보가 아니라 진단용: 상용 최상급이 맞히면 모델 한계, 틀리면 우리 쪽(정답·검사기·도구) 원인.
       # 키는 .env의 ANTHROPIC_API_KEY·OPENAI_API_KEY(커밋 금지). IMPIX는 가상 회사 데이터라 외부 API로 보내도 된다.
-      claude-opus-5.5: { stage: 상한, gpu: API, hf: "Anthropic API(OpenAI 호환 /v1/chat/completions)", license: 상용 API,
-                         url: "https://api.anthropic.com/v1", served_name: claude-opus-5-5, key_env: ANTHROPIC_API_KEY,
+      claude-opus-5.5: { stage: 상한, gpu: API, hf: "Anthropic Messages API(/v1/messages · 프롬프트 캐시, 결정 #142)", license: 상용 API,
+                         url: "https://api.anthropic.com/v1", served_name: claude-opus-5-5, key_env: ANTHROPIC_API_KEY, api: anthropic,
                          omit: [temperature], max_tokens: 8000, timeout: 300, pipeline: { max_same_tool: 6, max_rows: 100, max_chars: 15000, max_context_chars: 120000 } }
       # 최상위(2026-12-17 컨설턴트 "Claude 최신 모델로") — Fable 5.1: 입력 $10·출력 $50 / 1M 토큰(Opus 5.5의 약 2.5배), 첫 토큰이 느려 timeout을 늘림
-      claude-fable-5.1: { stage: 상한, gpu: API, hf: "Anthropic API(OpenAI 호환 /v1/chat/completions)", license: 상용 API,
-                         url: "https://api.anthropic.com/v1", served_name: claude-fable-5-1, key_env: ANTHROPIC_API_KEY,
+      claude-fable-5.1: { stage: 상한, gpu: API, hf: "Anthropic Messages API(/v1/messages · 프롬프트 캐시, 결정 #142)", license: 상용 API,
+                         url: "https://api.anthropic.com/v1", served_name: claude-fable-5-1, key_env: ANTHROPIC_API_KEY, api: anthropic,
                          omit: [temperature], max_tokens: 8000, timeout: 600, pipeline: { max_same_tool: 6, max_rows: 100, max_chars: 15000, max_context_chars: 120000 } }
       openai-top:      { stage: 상한, gpu: API, hf: "OpenAI API — 모델 ID는 KSX_LLM_SERVED로(probe로 Chat Completions 도구 호출 확인 후)", license: 상용 API,
                          url: "https://api.openai.com/v1", served_name: gpt-6.3-astra, key_env: OPENAI_API_KEY,
@@ -113,4 +113,7 @@ chat:                                # ④ 대화 서버(services/ksxchat, D-10 
     company_values: mapping/impix/s9/company_values.yaml   # 회사 값(지시문의 회사 정의 ①·값 ②) — PB-008, 원칙 G1
     aux_prompt: false                # 소형 모델 보조 층 ③ — 지시문 [[aux]] 부분. 공통에서 뺌(결정 #119, Claude 기준 F8) — 소형 모델 적용 때만 켬: KSX_AUX_PROMPT=1
     aux_checks: false                # 소형 모델 보조 층 ③ — 검사 F4(원인·조치 문장)·F5(정의 관점) 강제. 공통에서 뺌(결정 #119) — 소형 모델 적용 때만: KSX_AUX_CHECKS=1
+    # S9 ⑧ 응답 속도(결정 #142, D-6) — 측정으로 켬/끔을 정한다(KSX_PLAN_LINE·KSX_PARALLEL_TOOLS=0/1로 바꿔 같은 표본 비교)
+    plan_line: true                  # 도구를 부르기 전에 무엇을 조회할지 한 문장 → 화면 첫 표시(첫 토큰)를 도구 조회 전에
+    parallel_tools: true             # 한 단계의 도구 호출 여러 개를 동시에(근거 번호 순서 그대로)
 
