@@ -443,10 +443,12 @@ function Composer({ stt, draft, setDraft, busy, plants, onSend, onStop }: { stt:
         onChange={(e) => {
           setDraft(e.target.value);
           d.clearInfo();
+          if (!e.target.value.trim()) d.clearCands();
         }}
         onKeyDown={(e) => {
           if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
             e.preventDefault();
+            d.clearCands();
             onSend();
           }
         }}
@@ -459,6 +461,34 @@ function Composer({ stt, draft, setDraft, busy, plants, onSend, onStop }: { stt:
         {d.state !== "idle" && <Recording d={d} max={stt?.max_s ?? 60} />}
       </AnimatePresence>
       {(d.error || d.info) && d.state === "idle" && <div className={cn("px-2 pb-1 text-xs", d.error ? "text-rose-500" : "text-muted-fg")}>{d.error ?? d.info}</div>}
+      {d.cands.length > 0 && d.state === "idle" && (
+        // 코드 후보(설계안 12.4-3) — 받아쓴 코드가 기업 코드 목록에 없으면 비슷한 코드를 보여 주고, 눌러야 바꾼다(자동 치환 없음)
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 px-2 pb-2 text-xs">
+          <span className="text-muted-fg">코드 확인:</span>
+          {d.cands.map((c) => (
+            <span key={c.text} className="inline-flex items-center gap-1">
+              <span className="rounded-md bg-amber-500/12 px-1.5 py-0.5 font-medium text-amber-700 line-through decoration-amber-500/60 dark:text-amber-400">{c.text}</span>
+              <span className="text-muted-fg">→</span>
+              {c.options.map((o) => (
+                <button
+                  key={o}
+                  onClick={() => {
+                    setDraft((v) => v.replace(c.text, o));
+                    d.dropCand(c.text);
+                    box.current?.focus();
+                  }}
+                  className="rounded-md border border-brand-500/40 bg-brand-500/8 px-1.5 py-0.5 font-medium text-brand-700 hover:bg-brand-500/20 dark:text-brand-300"
+                >
+                  {o}
+                </button>
+              ))}
+              <button onClick={() => d.dropCand(c.text)} className="px-1 text-muted-fg hover:text-fg" aria-label="그대로 두기" title="그대로 두기">
+                ✕
+              </button>
+            </span>
+          ))}
+        </div>
+      )}
       <div className="flex items-center gap-2 border-t border-border px-1 pt-2">
         <Badge>범위 {plants}</Badge>
         {stt?.engine === "browser" && <span className="text-[11px] text-muted-fg">음성 인식: 브라우저(외부 전송)</span>}
@@ -481,7 +511,7 @@ function Composer({ stt, draft, setDraft, busy, plants, onSend, onStop }: { stt:
               <Square />
             </Button>
           ) : (
-            <Button size="icon" aria-label="보내기" onClick={onSend} disabled={!draft.trim() || d.state !== "idle"}>
+            <Button size="icon" aria-label="보내기" onClick={() => (d.clearCands(), onSend())} disabled={!draft.trim() || d.state !== "idle"}>
               <ArrowUp />
             </Button>
           )}

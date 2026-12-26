@@ -268,7 +268,7 @@ def build(cfg: Config, verifier: Verifier | None = None, probe=None, store: Stor
             return JSONResponse({"error": f"음성이 너무 깁니다({STT_MAX_S}초까지)"}, status_code=413)
         if eng == "mock":
             await run_in_threadpool(st.stt_log, "mock", None, None, 0, True)
-            return JSONResponse({"text": "모의 받아쓰기입니다", "ms": 0, "via": "mock", "audio_s": None})
+            return JSONResponse({"text": "모의 받아쓰기입니다", "ms": 0, "via": "mock", "audio_s": None, "candidates": []})
         ctype = request.headers.get("content-type", "")
         tries = [("primary", cfg.stt_url)] + ([("fallback", cfg.stt_fallback)] if cfg.stt_fallback else [])
         last = "stt 서비스에 연결할 수 없습니다 — docker compose --profile stt up -d stt"
@@ -289,7 +289,8 @@ def build(cfg: Config, verifier: Verifier | None = None, probe=None, store: Stor
             await run_in_threadpool(st.stt_log, "whisper", via, js.get("audio_s"), js.get("ms"), ok)
             if not ok:
                 return JSONResponse({"error": js.get("error") or f"stt {r.status_code}"}, status_code=400 if r.status_code < 500 else 502)
-            return JSONResponse({"text": js.get("text", ""), "ms": js.get("ms"), "audio_s": js.get("audio_s"), "via": via})
+            return JSONResponse({"text": js.get("text", ""), "ms": js.get("ms"), "asr_ms": js.get("asr_ms"), "audio_s": js.get("audio_s"), "via": via,
+                                 "candidates": js.get("candidates") or []})
         await run_in_threadpool(st.stt_log, "whisper", None, None, None, False)
         return JSONResponse({"error": last}, status_code=503)
 

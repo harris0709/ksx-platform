@@ -245,8 +245,9 @@ def test_stt_engine_setting_and_fallback():
     from ksxstt.engine import MockEngine, Settings
     from ksxstt.server import build as stt_build
     from ksxstt.evaluate import cer, code_hit, score
+    from ksxstt.engine import code_candidates, prompt_of
 
-    eng = MockEngine(Settings(mock_text="DCM-02 설비 스펙아웃 사건은?"))
+    eng = MockEngine(Settings(mock_text="DCM-83 설비 스펙아웃 사건은?", terms=["문장: DCM-02 설비의 스펙아웃 사건은?", "스펙아웃", "DCM-02", "DCM-03", "H261003A1"]))
     sk = socket.socket(); sk.bind(("127.0.0.1", 0)); port = sk.getsockname()[1]; sk.close()
     server = uvicorn.Server(uvicorn.Config(stt_build(engine=eng, key="sk1"), host="127.0.0.1", port=port, log_level="error"))
     th = threading.Thread(target=server.run, daemon=True); th.start()
@@ -261,7 +262,8 @@ def test_stt_engine_setting_and_fallback():
         assert c.get("/api/stt/config").status_code == 401
         assert c.get("/api/stt/config", headers=user).json()["engine"] == "whisper"
         r = c.post("/api/stt", content=b"\x1a\x45webm", headers={**user, "content-type": "audio/webm"})
-        assert r.status_code == 200 and r.json()["text"].startswith("DCM-02") and r.json()["via"] == "fallback", r.text
+        assert r.status_code == 200 and r.json()["text"].startswith("DCM-83") and r.json()["via"] == "fallback", r.text
+        assert r.json()["candidates"] == [{"text": "DCM-83", "options": ["DCM-03", "DCM-02"]}]   # 코드 후보(자동 치환 없음)
         assert c.post("/api/stt", content=b"", headers=user).status_code == 400
         assert c.post("/api/stt", content=b"x" * (4 * 1024 * 1024 + 1), headers=user).status_code == 413
         # 관리: 일반 사용자는 못 바꾼다
@@ -282,6 +284,11 @@ def test_stt_engine_setting_and_fallback():
     finally:
         server.should_exit = True
         th.join(5)
+    # 앞말은 한국어 문장·낱말만(코드 나열은 영문으로 끌고 감), 코드는 후보 목록으로
+    st_ = Settings(terms=["문장: DCM-02 설비의 금형온도는?", "금형온도", "스펙아웃", "DCM-02", "H261003A1"])
+    assert prompt_of(st_) == "DCM-02 설비의 금형온도는? 금형온도, 스펙아웃" and st_.codes == ["DCM-02", "H261003A1"]
+    assert code_candidates("LOT H261003 A1과 DCM 02", st_.codes) == [{"text": "H261003 A1", "options": ["H261003A1"]}, {"text": "DCM 02", "options": ["DCM-02"]}]
+    assert code_candidates("DCM-02와 SOP 조항", st_.codes) == []
     # 평가 지표
     assert cer("DCM-02 설비 금형온도", "DCM 02 설비 금형 온도") == 0 and code_hit("H261003A1", "에이치 H261003 A1")
     sents = {"q1": {"text": "가나다라 AB-01", "codes": ["AB-01"]}}

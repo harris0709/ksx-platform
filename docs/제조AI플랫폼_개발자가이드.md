@@ -120,7 +120,9 @@ docker compose up -d --build platform
   # GPU 서버에서: -e KSX_STT_DEVICE=cuda -e KSX_STT_KEY=<키> -e KSX_STT_TERMS=… -p 8000:8000 -v <볼륨>:/models
   ```
   설치 서버 `.env`: `KSX_STT_URL=https://<GPU 주소>` · `KSX_STT_FALLBACK_URL=http://stt:8000` · `KSX_STT_KEY=<같은 키>` → 플랫폼을 다시 띄운다. GPU가 꺼져 있으면(연결 실패·502·503·504) CPU로 자동 전환하고 관리 화면에 "대체 사용" 수가 오른다. 키는 `.env`에만.
-- 용어 사전: `mapping/<기업>/stt_terms.txt`(한 줄에 하나) → Whisper 앞말·hotwords. P4에서 온톨로지 라벨·KPI·설비·품목 목록으로 자동 생성.
+- 용어 사전: `mapping/<기업>/stt_terms.txt`(한 줄에 하나). `문장:` 줄과 한국어 낱말은 Whisper 앞말로, 코드(영문+숫자) 줄은 **코드 후보 목록**으로 쓴다(코드 나열을 앞말에 넣으면 한국어 낱말까지 영문으로 끌려감 — PC 확인, #139). P4에서 온톨로지 라벨·KPI·설비·품목·LOT 목록으로 자동 생성.
+- 코드 후보: 받아쓴 코드가 목록에 없거나 표기가 다르면(DCM-83, DCM 02) 질문창 아래에 "코드 확인" 칩으로 비슷한 코드를 보여 주고, 눌러야 바꾼다(자동 치환 없음).
+- 시간 표시: "받아쓰기 N초(변환 M초)" — N은 말을 멈춘 뒤 글이 채워질 때까지, M은 모델 변환만. 차이가 크면 업로드·디코드, M이 크면 CPU 한계(→ 클라우드 GPU).
 - 평가: `mapping/<기업>/stt_eval/`(문장 100개, 녹음은 `audio/<화자-환경>/<id>.wav`) →
   `PYTHONPATH=services/stt python -m ksxstt eval --set mapping/impix/stt_eval --url http://localhost:8095 --out docs/STT_평가_<이름>.md`
   (CER·코드 정확도·지연 p50/p95를 합격 기준과 비교).
