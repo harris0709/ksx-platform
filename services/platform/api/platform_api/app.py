@@ -20,6 +20,7 @@
 """
 from __future__ import annotations
 
+import asyncio
 import json
 from pathlib import Path
 
@@ -89,12 +90,31 @@ def build(cfg: Config, verifier: Verifier | None = None, probe=None, store: Stor
     async def health(_: Request) -> Response:
         return JSONResponse({"status": "ok", "version": cfg.version, "web": (cfg.web / "index.html").exists()})
 
+    warming: set = set()
+
+    def warm(auth: str) -> None:
+        """S9 ⑧(결정 #142): 로그인 정보를 내려줄 때 대화 서버에 도구 허브를 미리 띄우라고 알린다(기다리지 않음) — 첫 질문의 기동 대기 제거."""
+        if not cfg.chat or not auth:
+            return
+
+        async def go():
+            try:
+                async with httpx.AsyncClient(timeout=3) as c:
+                    await c.post(f"{cfg.chat}/warm", headers={"Authorization": auth})
+            except httpx.HTTPError:
+                pass                                         # 대화 서버가 꺼져 있어도 콘솔은 그대로
+            finally:
+                warming.discard(task)
+        task = asyncio.get_running_loop().create_task(go())
+        warming.add(task)                                    # 작업이 끝나기 전에 사라지지 않게 참조를 쥔다
+
     async def me(request: Request) -> Response:
         try:
             s = scope(request)
         except AuthError as e:
             return JSONResponse({"error": str(e)}, status_code=401)
         menu, admin = menu_for(cfg.menu, s["roles"])
+        warm(request.headers.get("authorization", ""))
         return JSONResponse({"username": s["user"], "name": s["user"], "roles": sorted(s["roles"]), "admin": admin,
                              "scope": {"enterprise": s["enterpriseId"], "site": s["siteId"], "plants": s["plants"]},
                              "menu": menu})

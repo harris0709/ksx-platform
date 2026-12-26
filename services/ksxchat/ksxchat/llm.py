@@ -35,6 +35,150 @@ class LLM:
     # 결정 #107: 최근 OpenAI 모델(gpt-6.3-astra)은 Chat Completions에서 도구와 추론을 함께 못 쓰고 추론 'none'도 받지 않는다 —
     #   모델 표 api: responses면 /v1/responses로 보낸다(메시지·도구 형식을 바꾸고 결과를 Chat Completions 모양으로 되돌림).
     api: str = "chat"
+    # S9 ⑧(결정 #142): api: anthropic — Anthropic Messages API를 직접(OpenAI 호환 주소는 프롬프트 캐시를 못 씀).
+    #   도구 설명·시스템 지시·지난 대화 앞부분에 cache_control을 달아 도구 단계마다 같은 앞부분을 다시 처리하지 않게 한다.
+    cache: bool = True
+
+    # ---------------------------------------------------------------- Anthropic Messages API(결정 #142)
+    @staticmethod
+    def _anth_messages(messages: list[dict]) -> tuple[list[dict], list[dict]]:
+        """Chat Completions 메시지 → (system 블록, Anthropic messages). 도구 호출은 tool_use, 도구 결과는 user의 tool_result로,
+        같은 역할이 이어지면 한 메시지로 합친다(Anthropic은 user·assistant가 번갈아야 한다)."""
+        system, out = [], []
+
+        def push(role: str, blocks: list[dict]):
+            if not blocks:
+                return
+            if out and out[-1]["role"] == role:
+                out[-1]["content"].extend(blocks)
+            else:
+                out.append({"role": role, "content": list(blocks)})
+        for m in messages:
+            role, content = m.get("role"), m.get("content")
+            if role == "system":
+                if content:
+                    cut = int(m.get("cache_prefix") or 0)     # 결정 #142: 고정 앞부분(사용자·날짜마다 같음)과 질문별 뒷부분을 나눠 앞부분만 캐시
+                    if 0 < cut < len(content):
+                        system += [{"type": "text", "text": content[:cut], "static": True}, {"type": "text", "text": content[cut:]}]
+                    else:
+                        system.append({"type": "text", "text": content, "static": True})
+            elif role == "tool":
+                push("user", [{"type": "tool_result", "tool_use_id": m.get("tool_call_id") or "",
+                               "content": content if isinstance(content, str) else json.dumps(content, ensure_ascii=False)}])
+            elif role == "assistant":
+                blocks = [{"type": "text", "text": content}] if content else []
+                for tc in m.get("tool_calls") or []:
+                    f = tc.get("function") or {}
+                    try:
+                        args = json.loads(f.get("arguments") or "{}")
+                    except ValueError:
+                        args = {}
+                    blocks.append({"type": "tool_use", "id": tc.get("id") or "", "name": f.get("name") or "", "input": args if isinstance(args, dict) else {}})
+                push("assistant", blocks or [{"type": "text", "text": "(빈 답)"}])
+            else:
+                push("user", [{"type": "text", "text": content or ""}])
+        return system, out
+
+    def _anth_body(self, messages, tools=None, stream=True, **kw) -> dict:
+        system, msgs = self._anth_messages(messages)
+        b = {"model": self.model, "max_tokens": kw.get("max_tokens", self.max_tokens), "messages": msgs, "stream": stream}
+        if "temperature" not in self.omit:
+            b["temperature"] = self.temperature
+        extra = {k: v for k, v in self.extra.items() if k not in ("reasoning_effort", "chat_template_kwargs")}
+        b.update(extra)
+        if system:
+            b["system"] = system
+        for blk in system:
+            blk_static = blk.pop("static", False)
+            if blk_static and self.cache:
+                blk["static"] = True
+        none = False
+        if tools:
+            self._anth_tools = tools                   # 마지막 단계(도구 없이)에도 같은 도구 목록을 둔다 — tool_use가 있는 대화는 도구 정의가 있어야 하고, 캐시 앞부분도 같아진다
+        elif any(blk.get("type") in ("tool_use", "tool_result") for m in msgs for blk in m["content"]) and getattr(self, "_anth_tools", None):
+            tools, none = self._anth_tools, True
+        if tools:
+            b["tools"] = [{"name": t["function"]["name"], "description": t["function"].get("description", ""),
+                           "input_schema": t["function"].get("parameters") or {"type": "object", "properties": {}}} for t in tools]
+            tc = kw.get("tool_choice", "auto")
+            b["tool_choice"] = ({"type": "none"} if none else {"type": "tool", "name": (tc.get("function") or {}).get("name")} if isinstance(tc, dict)
+                                else {"type": tc if tc in ("auto", "any") else "auto"})
+        if self.cache:
+            # 캐시 지점(최대 4): 도구 끝 · 시스템 끝 · 마지막 메시지 끝 — 도구 단계마다 늘어나는 대화의 앞부분까지 다음 호출이 재사용
+            if b.get("tools"):
+                b["tools"][-1]["cache_control"] = {"type": "ephemeral"}
+            for blk in b.get("system") or []:
+                if blk.pop("static", False):
+                    blk["cache_control"] = {"type": "ephemeral"}
+            if msgs and msgs[-1]["content"]:
+                last = msgs[-1]["content"][-1]
+                if last.get("type") in ("text", "tool_result") and (last.get("text") or last.get("content")):
+                    last["cache_control"] = {"type": "ephemeral"}
+        return b
+
+    @staticmethod
+    def _anth_usage(u: dict) -> dict:
+        inp, cr, cw = u.get("input_tokens") or 0, u.get("cache_read_input_tokens") or 0, u.get("cache_creation_input_tokens") or 0
+        return {"prompt_tokens": inp + cr + cw, "completion_tokens": u.get("output_tokens") or 0, "cached_tokens": cr, "cache_write_tokens": cw,
+                "total_tokens": inp + cr + cw + (u.get("output_tokens") or 0)}
+
+    def _anth_stream(self, messages, tools=None, **kw):
+        """Anthropic SSE → stream_turn과 같은 사건. 첫 사건(message_start)까지 = 서버 대기, 첫 글자 = 첫 text_delta."""
+        t0 = time.time()
+        h = {"Content-Type": "application/json", "anthropic-version": "2023-06-01"}
+        if self.api_key:
+            h["x-api-key"] = self.api_key
+        req = urllib.request.Request(self.url.rstrip("/") + "/messages", method="POST",
+                                     data=json.dumps(self._anth_body(messages, tools, stream=True, **kw), ensure_ascii=False).encode(), headers=h)
+        try:
+            r = urllib.request.urlopen(req, timeout=self.timeout)
+        except urllib.error.HTTPError as e:
+            raise LLMError(f"LLM {e.code}: {e.read().decode(errors='replace')[:400]}") from e
+        except (urllib.error.URLError, TimeoutError) as e:
+            raise LLMError(f"LLM 접속 실패({self.url}): {e}") from e
+        ttft, first_event, usage, finish = None, None, {}, None
+        content, blocks = [], {}
+        with r:
+            for raw in r:
+                self._deadline(t0)
+                line = raw.decode("utf-8", errors="replace").strip()
+                if not line.startswith("data:"):
+                    continue
+                js = json.loads(line[5:].strip() or "{}")
+                t = js.get("type")
+                if first_event is None:
+                    first_event = int((time.time() - t0) * 1000)
+                if t == "message_start":
+                    usage.update((js.get("message") or {}).get("usage") or {})
+                elif t == "content_block_start":
+                    cb = js.get("content_block") or {}
+                    if cb.get("type") == "tool_use":
+                        blocks[js.get("index", 0)] = {"id": cb.get("id") or "", "name": cb.get("name") or "", "args": ""}
+                elif t == "content_block_delta":
+                    d = js.get("delta") or {}
+                    if d.get("type") == "text_delta" and d.get("text"):
+                        if ttft is None:
+                            ttft = int((time.time() - t0) * 1000)
+                        content.append(d["text"])
+                        yield "delta", d["text"]
+                    elif d.get("type") == "input_json_delta":
+                        b = blocks.get(js.get("index", 0))
+                        if b is not None:
+                            b["args"] += d.get("partial_json") or ""
+                elif t == "message_delta":
+                    finish = ((js.get("delta") or {}).get("stop_reason")) or finish
+                    usage.update(js.get("usage") or {})
+                elif t == "error":
+                    raise LLMError(f"LLM 오류: {json.dumps(js.get('error'), ensure_ascii=False)[:400]}")
+                elif t == "message_stop":
+                    break
+        msg = {"role": "assistant", "content": "".join(content)}
+        if blocks:
+            msg["tool_calls"] = [{"id": b["id"] or f"call_{n}", "type": "function", "function": {"name": b["name"], "arguments": b["args"] or "{}"}}
+                                 for n, b in enumerate(blocks[i] for i in sorted(blocks))]
+        fin = {"tool_use": "tool_calls", "end_turn": "stop", "max_tokens": "length", "stop_sequence": "stop"}.get(finish or "", finish)
+        yield "message", msg, {"usage": self._anth_usage(usage), "ttft_ms": ttft, "first_event_ms": first_event,
+                               "ms": int((time.time() - t0) * 1000), "finish": fin, "reasoning_chars": 0}
 
     # ---------------------------------------------------------------- Responses API(결정 #107)
     @staticmethod
@@ -114,6 +258,7 @@ class LLM:
                                       data=json.dumps(body, ensure_ascii=False).encode(), headers=h)
 
     def _body(self, messages, tools=None, stream=False, **kw) -> dict:
+        messages = [{k: v for k, v in m.items() if k != "cache_prefix"} for m in messages]
         b = {"model": self.model, "messages": messages, "temperature": self.temperature,
              self.token_param: kw.get("max_tokens", self.max_tokens), "stream": stream, **self.extra}
         for k in self.omit:
@@ -132,6 +277,11 @@ class LLM:
 
     def complete(self, messages: list[dict], tools: list[dict] | None = None, **kw) -> dict:
         """한 번에 받기 → {message, usage, ms}. 도구 호출 단계에 쓴다."""
+        if self.api == "anthropic":
+            for ev in self._anth_stream(messages, tools, **kw):
+                if ev[0] == "message":
+                    return {"message": ev[1], "usage": ev[2]["usage"], "ms": ev[2]["ms"], "finish": ev[2]["finish"]}
+            raise LLMError("LLM 응답 없음")
         t0 = time.time()
         body = self._resp_body(messages, tools, **kw) if self.api == "responses" else self._body(messages, tools, **kw)
         try:
@@ -159,6 +309,9 @@ class LLM:
     def stream_turn(self, messages: list[dict], tools: list[dict] | None = None, **kw):
         """한 턴을 스트리밍으로: ("delta", 글 조각) … ("message", {content, tool_calls}, {usage, ttft_ms, ms, finish}).
         도구 호출 조각(delta.tool_calls)은 모아서 마지막 message에 넣는다. 추론(reasoning_content)은 버린다."""
+        if self.api == "anthropic":
+            yield from self._anth_stream(messages, tools, **kw)
+            return
         if self.api == "responses":                   # 결정 #107: 스트리밍 없이 한 번에 받아 한 조각으로 낸다 — 첫 글자 시각 = 전체 시각(측정 환경에 기록)
             r = self.complete(messages, tools, **kw)
             msg = r["message"]
@@ -168,7 +321,7 @@ class LLM:
                                    "reasoning_chars": r.get("reasoning_chars", 0)}
             return
         t0 = time.time()
-        ttft, usage, finish = None, {}, None
+        ttft, usage, finish, first_event = None, {}, None, None
         content, calls, reasoning = [], {}, 0
         try:
             r = urllib.request.urlopen(self._req(self._body(messages, tools, stream=True, **kw)), timeout=self.timeout)
@@ -186,6 +339,8 @@ class LLM:
                 if data == "[DONE]":
                     break
                 js = json.loads(data)
+                if first_event is None:
+                    first_event = int((time.time() - t0) * 1000)
                 if js.get("usage"):
                     usage = js["usage"]
                 for ch in js.get("choices") or []:
@@ -213,7 +368,9 @@ class LLM:
             msg["tool_calls"] = [calls[i] for i in sorted(calls)]
             for n, c in enumerate(msg["tool_calls"]):
                 c["id"] = c["id"] or f"call_{n}"
-        yield "message", msg, {"usage": usage, "ttft_ms": ttft, "ms": int((time.time() - t0) * 1000), "finish": finish,
+        if usage and "cached_tokens" not in usage:
+            usage["cached_tokens"] = (usage.get("prompt_tokens_details") or {}).get("cached_tokens") or 0
+        yield "message", msg, {"usage": usage, "ttft_ms": ttft, "first_event_ms": first_event, "ms": int((time.time() - t0) * 1000), "finish": finish,
                          "reasoning_chars": reasoning}
 
 

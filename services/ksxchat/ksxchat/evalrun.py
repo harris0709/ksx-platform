@@ -339,7 +339,21 @@ def items_for(cfg, which: str) -> list[dict]:
     return list(allq[which])
 
 
-async def run(plan: str, repo: str, which: str, limit: int | None = None, only: list[str] | None = None, out=print) -> dict:
+# S9 ⑧(결정 #142) D-6 응답 목표 — 유형별 답변 끝 p95(초). 첫 토큰(화면에 처음 글자) p95 ≤ 2초는 모든 유형.
+D6_LIMIT = {"조회·집계·추적": 10, "진단·판단": 20, "인과": 10}
+D6_TTFT = 2
+
+
+def d6_group(q: dict, which: str) -> str:
+    if which == "causal" or str(q.get("id", "")).startswith("CAU"):
+        return "인과"
+    if q.get("type") in ("진단", "판단"):
+        return "진단·판단"
+    return "조회·집계·추적"
+
+
+async def run(plan: str, repo: str, which: str, limit: int | None = None, only: list[str] | None = None, out=print,
+              concurrency: int = 1) -> dict:
     cc = load_chat(plan, repo)
     cfg = load_config(plan, repo)
     answers = json.load(open(os.path.join(repo, cfg.raw["eval"]["answers"]), encoding="utf-8"))
@@ -372,7 +386,8 @@ async def run(plan: str, repo: str, which: str, limit: int | None = None, only: 
             out(f"판정 모델 {jllm.model}({'점수에 씀' if judge_trusted else '선별용 — 보정 전'})")
         else:
             out("판정 모델 키 없음 — '없음'·'보류'·서술형은 규칙 채점기만")
-    for q in qs:
+    async def one(q):
+        nonlocal names
         plants = sorted((q.get("scope") or {}).get("plants") or all_plants)
         key = tuple(plants)
         if key not in hubs:
@@ -398,7 +413,7 @@ async def run(plan: str, repo: str, which: str, limit: int | None = None, only: 
         if judge is not None and needs_judge(q, answers.get(q["id"])):
             # 결정 #93: '없음'·'보류'·서술형은 판정 모델이 문맥으로 — 보정 전(trusted false)에는 기록·선별만, 점수는 규칙 채점기
             # 결정 #111: 수치·표 문항의 정답 기준(rubric)도 판정 모델이 — 값(규칙 채점기)과 기준(판정 모델) 둘 다 통과해야 정답
-            j = judge(q, answers.get(q["id"]), final.get("answer") or "")
+            j = await asyncio.to_thread(judge, q, answers.get(q["id"]), final.get("answer") or "")
             s["judge"], s["judge_reason"] = j.get("verdict"), j.get("reason")
             if judge_trusted and j.get("verdict"):
                 if kind_of(q, answers.get(q["id"])) == "value":
@@ -412,13 +427,43 @@ async def run(plan: str, repo: str, which: str, limit: int | None = None, only: 
         rec = {"id": q["id"], "set": which, "scope": ",".join(plants), "expect": q.get("expect", "answer"), "kind": q.get("kind"),
                "used": used, **s, "arg_errors": m.get("arg_errors", 0), "tool_calls": m.get("tool_calls", 0),
                "ttft_ms": m.get("ttft_ms"), "total_ms": m.get("total_ms") or int((time.time() - t0) * 1000),
+               # S9 ⑧(결정 #142) 지연 분해 — D-6 유형·첫 화면 표시·LLM/도구/해석 시간·단계·토큰·캐시
+               "d6": d6_group(q, which), "first_visible_ms": m.get("first_visible_ms"), "llm_ms": m.get("llm_ms"), "tools_ms": m.get("tools_ms"),
+               "prep_ms": (m.get("hints_ms") or 0) + (m.get("dict_ms") or 0) + (m.get("ground_ms") or 0), "check_ms": m.get("check_ms"),
+               "steps": m.get("steps"), "retries": m.get("retries", 0), "prompt_tokens": m.get("prompt_tokens"), "cached_tokens": m.get("cached_tokens"),
+               "step_ms": [x.get("ms") for x in m.get("step_log") or []], "step_first_ms": [x.get("first_event_ms") for x in m.get("step_log") or []],
                "salvaged": m.get("salvaged", 0), "draft_kept": m.get("draft_kept", 0),
                "judge": s.get("judge"), "judge_reason": s.get("judge_reason"),   # 결정 #89 ⑦ 결론 밖 문장 빼고 확정·초안 보존
                "answer": (final.get("answer") or "")[:600]}
         res.append(rec)
         out(f"  {'OK ' if rec.get('answer_ok') else ('-- ' if rec.get('answer_ok') is None else 'NG ')} {q['id']:<12} "
             f"도구 {'O' if s.get('tool_ok') else 'X'} 검사 {'O' if s['verified'] else 'X'} {rec['total_ms'] / 1000:5.1f}s {' → '.join(used)[:80]}")
+
+    # S9 ⑧: 동시 요청(부하 시험, D-6 '동시 10') — 문항 순서대로 결과를 모은다
+    sem = asyncio.Semaphore(max(1, concurrency))
+
+    async def guarded(q):
+        async with sem:
+            await one(q)
+    if concurrency > 1:
+        for q in qs:                                   # 허브는 범위마다 하나 — 동시에 만들지 않게 먼저
+            key = tuple(sorted((q.get("scope") or {}).get("plants") or all_plants))
+            if key not in hubs:
+                hubs[key] = LocalHub(plan, repo, {"enterpriseId": cc.ent, "siteId": cc.site, "plants": list(key), "roles": []})
+        if names is None and hubs:
+            names = await name_aliases(next(iter(hubs.values())))
+        t_all = time.time()
+        await asyncio.gather(*(guarded(q) for q in qs))
+        wall = time.time() - t_all
+        order = {q["id"]: k for k, q in enumerate(qs)}
+        res.sort(key=lambda r: order.get(r["id"], 0))
+    else:
+        t_all = time.time()
+        for q in qs:
+            await one(q)
+        wall = time.time() - t_all
     summary = summarize(res, cc.llm.model, which)
+    summary["concurrency"], summary["wall_s"] = concurrency, round(wall, 1)
     summary["env"] = measure_env(cc, before)          # 원칙 F5: 측정 환경(LLM 서버 버전·지식 연결 설정)을 결과에 남긴다
     report(repo, cfg, summary, res)
     for h in hubs.values():
@@ -471,7 +516,10 @@ def measure_env(cc, before: dict | None = None) -> dict:
            "temperature": None if "temperature" in omit else cc.llm.temperature,   # 결정 #80: 보내지 않으면 공급사 기본값
            "endpoint": urlparse(cc.llm.url).hostname, "served": getattr(cc.llm, "model", None),
            "budget": {k: getattr(cc.settings, k, None) for k in ("max_steps", "max_error_steps", "max_same_tool", "max_rows",
-                                                                   "max_chars", "max_context_chars")}}   # 결정 #98: 한도도 측정 환경(F5)
+                                                                   "max_chars", "max_context_chars")},   # 결정 #98: 한도도 측정 환경(F5)
+           # 결정 #142(S9 ⑧): 호출 형식·프롬프트 캐시·진행 문장·도구 병렬 — 켬/끔이 다른 회차끼리 비교하지 않는다
+           "api": getattr(cc.llm, "api", "chat"), "cache": bool(getattr(cc.llm, "cache", False)) and getattr(cc.llm, "api", "") == "anthropic",
+           "plan_line": bool(getattr(cc.settings, "plan_line", False)), "parallel_tools": bool(getattr(cc.settings, "parallel_tools", False))}
     base = re.sub(r"/v1/?$", "", cc.llm.url.rstrip("/"))
     try:
         with urllib.request.urlopen(base + "/version", timeout=5) as r:
@@ -538,7 +586,56 @@ def summarize(res: list[dict], model: str, which: str) -> dict:
             "salvaged": sum(1 for r in res if r.get("salvaged")), "draft_kept": sum(1 for r in res if r.get("draft_kept")),
             "ttft_p50": _pct([r["ttft_ms"] for r in res], 50), "ttft_p95": _pct([r["ttft_ms"] for r in res], 95),
             "total_p50": _pct([r["total_ms"] for r in res], 50), "total_p95": _pct([r["total_ms"] for r in res], 95),
-            "calls_per_q": round(calls / len(res), 2) if res else None}
+            "calls_per_q": round(calls / len(res), 2) if res else None,
+            **latency_summary(res)}
+
+
+def latency_summary(res: list[dict]) -> dict:
+    """S9 ⑧(결정 #142): 지연 분해 — 첫 화면 표시·유형별 답변 끝 p95와 D-6 판정, 시간 몫(LLM·도구·해석·검사), 단계·토큰·캐시."""
+    def med(xs):
+        return _pct(xs, 50)
+    out = {"first_visible_p50": _pct([r.get("first_visible_ms") for r in res], 50), "first_visible_p95": _pct([r.get("first_visible_ms") for r in res], 95)}
+    groups = {}
+    for g, lim in D6_LIMIT.items():
+        rs = [r for r in res if r.get("d6") == g]
+        if rs:
+            p95 = _pct([r["total_ms"] for r in rs], 95)
+            groups[g] = {"n": len(rs), "p50": _pct([r["total_ms"] for r in rs], 50), "p95": p95, "limit_s": lim, "pass": p95 is not None and p95 <= lim * 1000}
+    out["d6_groups"] = groups
+    fv = out["first_visible_p95"]
+    out["d6_first_pass"] = fv is not None and fv <= D6_TTFT * 1000
+    tot = sum(r["total_ms"] or 0 for r in res) or 1
+    out["share"] = {k: round(sum(r.get(k) or 0 for r in res) / tot, 3) for k in ("llm_ms", "tools_ms", "prep_ms", "check_ms")}
+    out["steps_med"] = med([r.get("steps") for r in res])
+    out["retry_rate"] = round(sum(1 for r in res if r.get("retries")) / len(res), 3) if res else None
+    out["prompt_tokens_med"] = med([r.get("prompt_tokens") for r in res])
+    pt = sum(r.get("prompt_tokens") or 0 for r in res)
+    out["cache_hit"] = round(sum(r.get("cached_tokens") or 0 for r in res) / pt, 3) if pt else None
+    steps = [x for r in res for x in (r.get("step_ms") or []) if x]
+    out["llm_call_p50"], out["llm_call_p95"] = _pct(steps, 50), _pct(steps, 95)
+    firsts = [x for r in res for x in (r.get("step_first_ms") or []) if x]
+    out["llm_first_event_p50"] = _pct(firsts, 50)
+    return out
+
+
+def latency_lines(s: dict, f) -> list[str]:
+    """S9 ⑧: D-6 판정과 지연 분해(결정 #142)."""
+    if s.get("first_visible_p95") is None and not s.get("d6_groups"):
+        return []
+    ok = lambda b: "충족" if b else "미달"  # noqa: E731
+    L = [f"## 응답 목표 D-6 — 동시 {s.get('concurrency', 1)} 요청 · 전체 {s.get('wall_s', '?')}초", "",
+         "| 구분 | 문항 | p50 | p95 | 목표 | 판정 |", "|---|---:|---:|---:|---|---|",
+         f"| 첫 토큰(화면에 처음 글자 — 진행 문장 포함) | {s['n']} | {f(s.get('first_visible_p50'))} | {f(s.get('first_visible_p95'))} | ≤ {D6_TTFT}초 | {ok(s.get('d6_first_pass'))} |"]
+    for g, v in (s.get("d6_groups") or {}).items():
+        L.append(f"| 답변 끝 — {g} | {v['n']} | {f(v['p50'])} | {f(v['p95'])} | ≤ {v['limit_s']}초 | {ok(v['pass'])} |")
+    sh = s.get("share") or {}
+    hit = "—" if s.get("cache_hit") is None else f"{s['cache_hit'] * 100:.0f}%"
+    L += ["", "| 지연 분해 | 값 |", "|---|---|",
+          f"| 시간 몫 — LLM · 도구 · 해석(힌트·사전·연결) · 검사 | {sh.get('llm_ms', 0) * 100:.0f}% · {sh.get('tools_ms', 0) * 100:.0f}% · {sh.get('prep_ms', 0) * 100:.0f}% · {sh.get('check_ms', 0) * 100:.0f}% |",
+          f"| LLM 호출 한 번 p50 / p95 · 첫 응답 사건 p50 | {f(s.get('llm_call_p50'))} / {f(s.get('llm_call_p95'))} · {f(s.get('llm_first_event_p50'))} |",
+          f"| 단계 수(중앙) · 검사 재생성 비율 | {s.get('steps_med')} · {(s.get('retry_rate') or 0) * 100:.0f}% |",
+          f"| 입력 토큰(중앙, 질문 하나 합계) · 캐시 적중 | {s.get('prompt_tokens_med')} · {hit} |", ""]
+    return L
 
 
 def report(repo: str, cfg, s: dict, res: list[dict]):
@@ -554,6 +651,8 @@ def report(repo: str, cfg, s: dict, res: list[dict]):
          f"- 측정 환경: {('vLLM ' + str(env.get('server'))) if env.get('server') else ('API ' + str(env.get('endpoint')) + ' ' + str(env.get('served')) if env.get('endpoint') and 'localhost' not in str(env.get('endpoint')) and 'host.docker.internal' not in str(env.get('endpoint')) else 'vLLM ?')} · 질문 연결 {'켬' if env.get('ground') else '끔'} · 근거 먼저 조회 "
          f"{'켬' if env.get('prefetch') else '끔'} · 보조 층(③) 지시문 {'켬' if env.get('aux_prompt', True) else '끔'}·검사 {'켬' if env.get('aux_checks', True) else '끔'} · temperature {env.get('temperature') if env.get('temperature') is not None else '공급사 기본값'}"
          + {True: " · 앞부분 캐시 켬", False: " · 앞부분 캐시 끔"}.get(env.get("prefix_cache"), "")
+         + (f" · 호출 {env.get('api')}" + (" · 프롬프트 캐시 켬" if env.get("cache") else "") + (" · 진행 문장 켬" if env.get("plan_line") else "")
+            + (" · 도구 병렬 켬" if env.get("parallel_tools") else "") if env.get("api") else "")
          + (" · ⚠ 준비 회차(서버를 띄운 뒤 첫 회차) — 비교에서 뺌" if env.get("warmup") else ""), "",
          "| 지표 | 값 | 기준 |", "|---|---:|---|",
          f"| 답 일치(자동 채점 가능 항목) | {f(s['answer_ok'], True)} | D-3 |",
@@ -566,6 +665,7 @@ def report(repo: str, cfg, s: dict, res: list[dict]):
          f"| 판정 모델('없음'·'보류'·서술형) 통과 / 판정 | {sum(1 for r in res if r.get('judge') == 'pass')} / {sum(1 for r in res if r.get('judge'))} | 결정 #93 |",
          f"| 첫 글자 p50 / p95 | {f(s['ttft_p50'])} / {f(s['ttft_p95'])} | p95 ≤ 2초(동시 10, D-6) |",
          f"| 전체 p50 / p95 | {f(s['total_p50'])} / {f(s['total_p95'])} | 유형별(D-6) |", "",
+         *latency_lines(s, f),
          "| ID | 답 | 도구 | 검사 | 도구 호출 | 초 |", "|---|---|---|---|---|---:|"]
     for r in res:
         a = {True: "✅", False: "❌", None: "—"}[r.get("answer_ok")] + (" ⚠오판" if r.get("misjudged") else "") + \
