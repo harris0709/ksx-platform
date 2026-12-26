@@ -135,7 +135,7 @@ export function Agent() {
 
   return (
     <div className="grid gap-4 xl:grid-cols-[220px_minmax(0,1fr)_340px]">
-      <Card className="hidden h-fit p-3 xl:block">
+      <Card className="hidden h-fit p-3 xl:sticky xl:top-0 xl:block xl:max-h-[calc(100vh-140px)] xl:overflow-auto">
         <Button variant="secondary" size="sm" className="mb-3 w-full" onClick={newConv} disabled={busy}>
           <Plus /> 새 대화
         </Button>
@@ -163,7 +163,10 @@ export function Agent() {
         </div>
         {turns.length === 0 && <div className="px-2 py-1 text-xs text-muted-fg">아직 질문이 없습니다</div>}
         {turns.map((t) => (
-          <button key={t.id} onClick={() => setOpen({ t: t.id, n: t.sources[0]?.n ?? 0 })} className={cn("mb-0.5 w-full truncate rounded-lg px-2.5 py-2 text-left text-sm", current?.id === t.id ? "bg-brand-500/10 text-fg" : "text-muted-fg hover:bg-muted")}>
+          <button key={t.id} onClick={() => {
+              setOpen({ t: t.id, n: t.sources[0]?.n ?? 0 });
+              document.getElementById(`turn-${t.id}`)?.scrollIntoView({ block: "start" });
+            }} className={cn("mb-0.5 w-full truncate rounded-lg px-2.5 py-2 text-left text-sm", current?.id === t.id ? "bg-brand-500/10 text-fg" : "text-muted-fg hover:bg-muted")}>
             {t.q}
           </button>
         ))}
@@ -185,7 +188,7 @@ export function Agent() {
           </Card>
         )}
         {turns.map((t) => (
-          <Card key={t.id} className="p-5">
+          <Card key={t.id} id={`turn-${t.id}`} className="scroll-mt-2 p-5">
             <div className="flex justify-end">
               <div className="max-w-[80%] rounded-2xl rounded-br-md bg-gradient-to-br from-brand-600 to-brand-500 px-4 py-2.5 text-sm text-white shadow-md shadow-brand-500/20">{t.q}</div>
             </div>
@@ -222,7 +225,10 @@ export function Agent() {
         ))}
         <div ref={end} />
 
-        <Composer draft={draft} setDraft={setDraft} busy={busy} plants={plants} onSend={() => ask(draft)} onStop={() => abort.current?.abort()} />
+        {/* 입력창은 스크롤해도 화면 아래에 붙어 있다(PC 확인: 긴 답 뒤에 입력창이 밀려 내려감) */}
+        <div className="sticky bottom-0 z-20 -mx-2 -mb-4 bg-gradient-to-t from-[var(--bg)] from-70% to-transparent px-2 pb-4 pt-6 md:-mb-8 md:pb-8">
+          <Composer draft={draft} setDraft={setDraft} busy={busy} plants={plants} onSend={() => ask(draft)} onStop={() => abort.current?.abort()} />
+        </div>
         {turns.length === 0 && (
           <div className="flex flex-wrap gap-2">
             {SAMPLES.map((q) => (
@@ -235,7 +241,7 @@ export function Agent() {
         )}
       </div>
 
-      <Card className="h-fit p-4">
+      <Card className="h-fit p-4 xl:sticky xl:top-0 xl:max-h-[calc(100vh-140px)] xl:overflow-auto">
         <div className="mb-3 flex items-center justify-between">
           <div className="text-sm font-semibold">근거</div>
           <span className="text-xs text-muted-fg">도구 호출 {current?.sources.length ?? 0}건</span>
@@ -283,26 +289,71 @@ function Markdown({ text, onRef, active }: { text: string; onRef: (n: number) =>
       }
       return <Fragment key={i}>{part}</Fragment>;
     });
+  // 마크다운 표(| a | b | + |---|) — 실제 모델 답에 자주 나온다(PC 확인: 표가 글자 그대로 보임)
+  const cells = (l: string) => l.trim().replace(/^\|/, "").replace(/\|$/, "").split("|").map((c) => c.trim());
+  const isSep = (l: string) => /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$/.test(l);
+  const blocks: ({ kind: "line"; l: string } | { kind: "table"; head: string[]; body: string[][] })[] = [];
+  const lines = text.split("\n");
+  for (let i = 0; i < lines.length; i++) {
+    if (/^\s*\|.*\|\s*$/.test(lines[i]) && i + 1 < lines.length && isSep(lines[i + 1])) {
+      const head = cells(lines[i]);
+      const body: string[][] = [];
+      i += 2;
+      while (i < lines.length && /^\s*\|.*\|\s*$/.test(lines[i])) body.push(cells(lines[i++]));
+      i--;
+      blocks.push({ kind: "table", head, body });
+    } else blocks.push({ kind: "line", l: lines[i] });
+  }
   return (
     <>
-      {text.split("\n").map((l, i) =>
-        /^\s*[-*] /.test(l) ? (
-          <div key={i} className="flex gap-2 pl-1">
-            <span className="mt-[11px] size-1.5 shrink-0 rounded-full bg-brand-500" />
-            <span>{inline(l.replace(/^\s*[-*] /, ""))}</span>
+      {blocks.map((b, i) =>
+        b.kind === "table" ? (
+          <div key={i} className="my-2 overflow-x-auto rounded-xl border border-border">
+            <table className="w-full text-[13px] leading-6">
+              <thead className="bg-muted/60 text-left">
+                <tr>
+                  {b.head.map((h, j) => (
+                    <th key={j} className="whitespace-nowrap px-3 py-1.5 font-semibold">
+                      {inline(h)}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {b.body.map((r, k) => (
+                  <tr key={k} className="border-t border-border/60">
+                    {b.head.map((_, j) => (
+                      <td key={j} className="px-3 py-1.5 align-top tabular-nums">
+                        {inline(r[j] ?? "")}
+                      </td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
           </div>
-        ) : /^#+ /.test(l) ? (
-          <p key={i} className="pt-1 font-semibold">
-            {inline(l.replace(/^#+ /, ""))}
-          </p>
-        ) : l ? (
-          <p key={i}>{inline(l)}</p>
         ) : (
-          <div key={i} className="h-1" />
+          line(b.l, i)
         ),
       )}
     </>
   );
+  function line(l: string, i: number) {
+    return /^\s*[-*] /.test(l) ? (
+      <div key={i} className="flex gap-2 pl-1">
+        <span className="mt-[11px] size-1.5 shrink-0 rounded-full bg-brand-500" />
+        <span>{inline(l.replace(/^\s*[-*] /, ""))}</span>
+      </div>
+    ) : /^#+ /.test(l) ? (
+      <p key={i} className="pt-1 font-semibold">
+        {inline(l.replace(/^#+ /, ""))}
+      </p>
+    ) : l ? (
+      <p key={i}>{inline(l)}</p>
+    ) : (
+      <div key={i} className="h-1" />
+    );
+  }
 }
 
 const fmt = (v: unknown) => (v === null || v === undefined ? "" : typeof v === "object" ? JSON.stringify(v) : String(v));

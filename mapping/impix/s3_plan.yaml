@@ -50,7 +50,7 @@ rules:
       note: "제품입고의 생산지시 MO260999001이 ERP에 없음 — 입고는 적재, 오더 참조만 비움" }
   - { id: R04, issue: Q005, model: Lot, action: nullify_orphan,
       orphan: { columns: [ProductionOrderID, ProductionOrderSequence], parent: ProductionOrder },
-      note: "LOT E261008B1의 생산지시 MO260999001이 ERP에 없음 — LOT는 적재, 오더 참조만 비움" }
+      note: "생산지시 MO260999001이 ERP에 없음 — 이 번호를 가진 LOT 3건(H260925A2·E260925A2·E261008B1)은 적재, 오더 참조만 비움" }
   - { id: R09, issue: Q005, model: ProductionPerformance, action: nullify_orphan,
       orphan: { columns: [ProductionOrderID, ProductionOrderSequence], parent: ProductionOrder },
       note: "Q005 전파 — MO260999001을 가진 LOT(H260925A2·E261008B1)의 공정 실적 11행. 실적은 적재, 오더 참조만 비움(S3 publish FK 검사에서 발견)" }
