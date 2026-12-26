@@ -26,6 +26,24 @@ class AudioError(ValueError):
     pass
 
 
+def decode(audio: bytes):
+    """아무 형식(webm·ogg·wav·m4a…) → 16kHz 모노 float32. PyAV로 직접 — faster-whisper decode_audio는 PyAV 판에 따라 깨진다(CI 확인)."""
+    import av
+    import numpy as np
+
+    out = []
+    with av.open(io.BytesIO(audio), mode="r") as c:
+        if not c.streams.audio:
+            raise AudioError("음성 트랙이 없습니다")
+        rs = av.AudioResampler(format="s16", layout="mono", rate=SR)
+        for frame in c.decode(c.streams.audio[0]):
+            out += [f.to_ndarray().reshape(-1) for f in rs.resample(frame)]
+        out += [f.to_ndarray().reshape(-1) for f in rs.resample(None)]
+    if not out:
+        return np.zeros(0, dtype="float32")
+    return (np.concatenate(out).astype("float32") / 32768.0)
+
+
 def load_terms(path: str | None) -> list[str]:
     if not path or not Path(path).is_file():
         return []
@@ -127,13 +145,13 @@ class WhisperEngine:
         return " ".join(x.text.strip() for x in segs).strip()
 
     def transcribe(self, audio: bytes) -> dict:
-        from faster_whisper import decode_audio
-
         if not audio:
             raise AudioError("음성이 비어 있습니다")
         t0 = time.perf_counter()
         try:
-            wav = decode_audio(io.BytesIO(audio), sampling_rate=SR)
+            wav = decode(audio)
+        except AudioError:
+            raise
         except Exception as e:  # noqa: BLE001 — 형식이 깨진 음성
             raise AudioError(f"음성을 읽을 수 없습니다({type(e).__name__})") from e
         dur = len(wav) / SR
