@@ -432,12 +432,17 @@ class Pipeline:
             loop = asyncio.get_running_loop()
 
             def produce(tools=tools):
+                # 결정 #143: 어떤 예외든 오류로 알리고 끝 신호(None)는 반드시 보낸다 — 전에는 LLMError가 아닌 예외(읽기 시간 초과·
+                # 스트림 끊김 등)에 스레드가 조용히 죽어 받는 쪽이 끝없이 기다렸다(2026-12-26 PC 측정 2회차 멈춤)
                 try:
                     for ev in self.llm.stream_turn(msgs, tools):
                         loop.call_soon_threadsafe(q.put_nowait, ev)
                 except LLMError as e:
                     loop.call_soon_threadsafe(q.put_nowait, ("error", str(e)))
-                loop.call_soon_threadsafe(q.put_nowait, None)
+                except Exception as e:  # noqa: BLE001
+                    loop.call_soon_threadsafe(q.put_nowait, ("error", f"LLM 응답 처리 오류({type(e).__name__}): {e}"[:500]))
+                finally:
+                    loop.call_soon_threadsafe(q.put_nowait, None)
 
             fut = loop.run_in_executor(None, produce)
             msg, meta, streamed = None, {}, []
