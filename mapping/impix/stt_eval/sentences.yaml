@@ -1,0 +1,286 @@
+# STT 평가 세트(설계안 12.1, 결정 #130) — IMPIX 업무 질문 100문장(코드 포함 40%).
+# 녹음: audio/<화자-환경>/<id>.wav(또는 .webm) — README.md. 정답 글자는 아래 text, codes는 코드 정확도 채점용.
+sentences:
+- id: q001
+  text: 지난달 설비종합효율이 낮은 이유는?
+- id: q002
+  text: 10월 공정별 생산실적을 알려 주세요
+- id: q003
+  text: 이번 달 불량률이 가장 높은 공정은 어디인가요?
+- id: q004
+  text: 금형온도가 높을 때 어떻게 조치해야 하나요?
+- id: q005
+  text: 재공재고 현황을 보여 주세요
+- id: q006
+  text: 납기를 넘긴 수주가 있나요?
+- id: q007
+  text: 이번 주 고객 클레임은 몇 건인가요?
+- id: q008
+  text: 다이캐스팅 공정의 기공 불량 추이는?
+- id: q009
+  text: 세척 공정 양품률은 얼마인가요?
+- id: q010
+  text: 보류된 LOT 중에 출하된 것이 있나요?
+- id: q011
+  text: 설비 고장으로 멈춘 시간은 얼마나 되나요?
+- id: q012
+  text: 누설 불량의 원인 후보를 찾아 주세요
+- id: q013
+  text: 가장 최근 스펙아웃 사건은 무엇인가요?
+- id: q014
+  text: 품질경영팀 판정이 필요한 LOT은?
+- id: q015
+  text: 직행률이 목표에 못 미친 날은 언제인가요?
+- id: q016
+  text: 작업표준이 개정된 문서는 무엇인가요?
+- id: q017
+  text: 설비보전팀을 호출해야 하는 사건이 있나요?
+- id: q018
+  text: 협력사 입고 검사에서 불합격한 자재는?
+- id: q019
+  text: 수입검사 기준은 어떤 문서에 있나요?
+- id: q020
+  text: 표면 기공 불량이 다섯 개를 넘으면 어떻게 하나요?
+- id: q021
+  text: 생산입고와 공정 실적이 맞지 않는 날이 있나요?
+- id: q022
+  text: 금형 냉각수 유량 점검 절차를 알려 주세요
+- id: q023
+  text: 조립 공정에서 누설 시험 불량이 늘었나요?
+- id: q024
+  text: 이번 달 하우징 생산량은?
+- id: q025
+  text: 완제품 출하 지연 원인은 무엇인가요?
+- id: q026
+  text: 교대별 불량 차이를 비교해 주세요
+- id: q027
+  text: 작업일지에 기록해야 할 항목은?
+- id: q028
+  text: 사이클타임이 길어진 설비는 어디인가요?
+- id: q029
+  text: 월별 설비 가동률 추이를 보여 주세요
+- id: q030
+  text: 데이터 품질 점검에서 빠진 기록이 있나요?
+- id: q031
+  text: 정제 규칙으로 비운 참조는 몇 건인가요?
+- id: q032
+  text: 같은 원자재 LOT을 쓴 제품을 찾아 주세요
+- id: q033
+  text: 고객사별 납기 준수율은 얼마인가요?
+- id: q034
+  text: 치수 초과 불량이 많은 품목은?
+- id: q035
+  text: 외관 검사에서 스크래치가 늘었나요?
+- id: q036
+  text: 세척 후 이물 불량 기준은?
+- id: q037
+  text: 지난주 대비 불량 비용이 얼마나 늘었나요?
+- id: q038
+  text: 포장 공정 처리량은 하루 몇 개인가요?
+- id: q039
+  text: 비가동 사유별 시간을 정리해 주세요
+- id: q040
+  text: 품질 이상 발생 시 보고 절차는?
+- id: q041
+  text: 신규 금형 투입 후 첫 LOT 검사는 어떻게 하나요?
+- id: q042
+  text: 부적합품 처리 절차를 알려 주세요
+- id: q043
+  text: 공정 능력 지수가 낮은 특성은?
+- id: q044
+  text: 측정기 교정 주기는 어떻게 되나요?
+- id: q045
+  text: 작업자 교육 기록은 어디서 보나요?
+- id: q046
+  text: 설비 예방보전 일정은?
+- id: q047
+  text: 원자재 재고가 부족한 품목은?
+- id: q048
+  text: 이번 분기 클레임 비용은?
+- id: q049
+  text: 라인 정지 알람이 가장 많았던 날은?
+- id: q050
+  text: 출하 검사 기준서를 찾아 주세요
+- id: q051
+  text: 불량 유형별 파레토를 보여 주세요
+- id: q052
+  text: 보류 해제 승인은 누가 하나요?
+- id: q053
+  text: 재작업 처리된 수량은 얼마인가요?
+- id: q054
+  text: 가공 공정 공구 교체 주기는?
+- id: q055
+  text: 조립 토크 기준을 알려 주세요
+- id: q056
+  text: 온도 관리 한계와 규격의 차이는 무엇인가요?
+- id: q057
+  text: 월말 생산 마감 절차는?
+- id: q058
+  text: 설비별 불량률 순위를 알려 주세요
+- id: q059
+  text: 야간 교대 생산성은 어떤가요?
+- id: q060
+  text: 수주 대비 생산 계획 달성률은?
+- id: q061
+  text: DCM-02 설비의 스펙아웃 LOT 사건과 근거 SOP 조항은?
+  codes:
+  - DCM-02
+- id: q062
+  text: LOT H261003A1이 투입된 완제품 LOT와 영향받는 수주는?
+  codes:
+  - H261003A1
+- id: q063
+  text: 생산지시 MO260999001이 ERP에 없는 이유와 처리 내용은?
+  codes:
+  - MO260999001
+- id: q064
+  text: SOP-DC-001 3절 내용을 보여 주세요
+  codes:
+  - SOP-DC-001
+- id: q065
+  text: HSG-A100 하우징의 이번 달 불량률은?
+  codes:
+  - HSG-A100
+- id: q066
+  text: EWP-A100 완제품 재고는 얼마인가요?
+  codes:
+  - EWP-A100
+- id: q067
+  text: CNC-01 설비의 가동률은?
+  codes:
+  - CNC-01
+- id: q068
+  text: DCM-04 설비 금형온도 추이를 보여 주세요
+  codes:
+  - DCM-04
+- id: q069
+  text: E261003A1 완제품 LOT의 출하 기록은?
+  codes:
+  - E261003A1
+- id: q070
+  text: 수주 SO260926001의 납기 상태는?
+  codes:
+  - SO260926001
+- id: q071
+  text: H261005A1 LOT의 스펙아웃 횟수는?
+  codes:
+  - H261005A1
+- id: q072
+  text: IMP-B200 임펠러 재고를 알려 주세요
+  codes:
+  - IMP-B200
+- id: q073
+  text: ASM-02 조립 설비의 누설 불량은?
+  codes:
+  - ASM-02
+- id: q074
+  text: LKT-01 누설 시험기 알람 이력은?
+  codes:
+  - LKT-01
+- id: q075
+  text: VIS-01 외관 검사 불량 유형은?
+  codes:
+  - VIS-01
+- id: q076
+  text: WSH-01 세척기 처리량은 얼마인가요?
+  codes:
+  - WSH-01
+- id: q077
+  text: PKG-01 포장 공정 실적을 보여 주세요
+  codes:
+  - PKG-01
+- id: q078
+  text: SOP-WS-003 4절 알림 기준은?
+  codes:
+  - SOP-WS-003
+- id: q079
+  text: HSG-B200과 HSG-A100의 불량률을 비교해 주세요
+  codes:
+  - HSG-B200
+  - HSG-A100
+- id: q080
+  text: DCM-01과 DCM-02 중 사이클타임이 긴 설비는?
+  codes:
+  - DCM-01
+  - DCM-02
+- id: q081
+  text: H260925A2 LOT의 생산지시 참조가 비어 있는 이유는?
+  codes:
+  - H260925A2
+- id: q082
+  text: E261008B1 LOT은 어느 설비를 거쳤나요?
+  codes:
+  - E261008B1
+- id: q083
+  text: CNC-03 공구 교체 기록은?
+  codes:
+  - CNC-03
+- id: q084
+  text: EWP-B200 수주 잔량은?
+  codes:
+  - EWP-B200
+- id: q085
+  text: 클레임 CL2610-002의 상태는?
+  codes:
+  - CL2610-002
+- id: q086
+  text: SOP-QA-006 보류 절차를 알려 주세요
+  codes:
+  - SOP-QA-006
+- id: q087
+  text: H261007A1 LOT은 보류되었나요?
+  codes:
+  - H261007A1
+- id: q088
+  text: DCM-03 설비의 비가동 시간은?
+  codes:
+  - DCM-03
+- id: q089
+  text: MO261003001 생산지시의 실적은?
+  codes:
+  - MO261003001
+- id: q090
+  text: HSG-A090 품목의 BOM을 보여 주세요
+  codes:
+  - HSG-A090
+- id: q091
+  text: CNC-05 설비 가동률이 떨어진 날은?
+  codes:
+  - CNC-05
+- id: q092
+  text: SO260928001 수주는 언제 출하되었나요?
+  codes:
+  - SO260928001
+- id: q093
+  text: ASM-01 조립 토크 이상 사건이 있나요?
+  codes:
+  - ASM-01
+- id: q094
+  text: H261006A1 LOT의 불량 내역은?
+  codes:
+  - H261006A1
+- id: q095
+  text: EWP-A090 완제품의 고객은 누구인가요?
+  codes:
+  - EWP-A090
+- id: q096
+  text: SOP-SC-009 1절의 납기 리스크 기준은?
+  codes:
+  - SOP-SC-009
+- id: q097
+  text: CNC-02와 CNC-04의 불량률 차이는?
+  codes:
+  - CNC-02
+  - CNC-04
+- id: q098
+  text: IMP-A100 입고 검사 결과는?
+  codes:
+  - IMP-A100
+- id: q099
+  text: LKT-02 설비에서 누설 불량이 몇 건인가요?
+  codes:
+  - LKT-02
+- id: q100
+  text: CNC-06 설비 예방보전 일정은?
+  codes:
+  - CNC-06
