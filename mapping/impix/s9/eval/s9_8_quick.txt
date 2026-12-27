@@ -1,0 +1,18 @@
+# S9 ⑧ 빠른 표본 12문항 — 결정 #144. 30문항 표본(s9_8_sample.txt)에서 고름: 개선 효과를 빨리 보는 용도(회차 비용·시간 약 40%).
+#   고른 기준(2회차 결과): 느린 문항(도구 단계 4~7) · LOT 추적(trace_lot 대상) · 답이 틀린 문항 · 빠른 문항 기준선 몇 개.
+#   유형별 수가 적어(7·5) p95는 사실상 최댓값 — D-6 판정과 정확도 회귀 확인은 30문항 표본으로 한다.
+#   실행: docker compose --profile chat run --rm chat eval --set dev --only @mapping/impix/s9/eval/s9_8_quick.txt
+#   조회·집계·추적 7
+Q-SC02-02
+Q-SC03-17
+D-SC01-04
+D-SC06-11
+D-SC02-19
+Q-SC07-09
+D-SC06-01
+#   진단·판단 5
+D-SC05-13
+D-SC04-20
+D-SC02-20
+Q-SC02-19
+Q-SC06-19

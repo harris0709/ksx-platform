@@ -228,6 +228,8 @@ def tools_for(q: dict) -> list[str]:
         t += ["ksx-ontology.get_lot_genealogy", "ksx-ontology.find_affected_orders", "ksx-ontology.graph_path", "ksx-ontology.sparql_query"]
     if src == "inferred" or q.get("type") in ("진단", "판단"):
         t += ["ksx-ontology.find_inferred_events"]     # S7 추론 사건(결정 #69) — 진단·판단은 대상을 찾는 질문
+    if src == "inferred" or q.get("type") in ("진단", "판단") or set(q.get("nouns") or []) & {"Lot", "LotInventory", "ProductRelease"}:
+        t += ["ksx-ontology.trace_lot"]                # LOT 추적 묶음(결정 #144) — 계보·영향 수주·사건·수량을 한 번에
     nouns = set(q.get("nouns") or [])
     if nouns & {"TraceParameter", "Alarm", "EquipmentParameter"}:
         t += ["ksx-timeseries.trace_parameter_summary", "ksx-timeseries.alarm_history", "ksx-timeseries.spec_out_windows"]

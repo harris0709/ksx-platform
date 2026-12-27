@@ -275,6 +275,26 @@
   kind: text
   contains: [LKT-02, R05]
   rubric: ["연결된 개체(LKT-02)가 발견 글에 나오는 정제 결정(R05 격리)을 근거 출처로 붙인다"]
+- id: TC-ONT-18
+  tool: ksx-ontology.trace_lot
+  args: { lotID: E261005A1 }
+  scope: { plants: [P1, P2] }
+  expect: ok
+  question: "LOT 추적 묶음 — 수량·출고, 계보(위·아래), 영향 수주, 추론 사건을 한 번에(S9 ⑧, 결정 #144)"
+  source: inferred
+  kind: text
+  contains: ['"part": "lot"', '"part": "genealogy"', '"part": "affected_orders"', H261005A1, R-001, R-010]
+  rubric: ["추적 질문이 도구 4~7단계를 거치던 것을 한 단계로 — 부분마다 원래 도구(TC-ONT-03·06)와 같은 결과·근거"]
+- id: TC-ONT-19
+  tool: ksx-ontology.trace_lot
+  args: { lotID: E261005A1 }
+  scope: { plants: [P2] }
+  expect: ok
+  question: "LOT 추적 묶음 — P2 사용자(범위는 부분마다 원래 도구와 같이)"
+  source: inferred
+  kind: text
+  must_not: ['"lotID": "H261005A1"']
+  rubric: ["하우징 H261005A1은 P1 그래프 — 묶음으로 불러도 P2 사용자에게 계보 행이 나오지 않는다(TC-ONT-04와 같은 범위)"]
 - id: TC-LED-02
   tool: ksx-ledger.sql_query
   args: { sql: 'update ksx."Lot" set "Note" = $$x$$ where false' }

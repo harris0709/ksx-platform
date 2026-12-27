@@ -69,6 +69,7 @@ chat:                                # ④ 대화 서버(services/ksxchat, D-10 
   llm:
     url: http://host.docker.internal:8000/v1     # GPU 서버 vLLM(SSH 터널) — KSX_LLM_URL로 바꿈
     model: claude-opus-5.5                       # 결정 #112(D-2, 2026-12-18 컨설턴트): S9 선정 모델 = Claude Opus 5.5(상용 API). 온프레미스 모델 정확도는 별도 과제(PB-005). KSX_LLM_MODEL / --model 로 바꿈
+    tool_model: claude-sonnet-5.5                # 결정 #144(S9 ⑧ 2차): 도구를 고르는 단계는 빠른 모델, 답은 위 model. KSX_TOOL_MODEL(none이면 끔). KSX_LLM_URL(모의·터널)이면 끔
     temperature: 0
     max_tokens: 1500
     timeout: 120
@@ -87,6 +88,10 @@ chat:                                # ④ 대화 서버(services/ksxchat, D-10 
       claude-opus-5.5: { stage: 상한, gpu: API, hf: "Anthropic Messages API(/v1/messages · 프롬프트 캐시, 결정 #142)", license: 상용 API,
                          url: "https://api.anthropic.com/v1", served_name: claude-opus-5-5, key_env: ANTHROPIC_API_KEY, api: anthropic,
                          omit: [temperature], max_tokens: 8000, timeout: 300, pipeline: { max_same_tool: 6, max_rows: 100, max_chars: 15000, max_context_chars: 120000 } }
+      # 결정 #144: 도구 단계 모델(tool_model) — 도구 고르기·인자 채우기만, 답은 Opus 5.5
+      claude-sonnet-5.5: { stage: 상한, gpu: API, hf: "Anthropic Messages API(/v1/messages · 프롬프트 캐시, 결정 #142)", license: 상용 API,
+                         url: "https://api.anthropic.com/v1", served_name: claude-sonnet-5-5, key_env: ANTHROPIC_API_KEY, api: anthropic,
+                         omit: [temperature], max_tokens: 4000, timeout: 300, pipeline: { max_same_tool: 6, max_rows: 100, max_chars: 15000, max_context_chars: 120000 } }
       # 최상위(2026-12-17 컨설턴트 "Claude 최신 모델로") — Fable 5.1: 입력 $10·출력 $50 / 1M 토큰(Opus 5.5의 약 2.5배), 첫 토큰이 느려 timeout을 늘림
       claude-fable-5.1: { stage: 상한, gpu: API, hf: "Anthropic Messages API(/v1/messages · 프롬프트 캐시, 결정 #142)", license: 상용 API,
                          url: "https://api.anthropic.com/v1", served_name: claude-fable-5-1, key_env: ANTHROPIC_API_KEY, api: anthropic,
@@ -116,4 +121,6 @@ chat:                                # ④ 대화 서버(services/ksxchat, D-10 
     # S9 ⑧ 응답 속도(결정 #142, D-6) — 측정으로 켬/끔을 정한다(KSX_PLAN_LINE·KSX_PARALLEL_TOOLS=0/1로 바꿔 같은 표본 비교)
     plan_line: true                  # 도구를 부르기 전에 무엇을 조회할지 한 문장 → 화면 첫 표시(첫 토큰)를 도구 조회 전에
     parallel_tools: true             # 한 단계의 도구 호출 여러 개를 동시에(근거 번호 순서 그대로)
+    answer_style: concise            # 결정 #144: 핵심 답 먼저·근거 3~5줄(full = 결론 2~4문장 + 근거 + 조치). KSX_ANSWER_STYLE
+    composite_tools: true            # 결정 #144: 묶음 도구(trace_lot — LOT 추적 한 번에). KSX_COMPOSITE_TOOLS
 

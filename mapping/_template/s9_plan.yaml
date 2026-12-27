@@ -52,6 +52,7 @@ chat:                                # ④ 대화 서버(services/ksxchat)
   llm:
     url: http://host.docker.internal:8000/v1     # 자체 호스팅 vLLM(GPU 터널) — KSX_LLM_URL로 바꿈
     model: <모델 표 키>                          # ⑥ 선정 모델(D-2) — KSX_LLM_MODEL / --model 로 바꿈
+    tool_model: ""                               # 결정 #144: 도구 단계 모델(모델 표 키, 비우면 한 모델) — KSX_TOOL_MODEL
     temperature: 0
     max_tokens: 1500
     timeout: 120
@@ -80,3 +81,5 @@ chat:                                # ④ 대화 서버(services/ksxchat)
     aux_checks: false                # 소형 모델 보조 층 ③ — 검사 F4(원인·조치 문장)·F5(정의 관점) 강제. 공통에서 뺌(결정 #119) — 소형 모델 적용 때만: KSX_AUX_CHECKS=1
     plan_line: true                  # S9 ⑧(결정 #142): 도구 전 진행 문장 → 화면 첫 표시(D-6 첫 토큰). 측정으로 켬/끔(KSX_PLAN_LINE)
     parallel_tools: true             # S9 ⑧: 한 단계의 도구 호출을 동시에(근거 번호 순서 그대로). KSX_PARALLEL_TOOLS
+    answer_style: concise            # 결정 #144: 핵심 답 먼저(concise) | full. KSX_ANSWER_STYLE
+    composite_tools: true            # 결정 #144: 묶음 도구(trace_lot). KSX_COMPOSITE_TOOLS
