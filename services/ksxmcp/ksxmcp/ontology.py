@@ -796,9 +796,47 @@ def graph_path(ctx: Context, start: dict, rel: list[str], direction: str = "out"
                   ctx.scope.describe(), False)
 
 
+def trace_lot(ctx: Context, lotID: str, depth: int = 3, events: bool = True) -> dict:
+    """LOT 추적 묶음(S9 ⑧, 결정 #144) — LOT 하나에 대해 수량·출고(lot_quantity), 계보 위·아래(R-001), 영향 수주(R-010),
+    추론 사건(그 LOT과 아래 계보 LOT, 원인·결과 연결 포함)을 한 번에. 추적 질문이 도구 4~7단계를 거치던 것을 한 단계로 줄인다.
+    새 질의를 만들지 않고 기존 도구를 같은 범위(ctx)로 부른다 — 각 부분의 근거·오류는 provenance.parts에. 행은 part 열로 나눈다."""
+    from . import ledger
+    depth = max(1, min(int(depth), 5))
+    rows, parts, trunc, errs = [], {}, False, {}
+
+    def take(part: str, fn, **kw):
+        nonlocal trunc
+        try:
+            out = fn(ctx, **kw)
+        except ToolError as e:
+            parts[part] = {"error": e.as_dict()["error"]}
+            errs[part] = e
+            return []
+        got = out.get("rows") or []
+        trunc = trunc or bool(out.get("truncated"))
+        parts[part] = {"rows": len(got), "provenance": {k: v for k, v in (out.get("provenance") or {}).items() if k != "sql"}}
+        rows.extend({"part": part, **r} for r in got)
+        return got
+    take("lot", ledger.lot_quantity, lotID=lotID)
+    gen = take("genealogy", get_lot_genealogy, lotID=lotID, direction="both", depth=depth)
+    take("affected_orders", find_affected_orders, lotID=lotID)
+    if events:
+        take("events", find_inferred_events, subject=lotID, limit=30)
+        down = [r["lotID"] for r in gen if r.get("direction") == "down"][:5]
+        for d in down:                                      # 아래 계보(완제품 쪽) LOT의 수량·출고와 사건 — 영향·클레임 추적
+            take(f"lot:{d}", ledger.lot_quantity, lotID=d)
+            take(f"events:{d}", find_inferred_events, subject=d, limit=20)
+    if not rows and "lot" in errs:                       # 시작 LOT부터 없거나 범위 밖 — 빈 묶음이 아니라 그 오류를 그대로(없음과 실패를 가르게)
+        raise errs["lot"]
+    return result(rows, {"store": "묶음 — lot_quantity · get_lot_genealogy(both) · find_affected_orders · find_inferred_events",
+                         "lot": lotID, "parts": parts,
+                         "note": "부분마다 원래 도구와 같은 범위·근거. 허용 범위 밖 공장의 LOT·사건은 나오지 않는다(없거나 권한 밖)"},
+                  ctx.scope.describe(), trunc)
+
+
 TOOLS = {"get_noun_card": get_noun_card, "sparql_query": sparql_query, "get_lot_genealogy": get_lot_genealogy,
          "find_affected_orders": find_affected_orders, "explain_inference": explain_inference, "graph_path": graph_path,
-         "find_inferred_events": find_inferred_events}
+         "find_inferred_events": find_inferred_events, "trace_lot": trace_lot}
 
 from .ground import ground_question  # noqa: E402 — 질문 연결(결정 #75 P1): 해석 단계 전용(모델 도구 목록에서 뺌, x-internal)
 TOOLS["ground_question"] = ground_question

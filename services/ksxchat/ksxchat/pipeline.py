@@ -81,6 +81,17 @@ NUDGE = ("[안내] 아직 도구를 부르지 않았습니다. 답하기 전에 
          "도구로 확인할 수 없는 질문이면 그 이유를 한 문장으로 답하세요.")
 PLAN_LINE = ("[진행 문장] 도구를 부르는 단계에서는 도구를 부르기 전에 지금 무엇을 확인하려는지 한 문장으로 먼저 쓴다(사용자에게 진행 상황으로 보인다). "
              "이 문장에는 수치·결론을 쓰지 않는다.")
+# S9 ⑧ 2차(결정 #144): 답 간결화 — 출력 생성이 지연의 몫 대부분(답 단계가 전체의 절반, 초당 약 66자). 같은 근거를 짧게 쓴다
+FULL_STYLE = "- 결론을 먼저 2~4문장, 그다음 근거(표·목록 가능), 필요하면 조치 제안(SOP 현행 판 조항 인용 — 실행·발신은 하지 않음)."
+CONCISE_STYLE = ("- 답은 짧게: 질문에 대한 핵심 답(결론·수치)을 첫 1~2문장에. 그다음 꼭 필요한 근거만 3~5줄 목록으로(행이 4개 이상일 때만 표, 8행까지). "
+                 "원인 사슬은 고리마다 한 줄. 조치 제안은 질문이 조치·대안·진단·판단을 물을 때만(SOP 현행 판 조항 인용 — 실행·발신은 하지 않음). "
+                 "질문에 없는 배경 설명, 같은 내용의 되풀이, '원하시면 …' 같은 제안 문장은 쓰지 않는다. 전체 12줄 안팎.")
+# 결정 #144: 묶음 도구 — 추적 질문이 계보·영향 수주·사건·수량을 차례로 부르던 4~7단계를 한 단계로(도구 목록에 있을 때만 안내)
+COMPOSITE_LINE = ("   LOT 하나의 출하·영향 수주·원인 사건·완제품을 묻는 추적 → ksx_ontology__trace_lot(lotID) 한 번으로 먼저 받는다"
+                  "(수량·출고·계보 위아래·영향 수주·추론 사건이 함께 온다). 거기서 모자라는 것만 개별 도구로 더 부른다.")
+# 결정 #144: 모델 나눔 — 도구를 고르는 단계는 빠른 모델(tool_llm), 답은 기준 모델. 도구 단계 모델이 도구를 더 부르지 않으면 그 글은 버리고 답 모델로
+TOOL_STAGE = ("[도구 단계] 지금은 근거를 모으는 단계입니다. 필요한 도구를 부르세요. 더 조회할 것이 없으면 답을 쓰지 말고 '조회 끝'이라고만 쓰세요 "
+              "— 답은 다음 단계에서 씁니다.")
 LAST = "[안내] 도구 사용 한도에 닿았습니다. 더 부르지 말고 지금까지의 도구 결과만으로 답하세요(성공한 0행이면 '확인된 데이터가 없습니다[R번호]', 조회 실패면 '조회하지 못했습니다(오류)')."
 EMPTY = "[안내] 답변이 비었습니다. 지금까지의 도구 결과로 답하세요(성공한 0행이면 '확인된 데이터가 없습니다[R번호]', 조회 실패면 '조회하지 못했습니다(오류)')."
 EMPTY_NODATA = ("[안내] 답변이 비었고, 아직 성공한 조회가 없습니다: {why} 도구 결과의 suggest·columns·안내를 보고 "
@@ -124,6 +135,8 @@ class Settings:
     prefetch_max: int = 3
     plan_line: bool = False           # S9 ⑧(결정 #142): 도구를 부르기 전에 무엇을 조회할지 한 문장 — 첫 토큰(D-6)을 도구 조회 전에. KSX_PLAN_LINE=0/1
     parallel_tools: bool = True       # S9 ⑧: 한 단계의 도구 호출 여러 개를 동시에 실행(결과·근거 번호 순서는 그대로)
+    answer_style: str = "full"        # S9 ⑧ 2차(결정 #144): full(결론 2~4문장 + 근거 + 조치) | concise(핵심 답 먼저·근거 3~5줄). KSX_ANSWER_STYLE
+    composite_tools: bool = False     # 결정 #144: 묶음 도구(trace_lot)를 도구 목록·지시문에. KSX_COMPOSITE_TOOLS=0/1
 
     @classmethod
     def from_plan(cls, raw: dict, model: str = "") -> "Settings":
@@ -139,7 +152,9 @@ class Settings:
             s.prefetch = True
         elif os.environ.get("KSX_PREFETCH") in ("0", "false", "off"):
             s.prefetch = False
-        for k in ("aux_prompt", "aux_checks", "plan_line", "parallel_tools"):                       # 원칙 F8: 보조 층을 켜고 끄는 측정용 — 환경으로만 바꾼다
+        if os.environ.get("KSX_ANSWER_STYLE") in ("full", "concise"):
+            s.answer_style = os.environ["KSX_ANSWER_STYLE"]
+        for k in ("aux_prompt", "aux_checks", "plan_line", "parallel_tools", "composite_tools"):                       # 원칙 F8: 보조 층을 켜고 끄는 측정용 — 환경으로만 바꾼다
             v = os.environ.get("KSX_" + k.upper())
             if v in ("1", "true", "on", "0", "false", "off"):
                 setattr(s, k, v in ("1", "true", "on"))
@@ -170,7 +185,7 @@ def step_entry(step, tools_offered: bool, msg: dict | None, meta: dict) -> dict:
             "completion_tokens": u.get("completion_tokens"),
             # S9 ⑧(결정 #142): 단계별 지연 분해 — 호출 시간·첫 사건·첫 글자·입력 토큰·캐시 적중
             "ms": (meta or {}).get("ms"), "first_event_ms": (meta or {}).get("first_event_ms"), "ttft_ms": (meta or {}).get("ttft_ms"),
-            "prompt_tokens": u.get("prompt_tokens"), "cached_tokens": u.get("cached_tokens")}
+            "prompt_tokens": u.get("prompt_tokens"), "cached_tokens": u.get("cached_tokens"), "model": (meta or {}).get("model")}
 
 
 PREFETCH_CLEANSING = {"quarantine", "nullify_orphan", "replace_orphan"}   # 원장에서 사라지거나 바뀐 원천 사실 — 정제 기록에만 있다
@@ -251,11 +266,15 @@ def _months(as_of: str) -> tuple[str, str, str]:
 
 class Pipeline:
     def __init__(self, llm: LLM, hub, scope: dict, as_of: str, settings: Settings | None = None, repo: str = ".",
-                 hint_fn=None, ent: str = ""):
+                 hint_fn=None, ent: str = "", tool_llm: LLM | None = None):
         self.llm, self.hub, self.scope, self.as_of = llm, hub, scope, as_of
         self.s = settings or Settings()
         self.repo, self.hint_fn, self.ent = repo, hint_fn, ent
-        self.tools = openai_tools(hub.schemas)
+        self.tool_llm = tool_llm if tool_llm is not None and getattr(tool_llm, "model", None) != getattr(llm, "model", None) else None
+        schemas = hub.schemas
+        if not self.s.composite_tools and "trace_lot" in (schemas.get("ksx-ontology") or {}):     # 결정 #144: 끄면 목록에서도 뺀다(측정 비교)
+            schemas = {k: ({n: v for n, v in t.items() if n != "trace_lot"} if k == "ksx-ontology" else t) for k, t in schemas.items()}
+        self.tools = openai_tools(schemas)
 
     def kpi_lines(self) -> str:
         """KPI 카탈로그 요약(ID 이름[첫 차원]) — 모델이 ID를 짓지 않게(LT01·'EQ08 OEE' 실측)."""
@@ -310,6 +329,10 @@ class Pipeline:
         # 결정 #142: {hints}는 지시문 맨 끝 — 앞부분(범위·기준 시각·KPI 목록·규칙)은 사용자·날짜마다 같아 프롬프트 캐시로 재사용, 질문별 힌트만 뒤에
         static = tpl.format(ent=self.ent, site=self.scope.get("site", ""), plants=",".join(plants), plant=(plants or ["<공장 ID>"])[0],
                             as_of=self.as_of, today=today, month=month, prev_month=prev, hints="", kpis=self.kpi_lines())
+        if self.s.answer_style == "concise":
+            static = static.replace(FULL_STYLE, CONCISE_STYLE)
+        if self.s.composite_tools and "trace_lot" in (self.hub.schemas.get("ksx-ontology") or {}):
+            static = static.replace("/ explain_inference / graph_path\n", "/ explain_inference / graph_path\n" + COMPOSITE_LINE + "\n", 1)
         if self.s.plan_line:
             static = static.rstrip("\n") + "\n" + PLAN_LINE + "\n"
         self._static_len = len(static)
@@ -351,7 +374,8 @@ class Pipeline:
         m = {"steps": 0, "step_log": [], "tool_calls": 0, "arg_errors": 0, "ident_fixes": 0, "param_resolved": 0, "llm_ms": 0, "tools_ms": 0, "ttft_ms": None, "retries": 0,
              "prompt_tokens": 0, "completion_tokens": 0, "cached_tokens": 0, "first_visible_ms": None, "model": self.llm.model,
              "api": getattr(self.llm, "api", "chat"), "plan_line": self.s.plan_line, "parallel_tools": self.s.parallel_tools,
-             "hub_ms": getattr(self, "hub_ms", 0)}
+             "hub_ms": getattr(self, "hub_ms", 0), "tool_model": getattr(self.tool_llm, "model", None),
+             "answer_style": self.s.answer_style, "composite_tools": self.s.composite_tools}
         yield {"type": "scope", "scope": self.scope, "as_of": self.as_of}
         hints = []
         t1 = time.time()
@@ -421,21 +445,26 @@ class Pipeline:
                                  "content": f"[R{src['n']}] {srv}.{tool} 결과(질문과 이어진 근거 — {why}): "
                                             + chk.compact(out, self.s.max_rows, self.s.max_chars)})
         used, err_steps = 0, 0                             # 결정 #98: 쓴 도구 단계 · 인자 오류만 난 단계(따로 셈)
-        for step in range(self.s.max_steps + self.s.max_error_steps + 8):   # +8: 넘친 오류 단계·도구 없이 답함·빈 답·다시 조회 되돌림·마지막 답
+        for step in range(self.s.max_steps + self.s.max_error_steps + 9):   # +9: 넘친 오류 단계·도구 없이 답함·빈 답·다시 조회 되돌림·도구 단계 끝·마지막 답
             tools = self.tools if used < self.s.max_steps and m.get("emptied") != 1 else None   # 마지막 단계는 도구 없이
             if tools is None and used >= self.s.max_steps and turn.sources and not m.get("last"):
                 m["last"] = 1
                 msgs.append({"role": "user", "content": LAST})
             self._trim(msgs)
             m["steps"] += 1
+            # 결정 #144: 도구 단계는 빠른 모델 — 도구를 더 부르지 않으면(조회 끝) 그 뒤는 답 모델이 이전과 똑같이(되돌림 규칙 포함) 이어 간다
+            tool_stage = self.tool_llm is not None and tools is not None and not m.get("tool_stage_done")
+            llm = self.tool_llm if tool_stage else self.llm
+            send = msgs + [{"role": "user", "content": TOOL_STAGE}] if tool_stage else msgs
+            fv_before = m["first_visible_ms"]
             q: asyncio.Queue = asyncio.Queue()
             loop = asyncio.get_running_loop()
 
-            def produce(tools=tools):
+            def produce(tools=tools, llm=llm, send=send):
                 # 결정 #143: 어떤 예외든 오류로 알리고 끝 신호(None)는 반드시 보낸다 — 전에는 LLMError가 아닌 예외(읽기 시간 초과·
                 # 스트림 끊김 등)에 스레드가 조용히 죽어 받는 쪽이 끝없이 기다렸다(2026-12-26 PC 측정 2회차 멈춤)
                 try:
-                    for ev in self.llm.stream_turn(msgs, tools):
+                    for ev in llm.stream_turn(send, tools):
                         loop.call_soon_threadsafe(q.put_nowait, ev)
                 except LLMError as e:
                     loop.call_soon_threadsafe(q.put_nowait, ("error", str(e)))
@@ -473,6 +502,7 @@ class Pipeline:
                     yield await self._final(turn, m, t0)
                     return
             await fut
+            meta = dict(meta or {}, model=llm.model)
             m["step_log"].append(step_entry(step, tools is not None, msg, meta))
             m["llm_ms"] += meta.get("ms", 0)
             u = meta.get("usage") or {}
@@ -480,6 +510,13 @@ class Pipeline:
             m["completion_tokens"] += u.get("completion_tokens", 0) or 0
             m["cached_tokens"] += u.get("cached_tokens", 0) or 0
             calls = (msg or {}).get("tool_calls") or []
+            if not calls and tool_stage:
+                m["tool_stage_done"] = 1                               # 도구 단계 끝 — 그 글(조회 끝)은 답이 아니다
+                if streamed:
+                    yield {"type": "discard"}
+                    m["ttft_ms"] = None
+                    m["first_visible_ms"] = fv_before                  # D-6 첫 토큰: 버린 '조회 끝'은 세지 않는다
+                continue
             if not calls:
                 text, final_meta = chk.normalize((msg or {}).get("content") or ""), meta
                 if not turn.sources and not m.get("nudged") and tools is not None and not chk.SCOPE_REFUSE.search(text):

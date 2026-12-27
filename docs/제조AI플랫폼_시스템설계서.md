@@ -53,7 +53,7 @@ KS X 9101 표준 온톨로지로 정리한 제조 데이터(원장·지식 그�
 | 속성 그래프 | Apache AGE(S8) — 탐색·계보용 |
 | 벡터 색인 | Qdrant(S8) — 노드·명사 카드·문서 등, bge-m3 임베딩 |
 | 범위(scope) | 기업 > 사업장 > 공장. 토큰 클레임 `enterpriseId`·`siteId`·`plants` |
-| 도구 | MCP 도구(서버 5개 · 도구 24종) — AI 에이전트와 콘솔이 함께 씀 |
+| 도구 | MCP 도구(서버 5개 · 도구 25종) — AI 에이전트와 콘솔이 함께 씀 |
 | 근거 [R번호] | 답에 쓴 도구 결과의 번호 |
 | 작업 실행기 | worker — 관리자 화면의 실행 요청을 받아 정해진 명령을 돌리는 서비스 |
 | 모의 LLM | `ksxchat mockllm` — 실제 모델 없이 배관·화면을 시험하는 OpenAI 호환 서버 |
@@ -346,17 +346,17 @@ Keycloak realm 역할을 그대로 쓴다. 메뉴는 `menu.yaml`이 역할별로
 | stt | `GET /health` · `POST /transcribe`(본문 음성, `x-stt-key`) → `{text, audio_s, ms, asr_ms, engine, model, device, candidates}` | 플랫폼만 부른다 | [1차] |
 | worker | `GET /jobs` · `POST /runs {job_id, actor, params}` · `GET /runs/{id}` · `GET /runs/{id}/log`(SSE) · `POST /runs/{id}/cancel` · `GET /health` | 플랫폼만 부른다(공유 키 `KSX_WORKER_KEY`) | [설계] P3 |
 
-### 5.5 MCP 도구(서버 5개 · 도구 24종) [구현]
+### 5.5 MCP 도구(서버 5개 · 도구 25종) [구현]
 
 | 서버 | 도구 | 콘솔 허용 |
 |---|---|---|
-| ksx-ontology | get_noun_card · sparql_query · get_lot_genealogy · find_affected_orders · explain_inference · graph_path · find_inferred_events · ground_question | sparql_query 제외 |
+| ksx-ontology | get_noun_card · sparql_query · get_lot_genealogy · find_affected_orders · explain_inference · graph_path · find_inferred_events · ground_question · trace_lot(LOT 추적 묶음, #144) | sparql_query 제외 |
 | ksx-ledger | sql_query · get_struct · get_bom_tree · get_cleansing_history · production_output · lot_quantity · defect_breakdown · lot_yield | sql_query 제외 |
 | ksx-kpi | get_kpi · kpi_breakdown | 모두 |
 | ksx-timeseries | trace_parameter_summary · spec_out_windows · alarm_history · equipment_faults | 모두 |
 | ksx-docs | search_docs · get_clause | 모두 |
 
-도구 계약 61건(`S9_도구계약결과.md`)이 입력·출력·범위를 고정한다. 범위는 인자로 받지 않는다.
+도구 계약 63건(`S9_도구계약결과.md`)이 입력·출력·범위를 고정한다. 범위는 인자로 받지 않는다.
 
 ---
 
@@ -582,7 +582,7 @@ platform(콘솔 API) ──(KSX_WORKER_KEY)──▶ worker :9100 (내부망만)
 | 구분 | 요구 | 기준·측정 | 상태 |
 |---|---|---|---|
 | 응답(화면) | 콘솔 조회 화면 첫 표시 ≤ 2초(도구 1~3회) | 화면 시험·P7 지표 | 측정 예정 |
-| 응답(AI) — **S9 D-6** | **동시 10 요청에서 첫 토큰 p95 ≤ 2초 · 답변 끝 p95: 조회·집계·추적 ≤ 10초, 진단·판단 ≤ 20초, 인과(E2E-08) ≤ 10초.** 재정렬은 recall@5 +0.05 이상·지연 ≤ 0.5초일 때만 켬 | 부하 시험(동시 10)·평가 회차(첫 글자·전체 p95) | **미달** — Claude 단건 p50 13.6초·p95 45.0초(#119), PC 13~44초(#137). 백엔드 S9 ⑧에서 개선(13.1) |
+| 응답(AI) — **S9 D-6** | **동시 10 요청에서 첫 토큰 p95 ≤ 2초 · 답변 끝 p95: 조회·집계·추적 ≤ 10초, 진단·판단 ≤ 20초, 인과(E2E-08) ≤ 10초.** 재정렬은 recall@5 +0.05 이상·지연 ≤ 0.5초일 때만 켬 | 부하 시험(동시 10)·평가 회차(첫 글자·전체 p95) | **미달(개선 중)** — 개선 1차(#142) 표본 30: 첫 토큰 p95 3.5초, 조회·집계·추적 p95 34.1초, 진단·판단 p95 42.1초. 2차(#144) 측정 예정(13.1) |
 | 음성 | p50 ≤ 0.8초 · p95 ≤ 1.5초 · CER ≤ 5% · 코드 ≥ 95% | 8.1 | CPU 3.2초, GPU 측정 예정 |
 | 배치 | S7 추론 ≤ 600초 · S8 반영 지연 p95(E2E-07) 기준 충족 · 데모 전체 실행 시간 기록 | 보고서·`audit.run` | S7 26.3초 |
 | 정확성 | 숫자는 근거 [R]로 검사 통과한 것만 확정 · 도구 계약 전건 통과 · KPI 사유 없는 차이 0 | 검사기·contract·kpi-check | 충족 |
@@ -733,3 +733,4 @@ Grafana는 Keycloak 단일 로그인, 콘솔 메뉴에서 연다. AGPL — 수�
 | 141 | 12-26 | 결정 | 백엔드 단(S0~S9)·프론트엔드 단(사용자용 → 관리자용)으로 나눔 · 백엔드 S9 ⑧(응답 속도 D-6·부하·격리·인과 전수) 먼저 |
 | 142 | 12-26 | 구현 | S9 ⑧ 응답 속도 1차 — Anthropic API·프롬프트 캐시·도구 병렬·진행 문장·허브 기동·계측 |
 | 143 | 12-26 | 수정 | LLM 스트림 예외 때 멈춤 수정(PC 측정 2회차) |
+| 144 | 12-27 | 구현 | S9 ⑧ 응답 속도 2차 — 답 간결화(핵심 답 먼저)·모델 나눔(도구 단계 Sonnet 5.5 · 답 Opus 5.5)·LOT 추적 묶음 도구(trace_lot) |

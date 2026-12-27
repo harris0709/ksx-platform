@@ -1219,7 +1219,8 @@ def test_decision76_measure_env_recorded():
                                "endpoint": "127.0.0.1", "served": None,     # #80: 주소·모델 ID도 남김
                                "budget": {k: None for k in ("max_steps", "max_error_steps", "max_same_tool", "max_rows",
                                                             "max_chars", "max_context_chars")},   # #98: 한도도 남김
-                               "api": "chat", "cache": False, "plan_line": False, "parallel_tools": False}   # #142: 호출 형식·캐시·진행 문장·병렬
+                               "api": "chat", "cache": False, "plan_line": False, "parallel_tools": False,   # #142: 호출 형식·캐시·진행 문장·병렬
+                               "tool_model": None, "answer_style": "full", "composite_tools": False}         # #144: 도구 단계 모델·답 길이·묶음 도구
     sh = open(os.path.join(ROOT, "infra/gpu/runpod/llm.sh"), encoding="utf-8").read()
     assert 'VLLM_VERSION=${VLLM_VERSION:-0.35.0}' in sh and '"vllm==$VLLM_VERSION"' in sh and 'install -q "vllm>=' not in sh
 
@@ -1904,6 +1905,7 @@ def _pb008_pipeline(plants, **kw):
     from ksxchat.pipeline import Pipeline, Settings
     st = Settings.from_plan(_y.safe_load(open(os.path.join(ROOT, "mapping", "impix", "s9_plan.yaml"), encoding="utf-8")), "claude-opus-5.5")
     st.plan_line = False                 # 결정 #142 진행 문장은 따로 시험(test_s9_8_system_cache_prefix_and_plan_line) — 여기서는 PB-008 전후 동일성
+    st.answer_style, st.composite_tools = "full", False   # 결정 #144 답 간결화·묶음 도구도 따로 시험(test_s9_8b_*)
     for k, v in kw.items():
         setattr(st, k, v)
 
@@ -2369,6 +2371,139 @@ def test_s9_8_stream_errors_do_not_hang():
     except LLMError as e:
         assert "TimeoutError" in str(e)
 
+
+
+def test_s9_8b_answer_style_and_composite_prompt():
+    """결정 #144: 답 간결화(concise)는 답변 규칙 한 줄만 바꾸고, 묶음 도구 안내는 켜고 도구 목록에 있을 때만 — 끄면 목록에서도 뺀다."""
+    from ksxchat.pipeline import COMPOSITE_LINE, CONCISE_STYLE, FULL_STYLE, Pipeline, Settings
+
+    class H:
+        schemas = {"ksx-ontology": {n: {"name": n, "description": "d", "inputSchema": {"type": "object"}}
+                                    for n in ("get_lot_genealogy", "trace_lot", "ground_question")}}
+    texts = {}
+    for style in ("full", "concise"):
+        for comp in (False, True):
+            st = _impix_settings()
+            st.answer_style, st.composite_tools, st.plan_line = style, comp, False
+            p = Pipeline(None, H(), {"enterprise": "IMPIX", "site": "HQ", "plants": ["P1"]}, "2026-10-20 23:50", st, ROOT, None, "IMPIX")
+            sy = p.system([], "", "")
+            texts[(style, comp)] = sy
+            assert (FULL_STYLE in sy) == (style == "full") and (CONCISE_STYLE in sy) == (style == "concise")
+            assert (COMPOSITE_LINE in sy) == comp
+            names = [t["function"]["name"] for t in p.tools]
+            assert ("ksx_ontology__trace_lot" in names) == comp, names
+    base = texts[("full", False)]
+    assert texts[("concise", False)] == base.replace(FULL_STYLE, CONCISE_STYLE)          # 다른 규칙은 한 글자도 같다
+    for t in ("IMPIX", "'P1'", "LKT-01", "R-020"):                                        # 원칙 G1: 새 문구에 회사 값 없음
+        assert t not in CONCISE_STYLE + COMPOSITE_LINE, t
+    import yaml as _y
+    raw = _y.safe_load(open(os.path.join(ROOT, "mapping", "impix", "s9_plan.yaml"), encoding="utf-8"))
+    st = Settings.from_plan(raw, "claude-opus-5.5")
+    assert st.answer_style == "concise" and st.composite_tools is True
+    os.environ["KSX_ANSWER_STYLE"], os.environ["KSX_COMPOSITE_TOOLS"] = "full", "0"
+    try:
+        st = Settings.from_plan(raw, "claude-opus-5.5")
+        assert st.answer_style == "full" and st.composite_tools is False
+    finally:
+        del os.environ["KSX_ANSWER_STYLE"], os.environ["KSX_COMPOSITE_TOOLS"]
+
+
+def test_s9_8b_tool_model_split():
+    """결정 #144: 도구 단계는 빠른 모델(도구 단계 안내를 덧붙여), 도구를 더 부르지 않으면 그 글(조회 끝)은 버리고 답 모델이 이어 쓴다.
+    진행 문장의 첫 표시 시각은 남기고, 버린 '조회 끝'은 첫 표시로 세지 않는다. 같은 모델이면 나누지 않는다."""
+    import asyncio
+    import time
+
+    from ksxchat.pipeline import TOOL_STAGE, Pipeline, Settings
+
+    class Fast:
+        model, api = "fast", "anthropic"
+
+        def __init__(self, pause=0.0):
+            self.seen, self.pause = [], pause
+
+        def stream_turn(self, messages, tools=None, **kw):
+            self.seen.append((messages[-1]["content"], tools is not None))
+            if len(self.seen) == 1:
+                yield ("delta", "KPI를 조회합니다.")
+                yield ("message", {"content": "KPI를 조회합니다.", "tool_calls": [
+                    {"id": "a", "type": "function", "function": {"name": "ksx_kpi__get_kpi", "arguments": json.dumps({"kpi": "QM05"})}}]},
+                       {"ms": 3, "usage": {"prompt_tokens": 100}})
+            else:
+                yield ("delta", "조회 끝")
+                time.sleep(self.pause)
+                yield ("message", {"content": "조회 끝"}, {"ms": 2, "usage": {"prompt_tokens": 120}})
+
+    class Main:
+        model, api = "main", "anthropic"
+
+        def __init__(self):
+            self.seen = []
+
+        def stream_turn(self, messages, tools=None, **kw):
+            self.seen.append([m.get("content") for m in messages])
+            yield ("delta", "QM05는 3,125입니다[R1].")
+            yield ("message", {"content": "QM05는 3,125입니다[R1]."}, {"ms": 4, "usage": {"prompt_tokens": 150}})
+    fast, main = Fast(), Main()
+    p = Pipeline(main, _Hub(), {"enterprise": "IMPIX", "site": "HQ", "plants": ["P1"]}, "2026-10-20 17:00",
+                 Settings(hints=False, log_dir="/tmp/ksxchat-test"), ROOT, tool_llm=fast)
+
+    async def go():
+        return [ev async for ev in p.run("10월 QM05는?")]
+    evs = asyncio.run(go())
+    fin = evs[-1]
+    m = fin["metrics"]
+    assert fin["verified"] and fin["answer"].startswith("QM05는 3,125입니다")
+    assert [x[0] for x in fast.seen] == [TOOL_STAGE, TOOL_STAGE] and all(x[1] for x in fast.seen)
+    assert len(main.seen) == 1 and TOOL_STAGE not in main.seen[0]                        # 도구 단계 안내는 답 모델에 남지 않는다
+    assert [x["model"] for x in m["step_log"]] == ["fast", "fast", "main"] and m["tool_model"] == "fast"
+    disc = [e for e in evs if e["type"] == "discard"]
+    assert disc[0].get("progress") == "KPI를 조회합니다." and "progress" not in disc[1]
+    assert m["first_visible_ms"] is not None and m["progress"] == ["KPI를 조회합니다."]
+    # 진행 문장 없이 바로 '조회 끝'만 쓴 경우 — 첫 표시는 답 모델의 글
+    fast2 = Fast(pause=0.3)
+    fast2.seen.append(("x", True))
+    p = Pipeline(main, _Hub(), {"enterprise": "IMPIX", "site": "HQ", "plants": ["P1"]}, "2026-10-20 17:00",
+                 Settings(hints=False, log_dir="/tmp/ksxchat-test"), ROOT, tool_llm=fast2)
+    evs = asyncio.run(go())
+    m = evs[-1]["metrics"]
+    assert [x["model"] for x in m["step_log"]][0] == "fast" and "main" in [x["model"] for x in m["step_log"]]
+    assert m["first_visible_ms"] >= 300                                                  # '조회 끝'(0.3초 전에 보임)은 세지 않았다
+    same = Pipeline(main, _Hub(), {"enterprise": "IMPIX", "site": "HQ", "plants": ["P1"]}, "2026-10-20 17:00", Settings(), ROOT,
+                    tool_llm=Main())
+    assert same.tool_llm is None
+
+
+def test_s9_8b_tool_model_name():
+    """결정 #144: 도구 단계 모델 — 환경 > 계획, none이면 끔, 모의 LLM·터널(KSX_LLM_URL)이거나 답 모델과 같거나 표에 없으면 끔."""
+    import yaml as _y
+
+    from ksxchat.config import tool_model_name
+    raw = _y.safe_load(open(os.path.join(ROOT, "mapping", "impix", "s9_plan.yaml"), encoding="utf-8"))
+    assert tool_model_name(raw, "claude-opus-5.5", {}) == "claude-sonnet-5.5"
+    assert tool_model_name(raw, "claude-opus-5.5", {"KSX_TOOL_MODEL": ""}) == "claude-sonnet-5.5"
+    assert tool_model_name(raw, "claude-opus-5.5", {"KSX_TOOL_MODEL": "none"}) == ""
+    assert tool_model_name(raw, "claude-opus-5.5", {"KSX_LLM_URL": "http://mockllm:8000/v1"}) == ""
+    assert tool_model_name(raw, "claude-sonnet-5.5", {}) == ""
+    assert tool_model_name(raw, "claude-opus-5.5", {"KSX_TOOL_MODEL": "claude-fable-5.1"}) == "claude-fable-5.1"
+    assert tool_model_name(raw, "claude-opus-5.5", {"KSX_TOOL_MODEL": "없는-모델"}) == ""
+    mc = raw["chat"]["llm"]["models"]["claude-sonnet-5.5"]
+    assert mc["api"] == "anthropic" and mc["key_env"] == "ANTHROPIC_API_KEY" and mc["served_name"] == "claude-sonnet-5-5"
+
+
+def test_s9_8b_latency_summary_tool_and_answer_steps():
+    """결정 #144: 도구 단계(호출 있음)와 답 단계(호출 없음)를 나눠 p50, 답 길이·출력 토큰·단계 모델을 보고서에."""
+    from ksxchat.evalrun import latency_lines, latency_summary
+    res = [{"d6": "조회·집계·추적", "total_ms": 9000, "first_visible_ms": 1500, "step_ms": [2000, 3000, 4000], "step_calls": [1, 2, 0],
+            "step_model": ["fast", "fast", "main"], "answer_chars": 300, "completion_tokens": 500},
+           {"d6": "조회·집계·추적", "total_ms": 7000, "first_visible_ms": 1200, "step_ms": [1000, 5000], "step_calls": [1, 0],
+            "step_model": ["fast", "main"], "answer_chars": 200, "completion_tokens": 300}]
+    s = latency_summary(res)
+    assert s["tool_steps_med"] == 1 and s["models"] == ["fast", "main"]
+    assert s["tool_step_p50"] == 2000 and s["answer_step_p50"] == 4000 and s["answer_chars_med"] == 200
+    s["n"] = 2
+    text = "\n".join(latency_lines(s, lambda v: "—" if v is None else f"{v / 1000:.1f}s"))
+    assert "도구 단계 호출 p50" in text and "fast · main" in text and "답 길이" in text
 
 if __name__ == "__main__":     # 맨 끝에 둔다 — 중간에 두면 그 아래 시험은 스크립트 실행(CI)에서 빠진다(2026-12-16: 아래 시험이 빠져 있었음)
     import inspect

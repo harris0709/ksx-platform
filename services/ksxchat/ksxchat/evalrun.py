@@ -393,7 +393,7 @@ async def run(plan: str, repo: str, which: str, limit: int | None = None, only: 
         if key not in hubs:
             hubs[key] = LocalHub(plan, repo, {"enterpriseId": cc.ent, "siteId": cc.site, "plants": plants, "roles": []})
         p = Pipeline(cc.llm, hubs[key], {"enterprise": cc.ent, "site": cc.site, "plants": plants}, cc.as_of, cc.settings, repo,
-                     hints, cc.ent)                                   # 화면과 같은 해석 보조(벡터 명사 후보)로 잰다
+                     hints, cc.ent, cc.tool_llm)                                   # 화면과 같은 해석 보조(벡터 명사 후보)로 잰다
         used, final = [], {}
         t0 = time.time()
         unavailable = False
@@ -432,6 +432,9 @@ async def run(plan: str, repo: str, which: str, limit: int | None = None, only: 
                "prep_ms": (m.get("hints_ms") or 0) + (m.get("dict_ms") or 0) + (m.get("ground_ms") or 0), "check_ms": m.get("check_ms"),
                "steps": m.get("steps"), "retries": m.get("retries", 0), "prompt_tokens": m.get("prompt_tokens"), "cached_tokens": m.get("cached_tokens"),
                "step_ms": [x.get("ms") for x in m.get("step_log") or []], "step_first_ms": [x.get("first_event_ms") for x in m.get("step_log") or []],
+               # 결정 #144: 단계별 모델·도구 호출 수 — 도구 단계(빠른 모델)와 답 단계를 나눠 본다. 답 길이·출력 토큰(간결화 효과)
+               "step_model": [x.get("model") for x in m.get("step_log") or []], "step_calls": [x.get("calls") for x in m.get("step_log") or []],
+               "completion_tokens": m.get("completion_tokens"), "answer_chars": len(final.get("answer") or ""),
                "salvaged": m.get("salvaged", 0), "draft_kept": m.get("draft_kept", 0),
                "judge": s.get("judge"), "judge_reason": s.get("judge_reason"),   # 결정 #89 ⑦ 결론 밖 문장 빼고 확정·초안 보존
                "answer": (final.get("answer") or "")[:600]}
@@ -519,7 +522,10 @@ def measure_env(cc, before: dict | None = None) -> dict:
                                                                    "max_chars", "max_context_chars")},   # 결정 #98: 한도도 측정 환경(F5)
            # 결정 #142(S9 ⑧): 호출 형식·프롬프트 캐시·진행 문장·도구 병렬 — 켬/끔이 다른 회차끼리 비교하지 않는다
            "api": getattr(cc.llm, "api", "chat"), "cache": bool(getattr(cc.llm, "cache", False)) and getattr(cc.llm, "api", "") == "anthropic",
-           "plan_line": bool(getattr(cc.settings, "plan_line", False)), "parallel_tools": bool(getattr(cc.settings, "parallel_tools", False))}
+           "plan_line": bool(getattr(cc.settings, "plan_line", False)), "parallel_tools": bool(getattr(cc.settings, "parallel_tools", False)),
+           # 결정 #144(S9 ⑧ 2차): 도구 단계 모델·답 길이·묶음 도구
+           "tool_model": getattr(getattr(cc, "tool_llm", None), "model", None), "answer_style": getattr(cc.settings, "answer_style", "full"),
+           "composite_tools": bool(getattr(cc.settings, "composite_tools", False))}
     base = re.sub(r"/v1/?$", "", cc.llm.url.rstrip("/"))
     try:
         with urllib.request.urlopen(base + "/version", timeout=5) as r:
@@ -615,6 +621,19 @@ def latency_summary(res: list[dict]) -> dict:
     out["llm_call_p50"], out["llm_call_p95"] = _pct(steps, 50), _pct(steps, 95)
     firsts = [x for r in res for x in (r.get("step_first_ms") or []) if x]
     out["llm_first_event_p50"] = _pct(firsts, 50)
+    # 결정 #144: 도구 단계(호출이 있는 단계)와 답 단계(호출 없는 마지막 단계)를 나눠 — 모델 나눔·간결화의 효과를 따로 본다
+    tool_ms, ans_ms = [], []
+    for r in res:
+        sm, sc = r.get("step_ms") or [], r.get("step_calls") or []
+        for i, ms in enumerate(sm):
+            if ms and i < len(sc):
+                (tool_ms if sc[i] else ans_ms).append(ms)
+    out["tool_step_p50"], out["answer_step_p50"] = _pct(tool_ms, 50), _pct(ans_ms, 50)
+    out["tool_steps_med"] = med([sum(1 for c in (r.get("step_calls") or []) if c) for r in res if r.get("step_calls") is not None])
+    out["answer_chars_med"] = med([r.get("answer_chars") for r in res])
+    out["completion_tokens_med"] = med([r.get("completion_tokens") for r in res])
+    models = sorted({x for r in res for x in (r.get("step_model") or []) if x})
+    out["models"] = models
     return out
 
 
@@ -634,7 +653,12 @@ def latency_lines(s: dict, f) -> list[str]:
           f"| 시간 몫 — LLM · 도구 · 해석(힌트·사전·연결) · 검사 | {sh.get('llm_ms', 0) * 100:.0f}% · {sh.get('tools_ms', 0) * 100:.0f}% · {sh.get('prep_ms', 0) * 100:.0f}% · {sh.get('check_ms', 0) * 100:.0f}% |",
           f"| LLM 호출 한 번 p50 / p95 · 첫 응답 사건 p50 | {f(s.get('llm_call_p50'))} / {f(s.get('llm_call_p95'))} · {f(s.get('llm_first_event_p50'))} |",
           f"| 단계 수(중앙) · 검사 재생성 비율 | {s.get('steps_med')} · {(s.get('retry_rate') or 0) * 100:.0f}% |",
-          f"| 입력 토큰(중앙, 질문 하나 합계) · 캐시 적중 | {s.get('prompt_tokens_med')} · {hit} |", ""]
+          f"| 입력 토큰(중앙, 질문 하나 합계) · 캐시 적중 | {s.get('prompt_tokens_med')} · {hit} |"]
+    if s.get("tool_step_p50") is not None or s.get("answer_step_p50") is not None:      # 결정 #144
+        L += [f"| 도구 단계 호출 p50 · 도구 단계 수(중앙) · 답 단계 호출 p50 | {f(s.get('tool_step_p50'))} · {s.get('tool_steps_med')} · {f(s.get('answer_step_p50'))} |",
+              f"| 답 길이(중앙, 글자) · 출력 토큰(중앙, 질문 하나 합계) | {s.get('answer_chars_med')} · {s.get('completion_tokens_med')} |",
+              f"| 단계 모델 | {' · '.join(s.get('models') or []) or '—'} |"]
+    L.append("")
     return L
 
 

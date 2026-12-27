@@ -27,6 +27,7 @@ class ChatConfig:
     public_kc: str            # 브라우저가 쓰는 Keycloak 주소
     realm: str
     portal_client: str
+    tool_llm: LLM | None = None   # 결정 #144: 도구 단계 모델(chat.llm.tool_model) — 없으면 한 모델로
 
 
 def api_of(mconf: dict, env) -> str:
@@ -46,6 +47,17 @@ def llm_for(raw: dict, name: str, env_override: bool = True) -> LLM:
                timeout=int(mconf.get("timeout") or lc.get("timeout", 120)), total_timeout=int(mconf.get("total_timeout") or lc.get("total_timeout") or 0),
                extra=dict(mconf.get("request") or {}), omit=tuple(mconf.get("omit") or ()), token_param=mconf.get("token_param") or "max_tokens",
                api=api_of(mconf, env), cache=bool(mconf.get("cache", True)))
+
+
+def tool_model_name(raw: dict, model: str, environ=None) -> str:
+    """도구 단계 모델 이름(결정 #144) — KSX_TOOL_MODEL(none·off·0이면 끔, 비면 계획) > chat.llm.tool_model.
+    주소를 바꿨으면(KSX_LLM_URL — 모의 LLM·vLLM 터널) 끈다: 한 서버의 한 모델로 잰다. 답 모델과 같으면 끔."""
+    env = os.environ if environ is None else environ
+    lc = (raw.get("chat") or {}).get("llm") or {}
+    name = env.get("KSX_TOOL_MODEL") or lc.get("tool_model") or ""
+    if name in ("none", "off", "0") or env.get("KSX_LLM_URL") or name == model:
+        return ""
+    return name if name in (lc.get("models") or {}) else ""
 
 
 def load(plan: str, repo: str) -> ChatConfig:
@@ -73,7 +85,8 @@ def load(plan: str, repo: str) -> ChatConfig:
     return ChatConfig(plan, repo, cfg.raw, llm, Settings.from_plan(cfg.raw, name), as_of, cfg.ent,
                       (cfg.raw.get("sync") or {}).get("site", "HQ"), os.environ.get("KSX_CHAT_HUB") or c.get("hub", "stdio"),
                       issuer, f"{internal.rstrip('/')}/realms/{realm}/protocol/openid-connect/certs",
-                      kc.get("clients", ["ksx-portal", "ksx-cli"]), public, realm, kc.get("portal_client", "ksx-portal"))
+                      kc.get("clients", ["ksx-portal", "ksx-cli"]), public, realm, kc.get("portal_client", "ksx-portal"),
+                      (llm_for(cfg.raw, tm) if (tm := tool_model_name(cfg.raw, name)) else None))
 
 
 def hint_fn(plan: str, repo: str, k: int = 5):

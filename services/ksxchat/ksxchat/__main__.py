@@ -127,7 +127,7 @@ def main(argv=None) -> int:
         cc = load(a.plan, a.repo)
         plants = [p for p in a.plants.split(",") if p]
         hub = LocalHub(a.plan, a.repo, {"enterpriseId": cc.ent, "siteId": cc.site, "plants": plants, "roles": []})
-        p = Pipeline(cc.llm, hub, {"enterprise": cc.ent, "site": cc.site, "plants": plants}, cc.as_of, cc.settings, a.repo, None, cc.ent)
+        p = Pipeline(cc.llm, hub, {"enterprise": cc.ent, "site": cc.site, "plants": plants}, cc.as_of, cc.settings, a.repo, None, cc.ent, cc.tool_llm)
 
         async def go():
             async for ev in p.run(a.text or ""):

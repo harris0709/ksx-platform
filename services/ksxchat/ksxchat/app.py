@@ -36,7 +36,7 @@ TTL = 1800
 # 범위는 대화와 같은 허브(사용자 클레임)로 적용된다.
 CONSOLE_TOOLS = {
     "ksx-ontology": {"get_noun_card", "get_lot_genealogy", "find_affected_orders", "explain_inference", "graph_path",
-                     "find_inferred_events", "ground_question"},
+                     "find_inferred_events", "ground_question", "trace_lot"},
     "ksx-ledger": {"get_struct", "get_bom_tree", "get_cleansing_history", "production_output", "lot_quantity",
                    "defect_breakdown", "lot_yield"},
     "ksx-kpi": {"get_kpi", "kpi_breakdown"},
@@ -292,7 +292,7 @@ def build(cc: ChatConfig, verifier: Verifier | None = None) -> Starlette:
         t_hub = time.time()
         hub = await hub_for(claims["user"] or "", claims)
         p = Pipeline(cc.llm, hub, {"enterprise": claims["enterpriseId"], "site": claims["siteId"], "plants": claims["plants"],
-                                   "user": claims["user"]}, cc.as_of, cc.settings, cc.repo, hints, cc.ent)
+                                   "user": claims["user"]}, cc.as_of, cc.settings, cc.repo, hints, cc.ent, cc.tool_llm)
         p.hub_ms = int((time.time() - t_hub) * 1000)          # 결정 #142: 도구 허브 기동 대기(미리 띄우면 0에 가깝다)
 
         async def gen():

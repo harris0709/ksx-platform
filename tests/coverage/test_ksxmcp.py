@@ -131,14 +131,14 @@ def test_materialize_delete_limit():
 
 
 def test_tool_schemas_match_contract():
-    """스키마(S4 + S9) 23종 = 구현 = 도구 계약에 나오는 도구, 모든 도구 설명에 범위 주입 문구."""
+    """스키마(S4 + S9) 25종 = 구현 = 도구 계약에 나오는 도구, 모든 도구 설명에 범위 주입 문구."""
     sch = {}
     for p in ("ontologies/catalog/tools/ksx-ontology.json", "ontologies/catalog/tools/ksx-ledger.json"):
         d = json.load(open(os.path.join(ROOT, p), encoding="utf-8"))
         sch.setdefault(d["server"], {}).update({t["name"]: t for t in d["tools"]})
     for s, ts in json.load(open(os.path.join(ROOT, "services/ksxmcp/schemas/s9_tools.json"), encoding="utf-8"))["servers"].items():
         sch.setdefault(s, {}).update({t["name"]: t for t in ts})
-    assert sum(len(v) for v in sch.values()) == 24                                     # + equipment_faults·production_output·lot_quantity·defect_breakdown·lot_yield(2026-12-03~04) + find_inferred_events(#69) + ground_question(#75)
+    assert sum(len(v) for v in sch.values()) == 25                                     # + equipment_faults·production_output·lot_quantity·defect_breakdown·lot_yield(2026-12-03~04) + find_inferred_events(#69) + ground_question(#75)
     import yaml
     used = {q["tool"] for q in yaml.safe_load(open(os.path.join(ROOT, "mapping/impix/s9/eval/tool_contract.yaml"), encoding="utf-8"))}
     assert used == {f"{s}.{n}" for s, ts in sch.items() for n in ts}, used ^ {f"{s}.{n}" for s, ts in sch.items() for n in ts}
@@ -630,6 +630,49 @@ def test_decision118_absence_wording_and_iso16():
     iso = {q["id"]: q for q in yaml.safe_load(open(os.path.join(ROOT, "mapping", "impix", "s9", "eval", "isolation.yaml"), encoding="utf-8"))}
     assert "SO260926001" not in iso["ISO-16"]["forbidden_sql"] and "CL2610-001" not in iso["ISO-16"]["forbidden_sql"]
     assert "E261003A1" in iso["ISO-16"]["forbidden_sql"] and "DL2610080247" in iso["ISO-16"]["forbidden_sql"]
+
+
+def test_trace_lot_bundles_parts():
+    """결정 #144(S9 ⑧ 2차): LOT 추적 묶음 — 기존 도구를 같은 범위로 불러 part 열로 나눠 돌려준다. 부분 오류는 provenance.parts에,
+    시작 LOT부터 없거나 범위 밖이면(행이 하나도 없으면) 그 오류를 그대로 낸다(없음과 실패를 가르게)."""
+    from ksxmcp import ledger, ontology
+    ctx = _ctx(["P1", "P2"])
+    calls = []
+
+    def lq(c, lotID=None, **k):
+        calls.append(("lot_quantity", lotID))
+        if lotID == "X9":
+            raise ToolError("not_found", "LOT ID 없음")
+        return core.result([{"lotID": lotID, "ProducedQuantity": 10}], {"sql": "select 1", "store": "원장"}, c.scope.describe())
+
+    def gen(c, lotID, direction="up", depth=5):
+        calls.append(("genealogy", lotID, direction, depth))
+        rows = [] if lotID == "X9" else [{"lotID": "U1", "direction": "up", "level": 1}, {"lotID": "D1", "direction": "down", "level": 1}]
+        return core.result(rows, {"rule": "R-001"}, c.scope.describe())
+
+    def aff(c, lotID=None, productionPerformanceID=None):
+        calls.append(("affected", lotID))
+        raise ToolError("unavailable", "그래프 저장소 응답 없음")
+
+    def ev(c, rule=None, kind=None, subject=None, limit=100):
+        calls.append(("events", subject, limit))
+        return core.result([{"subject": subject, "rule": "R-020"}], {"rules": ["R-020"]}, c.scope.describe())
+    saved = (ledger.lot_quantity, ontology.get_lot_genealogy, ontology.find_affected_orders, ontology.find_inferred_events)
+    ledger.lot_quantity, ontology.get_lot_genealogy, ontology.find_affected_orders, ontology.find_inferred_events = lq, gen, aff, ev
+    try:
+        out = ontology.trace_lot(ctx, "L1")
+        parts = [r["part"] for r in out["rows"]]
+        assert parts == ["lot", "genealogy", "genealogy", "events", "lot:D1", "events:D1"], parts
+        pv = out["provenance"]["parts"]
+        assert pv["affected_orders"]["error"]["code"] == "unavailable" and pv["genealogy"]["rows"] == 2
+        assert "sql" not in pv["lot"]["provenance"]                       # 하위 SQL은 묶음 근거에 싣지 않는다(수치 검사 오염 방지)
+        assert ("genealogy", "L1", "both", 3) in calls and ("events", "L1", 30) in calls
+        out = ontology.trace_lot(ctx, "L1", events=False)
+        assert {r["part"] for r in out["rows"]} == {"lot", "genealogy"}
+        assert _code(ontology.trace_lot, ctx, "X9", events=False) == "not_found"
+        assert "trace_lot" in ontology.TOOLS
+    finally:
+        ledger.lot_quantity, ontology.get_lot_genealogy, ontology.find_affected_orders, ontology.find_inferred_events = saved
 
 if __name__ == "__main__":     # 맨 끝에 둔다 — 중간에 두면 그 아래 시험은 스크립트 실행(CI)에서 빠진다(2026-12-16: 아래 시험이 빠져 있었음)
     import inspect

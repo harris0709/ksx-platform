@@ -990,7 +990,7 @@ def source_nouns(src: dict) -> set[str]:
         return {"OperationEnd", "ProductionPerformanceQuality"}
     if tool == "lot_yield":
         return {"ProductionPerformanceItem", "OperationStart", "OperationEnd"}
-    if tool == "lot_quantity":
+    if tool in ("lot_quantity", "trace_lot"):           # trace_lot(결정 #144)의 수량·출고 부분은 lot_quantity와 같은 원천
         return {"Lot", "ProductRelease", "LotInventory"}
     sql = str((src.get("provenance") or {}).get("sql") or "")
     return set(re.findall(r'(?:ksx|ext)\s*\.\s*"?([A-Za-z]+?)(?:Ext)?"?\b', sql))
@@ -1118,10 +1118,10 @@ def is_cause(body: str) -> bool:
 def is_advice(body: str) -> bool:
     """권고·조치 제안 문장인가 — 기록된 조치를 옮긴 과거형(RECORDED)은 빼고 본다(#83-C)."""
     return bool(ADVICE.search(RECORDED.sub(" ", body)))
-REASON_TOOLS = {"search_docs", "get_clause", "explain_inference", "find_inferred_events", "equipment_faults", "alarm_history", "get_lot_genealogy",
+REASON_TOOLS = {"search_docs", "get_clause", "explain_inference", "find_inferred_events", "equipment_faults", "alarm_history", "get_lot_genealogy", "trace_lot",
                 "find_affected_orders", "production_output", "lot_quantity", "defect_breakdown", "get_cleansing_history",
                 "spec_out_windows"}
-ADVICE_TOOLS = {"search_docs", "get_clause", "explain_inference", "find_inferred_events"}          # 조치·대안: 작업표준·조치 문서, 추론 근거
+ADVICE_TOOLS = {"search_docs", "get_clause", "explain_inference", "find_inferred_events", "trace_lot"}          # 조치·대안: 작업표준·조치 문서, 추론 근거
 REASON_COL = re.compile(r"(?i)cause|reason|error|defect|claim|원인|사유|비고|note|안내|유형|코드")
 
 
