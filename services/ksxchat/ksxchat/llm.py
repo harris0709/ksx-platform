@@ -5,6 +5,7 @@
 """
 from __future__ import annotations
 
+import http.client
 import json
 import time
 import urllib.error
@@ -116,6 +117,18 @@ class LLM:
                     last["cache_control"] = {"type": "ephemeral"}
         return b
 
+    def _lines(self, r, t0):
+        """응답 줄 읽기 — 읽기 시간 초과·연결 끊김·불완전한 청크를 LLMError로(결정 #143: 전에는 스레드가 죽어 멈춤)."""
+        it = iter(r)
+        while True:
+            try:
+                raw = next(it)
+            except StopIteration:
+                return
+            except (TimeoutError, OSError, http.client.HTTPException) as e:
+                raise LLMError(f"LLM 응답 읽기 실패({type(e).__name__}, {int(time.time() - t0)}초 — {self.url}): {e}") from e
+            yield raw
+
     @staticmethod
     def _anth_usage(u: dict) -> dict:
         inp, cr, cw = u.get("input_tokens") or 0, u.get("cache_read_input_tokens") or 0, u.get("cache_creation_input_tokens") or 0
@@ -139,12 +152,15 @@ class LLM:
         ttft, first_event, usage, finish = None, None, {}, None
         content, blocks = [], {}
         with r:
-            for raw in r:
+            for raw in self._lines(r, t0):
                 self._deadline(t0)
                 line = raw.decode("utf-8", errors="replace").strip()
                 if not line.startswith("data:"):
                     continue
-                js = json.loads(line[5:].strip() or "{}")
+                try:
+                    js = json.loads(line[5:].strip() or "{}")
+                except ValueError as e:
+                    raise LLMError(f"LLM 응답 형식 오류: {line[:200]}") from e
                 t = js.get("type")
                 if first_event is None:
                     first_event = int((time.time() - t0) * 1000)
@@ -330,7 +346,7 @@ class LLM:
         except (urllib.error.URLError, TimeoutError) as e:
             raise LLMError(f"LLM 접속 실패({self.url}): {e}") from e
         with r:
-            for raw in r:
+            for raw in self._lines(r, t0):
                 self._deadline(t0)                     # 결정 #89 ⑧: 조각이 드문드문 와도 전체 시간에서 끊는다
                 line = raw.decode("utf-8", errors="replace").strip()
                 if not line.startswith("data:"):

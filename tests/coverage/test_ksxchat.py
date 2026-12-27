@@ -2336,6 +2336,40 @@ def test_s9_8_hub_for_concurrent_start_and_warm():
         A.StdioHub = old
 
 
+
+def test_s9_8_stream_errors_do_not_hang():
+    """LLM 스트림에서 LLMError가 아닌 예외가 나도 멈추지 않고 오류로 끝난다(결정 #143 — PC 측정 2회차 멈춤). 읽기 시간 초과는 LLMError로."""
+    import asyncio
+    from ksxchat.llm import LLM, LLMError
+    from ksxchat.pipeline import Pipeline, Settings
+
+    class Boom:
+        model, api = "fake", "anthropic"
+
+        def stream_turn(self, messages, tools=None, **kw):
+            yield ("delta", "조회합니다.")
+            raise KeyError("index")
+
+    p = Pipeline(Boom(), _Hub(), {"enterprise": "IMPIX", "site": "HQ", "plants": ["P1"]}, "2026-10-20 17:00",
+                 Settings(hints=False, log_dir="/tmp/ksxchat-test"), ROOT)
+
+    async def go():
+        return [ev async for ev in p.run("10월 PPM은?")]
+    evs = asyncio.run(asyncio.wait_for(go(), timeout=5))
+    err = [e for e in evs if e["type"] == "error"]
+    assert err and "KeyError" in err[0]["message"] and evs[-1]["type"] == "final" and not evs[-1]["verified"]
+
+    class R:
+        def __iter__(self):
+            yield b"data: {}\n"
+            raise TimeoutError("timed out")
+    try:
+        list(LLM(url="http://x/v1", model="m")._lines(R(), time.time()))
+        raise AssertionError("LLMError를 기대")
+    except LLMError as e:
+        assert "TimeoutError" in str(e)
+
+
 if __name__ == "__main__":     # 맨 끝에 둔다 — 중간에 두면 그 아래 시험은 스크립트 실행(CI)에서 빠진다(2026-12-16: 아래 시험이 빠져 있었음)
     import inspect
     import pathlib
