@@ -209,9 +209,11 @@ def build(cc: ChatConfig, verifier: Verifier | None = None) -> Starlette:
             cl = core.ledger_rows(ctx, "select rule_id, issue_id, action, split_part(model, '_', 1) as noun, model, count(*) as n, "
                                        "to_char(max(logged_at), 'YYYY-MM-DD HH24:MI') as logged_at, max(run_id::text) as run_id "
                                        "from audit.cleansing_history group by 1, 2, 3, 4, 5 order by n desc, rule_id")
+            from ksxmcp.ground import mask_scope
             for r in cl:
                 n = notes.get(r["rule_id"], {})
-                r.update(note=n.get("note", ""), decision=n.get("decision", ""), issue=n.get("issue") or r.get("issue_id"))
+                note, decision = mask_scope(ctx, n.get("note", ""), n.get("decision", ""))   # 결정 #147: 범위 밖 ID 가림
+                r.update(note=note, decision=decision, issue=n.get("issue") or r.get("issue_id"))
             sh = core.ledger_rows(ctx, "with last as (select run_id from audit.shacl_result where mode = 'data' order by logged_at desc limit 1) "
                                        "select graph, shape, class, dimension, severity, count(*) as n, min(message) as message, "
                                        "to_char(max(logged_at), 'YYYY-MM-DD HH24:MI') as logged_at "

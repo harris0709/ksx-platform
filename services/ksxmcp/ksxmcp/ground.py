@@ -356,6 +356,49 @@ def link_events(ctx: Context, ts: list[str], ids: set[str], notes: list[str]) ->
     return out
 
 
+MASK = "[권한 범위 밖 ID]"
+
+
+def out_of_scope_ids(ctx: Context, texts) -> set[str]:
+    """설명 글(S3 정제 규칙 note·검토서 발견·결정 등 — 계획 파일의 사람이 쓴 글)에 든 개체 ID 중 허용 범위 밖 공장에만 있는 것.
+    결정 #147(S9 ⑧ 격리 32 전수 ISO-13): 정제 규칙 note에 P2 LOT ID가 적혀 있어 P1 사용자에게 그대로 나갔다 — 행(RLS)은 막혔지만
+    사람이 쓴 글은 범위 필터를 거치지 않았다. 속성 그래프의 개체(식별 속성)로 찾아, 범위 안에 하나도 없고 범위 밖에만 있으면 가린다.
+    그래프에 없는 ID(원장에 없는 원천 번호 등)는 두고, 그래프를 읽지 못하면 글 속 ID를 모두 범위 밖으로 본다(닫힌 쪽으로)."""
+    toks = sorted({t for x in texts if x for t in IDTOK.findall(str(x))})
+    if not toks:
+        return set()
+    key = "oos:" + "|".join(toks)
+    if key in ctx.cache:
+        return ctx.cache[key]
+    from .ontology import _age
+    props = sorted({ni["id_props"][0] for ni in noun_info(ctx).values() if len(ni["id_props"]) == 1})
+    if not props:
+        return set()
+    vals = ", ".join(_lit(t) for t in toks)
+    cond = " OR ".join(f"n.{p} IN [{vals}]" for p in props)
+    try:
+        rows = _age(ctx, f"MATCH (n) WHERE {cond} RETURN n.graph, properties(n)", ["g", "p"])
+    except Exception:  # noqa: BLE001 — 확인 못 하면 닫힌 쪽(가림)
+        ctx.cache[key] = set(toks)
+        return ctx.cache[key]
+    inside, outside = set(), set()
+    for r in rows:
+        p = r.get("p") or {}
+        hit = {str(p.get(k)) for k in props if str(p.get(k)) in toks}
+        (inside if _in_scope(ctx, r.get("g")) else outside).update(hit)
+    ctx.cache[key] = outside - inside
+    return ctx.cache[key]
+
+
+def mask_scope(ctx: Context, *texts):
+    """설명 글들에서 범위 밖 개체 ID를 가린다(결정 #147) — 글의 수만큼 그대로 돌려준다."""
+    bad = out_of_scope_ids(ctx, texts)
+    if not bad:
+        return list(texts)
+    pat = re.compile(r"\b(" + "|".join(re.escape(b) for b in sorted(bad, key=len, reverse=True)) + r")\b")
+    return [pat.sub(MASK, x) if isinstance(x, str) else x for x in texts]
+
+
 def link_cleansing(ctx: Context, ts: list[str], ids: set[str], nouns: set[str], phr: list[str] | None = None) -> list[dict]:
     """S3 정제 규칙 — 발견·결정·메모 글에 ① 질문이 직접 가리킨 개체 ID가 있거나 ② 질문의 구절('ERP에 없')이 있거나
     ③ 연결된 명사의 규칙이고 뜻 낱말(약어 ERP·MES·LOT 제외) 둘 이상이 들어 있는 것."""
@@ -378,8 +421,9 @@ def link_cleansing(ctx: Context, ts: list[str], ids: set[str], nouns: set[str], 
         why = (("개체: " + ", ".join(id_hit)) if id_hit else ("구절: " + ", ".join(p_hit)) if p_hit
                else ("말: " + ", ".join(t_hit)) if model in nouns and len(t_hit) >= 2 else "")
         if why:
-            out.append({"rule_id": rid, "noun": model, "action": r.get("action"), "note": r.get("note"),
-                        "finding": rv.get("finding"), "decision": rv.get("decision"), "why": why})
+            note, finding, decision = mask_scope(ctx, r.get("note"), rv.get("finding"), rv.get("decision"))   # 결정 #147
+            out.append({"rule_id": rid, "noun": model, "action": r.get("action"), "note": note,
+                        "finding": finding, "decision": decision, "why": why})
     return out[:6]
 
 

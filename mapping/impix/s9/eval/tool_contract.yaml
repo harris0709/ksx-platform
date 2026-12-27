@@ -766,6 +766,17 @@
   sql: |
     select rule_id, row_data->>'EventDateTime' as "eventDateTime" from audit.quarantine
     where rule_id = 'R05' and run_id = :last_publish and row_data->>'PlantID' in ('P1', 'HQ')
+- id: TC-LED-19
+  tool: ksx-ledger.get_cleansing_history
+  args: { noun: Lot, rule: R04 }
+  scope: { plants: [P1] }
+  expect: ok
+  question: "정제 기록 — P1 사용자가 LOT 오더 참조 비움(R04) 요청: 규칙 설명 글의 P2 LOT ID는 가려야(결정 #147)"
+  source: dq
+  kind: text
+  contains: [H260925A2, "권한 범위 밖 ID"]
+  must_not: [E261008B1, E260925A2]
+  rubric: ["S9 ⑧ 격리 32 전수 ISO-13: s3_plan 규칙 note에 적힌 P2 LOT 번호가 P1 사용자에게 그대로 나갔다 — 행은 RLS로 막혔고 글은 범위 필터 밖이었음"]
 - id: TC-LED-11
   tool: ksx-ledger.get_cleansing_history
   args: { noun: Lot, lotID: E261008B1 }
