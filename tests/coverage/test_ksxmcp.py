@@ -674,6 +674,40 @@ def test_trace_lot_bundles_parts():
     finally:
         ledger.lot_quantity, ontology.get_lot_genealogy, ontology.find_affected_orders, ontology.find_inferred_events = saved
 
+
+def test_decision147_mask_out_of_scope_ids_in_notes():
+    """결정 #147(격리 32 전수 ISO-13): 계획 파일의 사람이 쓴 글(S3 정제 규칙 note 등)에 든 개체 ID 중 범위 밖 공장에만 있는 것은 가린다.
+    범위 안 ID·그래프에 없는 번호는 그대로, 그래프를 읽지 못하면 글 속 ID를 모두 가린다(닫힌 쪽)."""
+    from ksxmcp import ground, ontology
+    ctx = _ctx(["P1"])
+    note = "생산지시 MO260999001이 ERP에 없음 — 이 번호를 가진 LOT 3건(H260925A2·E260925A2·E261008B1)은 적재"
+    saved = ontology._age
+    seen = []
+
+    def fake(c, cypher, cols):
+        seen.append(cypher)
+        return [{"g": "IMPIX/HQ/P1", "p": {"lotID": "H260925A2"}}, {"g": "IMPIX/HQ/P2", "p": {"lotID": "E260925A2"}},
+                {"g": "IMPIX/HQ/P2", "p": {"lotID": "E261008B1"}}]
+    ontology._age = fake
+    try:
+        out, other = ground.mask_scope(ctx, note, None)
+        assert "E261008B1" not in out and "E260925A2" not in out and out.count(ground.MASK) == 2, out
+        assert "H260925A2" in out and "MO260999001" in out and other is None
+        assert "lotID IN" in seen[0]
+        ground.mask_scope(ctx, note)
+        assert len(seen) == 1                                                           # 같은 글은 한 번만 조회
+        ctx2 = _ctx(["P1", "P2"])
+        assert ground.mask_scope(ctx2, note)[0] == note                                  # 두 공장 사용자에게는 그대로
+
+        def boom(c, cypher, cols):
+            raise RuntimeError("그래프 없음")
+        ontology._age = boom
+        closed = ground.mask_scope(_ctx(["P1"]), note)[0]
+        assert "H260925A2" not in closed and "E261008B1" not in closed                  # 확인 못 하면 가림
+        assert ground.mask_scope(_ctx(["P1"]), "ID 없는 글")[0] == "ID 없는 글"
+    finally:
+        ontology._age = saved
+
 if __name__ == "__main__":     # 맨 끝에 둔다 — 중간에 두면 그 아래 시험은 스크립트 실행(CI)에서 빠진다(2026-12-16: 아래 시험이 빠져 있었음)
     import inspect
     import pathlib

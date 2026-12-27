@@ -515,7 +515,8 @@ def get_cleansing_history(ctx: Context, noun: str | None = None, rule: str | Non
     if rule and rule not in notes:
         raise ToolError("not_found", f"정제 규칙 {rule} 없음", available=sorted(notes))
     def for_noun(n):
-        return {r: v["note"][:120] for r, v in notes.items() if str(v.get("model") or "").split("_")[0] == n}
+        from .ground import mask_scope
+        return {r: mask_scope(ctx, v["note"][:120])[0] for r, v in notes.items() if str(v.get("model") or "").split("_")[0] == n}
     if noun and rule and str(notes[rule].get("model") or "").split("_")[0] != noun:
         # 3회차 Q-SC02-13: Lot에 R08b(완공 시각 보정, OperationEnd)를 골라 0행 → "없음". 규칙과 명사가 어긋나면 그 명사의 규칙을 알린다
         raise ToolError("invalid_args", f"정제 규칙 {rule}은(는) {notes[rule].get('model')} 대상 — {noun}의 규칙으로 다시(또는 rule 없이 noun만)",
@@ -534,11 +535,13 @@ def get_cleansing_history(ctx: Context, noun: str | None = None, rule: str | Non
         raw = ledger_rows(ctx, sql)
     except DbError as e:
         raise db_error(e)
+    from .ground import mask_scope
     rows = []
     for r in raw[:limit]:
         n = notes.get(r["rule_id"], {})
+        note, decision = mask_scope(ctx, n.get("note", ""), n.get("decision", ""))   # 결정 #147: 사람이 쓴 글의 범위 밖 ID 가림
         row = {"rule_id": r["rule_id"], "issue_id": r["issue_id"], "action": r["action"], "noun": r["model"].split("_")[0],
-               "model": r["model"], "processed_at": r["logged_at"], "note": n.get("note", ""), "decision": n.get("decision", "")}
+               "model": r["model"], "processed_at": r["logged_at"], "note": note, "decision": decision}
         for k, v in (r["row_data"] or {}).items():
             if k not in ("EnterpriseID", "SiteID") and v is not None:
                 row.setdefault(_camel(k), v)
