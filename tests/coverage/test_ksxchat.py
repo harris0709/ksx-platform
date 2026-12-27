@@ -1220,7 +1220,8 @@ def test_decision76_measure_env_recorded():
                                "budget": {k: None for k in ("max_steps", "max_error_steps", "max_same_tool", "max_rows",
                                                             "max_chars", "max_context_chars")},   # #98: 한도도 남김
                                "api": "chat", "cache": False, "plan_line": False, "parallel_tools": False,   # #142: 호출 형식·캐시·진행 문장·병렬
-                               "tool_model": None, "answer_style": "full", "composite_tools": False}         # #144: 도구 단계 모델·답 길이·묶음 도구
+                               "tool_model": None, "answer_style": "full", "composite_tools": False,          # #144: 도구 단계 모델·답 길이·묶음 도구
+                               "batch_tools": False}                                                          # #148: 조회 묶기
     sh = open(os.path.join(ROOT, "infra/gpu/runpod/llm.sh"), encoding="utf-8").read()
     assert 'VLLM_VERSION=${VLLM_VERSION:-0.35.0}' in sh and '"vllm==$VLLM_VERSION"' in sh and 'install -q "vllm>=' not in sh
 
@@ -1905,7 +1906,7 @@ def _pb008_pipeline(plants, **kw):
     from ksxchat.pipeline import Pipeline, Settings
     st = Settings.from_plan(_y.safe_load(open(os.path.join(ROOT, "mapping", "impix", "s9_plan.yaml"), encoding="utf-8")), "claude-opus-5.5")
     st.plan_line = False                 # 결정 #142 진행 문장은 따로 시험(test_s9_8_system_cache_prefix_and_plan_line) — 여기서는 PB-008 전후 동일성
-    st.answer_style, st.composite_tools = "full", False   # 결정 #144 답 간결화·묶음 도구도 따로 시험(test_s9_8b_*)
+    st.answer_style, st.composite_tools, st.batch_tools = "full", False, False   # 결정 #144 답 간결화·묶음 도구도 따로 시험(test_s9_8b_*)
     for k, v in kw.items():
         setattr(st, k, v)
 
@@ -2530,6 +2531,67 @@ def test_s9_8c_brief_answer_styles():
         assert Settings.from_plan({}).answer_style == "brief_table"
     finally:
         del os.environ["KSX_ANSWER_STYLE"]
+
+
+def test_s9_8d_answer_cache_key_store_replay():
+    """결정 #148: 같은 질문 답 저장 — 열쇠에 범위·데이터 기준·지시문 판이 들어가고, 저장된 답은 같은 사건 흐름으로 다시 보낸다."""
+    import time
+
+    from ksxchat import answer_cache as ac
+    c = ac.AnswerCache(max_items=2)
+    s1 = {"enterprise": "E", "site": "S", "plants": ["P2", "P1"], "user": "u1"}
+    s2 = {"enterprise": "E", "site": "S", "plants": ["P1", "P2"], "user": "u2"}
+    k = ac.AnswerCache.key(" 10월  가동률은? ", s1, "2026-12-27 05:10:00#12", "v1")
+    assert k == ac.AnswerCache.key("10월 가동률은?", s2, "2026-12-27 05:10:00#12", "v1")          # 공백·사용자·공장 순서는 같은 열쇠
+    assert k != ac.AnswerCache.key("10월 가동률은?", {**s1, "plants": ["P1"]}, "2026-12-27 05:10:00#12", "v1")   # 범위가 다르면 다른 열쇠
+    assert k != ac.AnswerCache.key("10월 가동률은?", s1, "2026-12-27 06:00:00#13", "v1")          # 적재 뒤
+    assert k != ac.AnswerCache.key("10월 가동률은?", s1, "2026-12-27 05:10:00#12", "v2")          # 지시문·설정 바뀜
+    assert c.get(k) is None
+    ev = [{"type": "tool_call", "n": 1, "server": "ksx-kpi", "tool": "get_kpi", "args": {}},
+          {"type": "tool_result", "n": 1, "rows": [{"v": 48.8}]}, {"type": "check", "ok": True, "retry": False}]
+    assert all(ac.keep_event(e) for e in ev) and not ac.keep_event({"type": "check", "retry": True})
+    final = {"type": "final", "answer": "48.8%입니다[R1].", "verified": True, "metrics": {"total_ms": 15000}}
+    c.put(k, {"events": ev, "answer": final["answer"], "final": final, "data_version": "2026-12-27 05:10:00#12", "at": "2026-12-27 15:00"})
+    hit = c.get(k)
+    out = list(ac.replay(hit, {"type": "scope", "scope": s1}, time.time()))
+    assert [e["type"] for e in out] == ["scope", "tool_call", "tool_result", "check", "delta", "final"]
+    fin = out[-1]
+    assert fin["cached"] == {"at": "2026-12-27 15:00", "data_version": "2026-12-27 05:10:00"} and fin["metrics"]["cached"] is True
+    assert fin["metrics"]["original_total_ms"] == 15000 and fin["metrics"]["total_ms"] < 1000 and out[4]["text"] == final["answer"]
+    assert final["metrics"] == {"total_ms": 15000}                                            # 저장본은 바꾸지 않는다
+    c.put("a", {}); c.put("b", {})
+    assert len(c.items) == 2 and k not in c.items                                             # 최근 것만(max_items)
+    sm = c.summary()
+    assert sm["hits"] == 1 and sm["misses"] == 1 and sm["stores"] == 3
+    calls = []
+
+    def read():
+        calls.append(1)
+        return "dv1"
+    assert c.data_version(read) == "dv1" and c.data_version(read) == "dv1" and len(calls) == 1   # 30초 안에는 다시 읽지 않음
+
+    def boom():
+        raise RuntimeError("뷰 없음")
+    c2 = ac.AnswerCache()
+    assert c2.data_version(boom) is None                                                      # 기준을 모르면 저장하지 않는다(닫힌 쪽)
+
+
+def test_s9_8d_batch_and_order_prompt_lines():
+    """결정 #148: 조회 묶기 규칙(BATCH_LINE)·오더 진행 안내(ORDER_LINE)는 켤 때만, 끄면 order_progress를 도구 목록에서도 뺀다."""
+    from ksxchat.pipeline import BATCH_LINE, ORDER_LINE, Pipeline
+
+    class H:
+        schemas = {"ksx-ontology": {"graph_path": {"name": "graph_path", "description": "d", "inputSchema": {"type": "object"}}},
+                   "ksx-ledger": {"order_progress": {"name": "order_progress", "description": "d", "inputSchema": {"type": "object"}}}}
+    for on in (False, True):
+        st = _impix_settings()
+        st.plan_line, st.composite_tools, st.batch_tools = False, on, on
+        p = Pipeline(None, H(), {"enterprise": "IMPIX", "site": "HQ", "plants": ["P1"]}, "2026-10-20 23:50", st, ROOT, None, "IMPIX")
+        sy = p.system([], "", "")
+        assert (BATCH_LINE in sy) == on and (ORDER_LINE in sy) == on
+        assert ("ksx_ledger__order_progress" in [t["function"]["name"] for t in p.tools]) == on
+    for t in ("IMPIX", "'P1'", "LKT-01", "MO2610"):
+        assert t not in BATCH_LINE + ORDER_LINE, t
 
 if __name__ == "__main__":     # 맨 끝에 둔다 — 중간에 두면 그 아래 시험은 스크립트 실행(CI)에서 빠진다(2026-12-16: 아래 시험이 빠져 있었음)
     import inspect

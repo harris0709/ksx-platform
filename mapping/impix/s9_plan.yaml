@@ -122,5 +122,7 @@ chat:                                # ④ 대화 서버(services/ksxchat, D-10 
     plan_line: true                  # 도구를 부르기 전에 무엇을 조회할지 한 문장 → 화면 첫 표시(첫 토큰)를 도구 조회 전에
     parallel_tools: true             # 한 단계의 도구 호출 여러 개를 동시에(근거 번호 순서 그대로)
     answer_style: concise            # 결정 #144: 핵심 답 먼저·근거 3~5줄(full = 결론 2~4문장 + 근거 + 조치). brief·brief_table(#145) 비교 중. KSX_ANSWER_STYLE
-    composite_tools: true            # 결정 #144: 묶음 도구(trace_lot — LOT 추적 한 번에). KSX_COMPOSITE_TOOLS
+    composite_tools: true            # 결정 #144: 묶음 도구(trace_lot — LOT 추적 한 번에, #148 order_progress — 오더 진행 한 번에). KSX_COMPOSITE_TOOLS
+    batch_tools: true                # 결정 #148: 서로 독립인 조회는 한 단계에 함께. KSX_BATCH_TOOLS
+    answer_cache: true               # 결정 #148: 같은 질문 답 저장(대화 첫 질문·검사 통과만, 범위·데이터 기준·지시문 판이 같을 때) — 대화 서버만, 평가는 쓰지 않음. KSX_ANSWER_CACHE
 

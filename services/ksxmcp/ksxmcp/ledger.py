@@ -676,6 +676,73 @@ where {w} order by 1"""
     return result(rows, prov, ctx.scope.describe(), False)
 
 
+def order_progress(ctx: Context, productionOrderID: str | None = None, itemID: str | None = None, late_start_only: bool = False,
+                   limit: int = 100, **kw) -> dict:
+    """생산지시(제조오더) 진행 묶음(결정 #148, S9 ⑧) — 오더마다 계획(시작·종료·완료기한·지시수량)과 실적(LOT별 현재 공정·상태·보류,
+    생산·불량·양품, 첫 착공·마지막 완공)을 한 번에. 착공·완공 기록에는 오더 열이 없어 LOT(Lot.ProductionOrderID)로 잇는다 —
+    모델이 이 연결을 SQL 시행착오로 찾던 4~8단계(Q-SC02-02·Q-SC02-19)를 한 단계로. 표준 명사(KS X 9101)만 쓴다(원칙 G1).
+    from·to: 계획 시작일 범위(YYYY-MM-DD). late_start_only: 첫 착공일이 계획 시작일보다 늦은 오더만."""
+    f, t = _day(kw.get("from"), "from"), _day(kw.get("to"), "to")
+    lit = lambda v: "'" + str(v).replace("'", "''") + "'"  # noqa: E731
+    if productionOrderID:
+        need_value(ctx, 'ksx."ProductionOrder"', "ProductionOrderID", productionOrderID, "생산지시 ID")
+    w = []
+    if productionOrderID:
+        w.append(f'p."ProductionOrderID" = {lit(productionOrderID)}')
+    if itemID:
+        w.append(f'p."ItemID" = {lit(itemID)}')
+    if f:
+        w.append(f'p."ScheduleStartDateTime" >= {f}')
+    if t:
+        w.append(f'p."ScheduleStartDateTime" < {t}')
+    limit = max(1, min(int(limit), MAX_LIMIT))
+    sql = f"""
+with st as (select "LotID", min("OperationStartTime") as first_start, count(*) as n_start from ksx."OperationStart" group by 1),
+en as (select "LotID", max("OperationEndTime") as last_end from ksx."OperationEnd" group by 1),
+lots as (
+  select k."ProductionOrderID", coalesce(k."ProductionOrderSequence", 1) as seq, k."LotID", k."ItemID", k."PlantID", k."LotState",
+         k."CurrentOperationID", k."NextOperationID", k."HoldIndicator", k."ProducedQuantity", k."DefectQuantity",
+         st.first_start, en.last_end
+  from ksx."Lot" k left join st on st."LotID" = k."LotID" left join en on en."LotID" = k."LotID"
+  where k."ProductionOrderID" is not null),
+o as (
+  select p."ProductionOrderID", p."ProductionOrderSequence", p."ItemID", p."PlantID", p."ProductionOrderQuantity" as "지시수량",
+         to_char(p."ScheduleStartDateTime", 'YYYY-MM-DD HH24:MI') as "계획시작", to_char(p."ScheduleEndDateTime", 'YYYY-MM-DD HH24:MI') as "계획종료",
+         to_char(p."ProductionDueDateTime", 'YYYY-MM-DD HH24:MI') as "완료기한",
+         count(l."LotID") as "LOT수",
+         sum(l."ProducedQuantity") as "생산수량", sum(l."DefectQuantity") as "불량수량",
+         sum(l."ProducedQuantity" - coalesce(l."DefectQuantity", 0)) as "양품수량",
+         to_char(min(l.first_start), 'YYYY-MM-DD HH24:MI') as "첫착공", to_char(max(l.last_end), 'YYYY-MM-DD HH24:MI') as "마지막완공",
+         case when min(l.first_start) is null then null
+              else min(l.first_start)::date - p."ScheduleStartDateTime"::date end as "착공_계획대비_일",
+         json_agg(json_build_object('LotID', l."LotID", 'ItemID', l."ItemID", 'PlantID', l."PlantID", '상태', l."LotState",
+                  '현재공정', l."CurrentOperationID", '다음공정', l."NextOperationID", '보류', l."HoldIndicator",
+                  '생산수량', l."ProducedQuantity", '불량수량', l."DefectQuantity",
+                  '양품수량', l."ProducedQuantity" - coalesce(l."DefectQuantity", 0),
+                  '첫착공', to_char(l.first_start, 'YYYY-MM-DD HH24:MI'), '마지막완공', to_char(l.last_end, 'YYYY-MM-DD HH24:MI'))
+                  order by l."LotID") filter (where l."LotID" is not null) as "LOT"
+  from ksx."ProductionOrder" p
+  left join lots l on l."ProductionOrderID" = p."ProductionOrderID" and l.seq = coalesce(p."ProductionOrderSequence", 1)
+  where {' and '.join(w) or 'true'}
+  group by p."ProductionOrderID", p."ProductionOrderSequence", p."ItemID", p."PlantID", p."ProductionOrderQuantity",
+           p."ScheduleStartDateTime", p."ScheduleEndDateTime", p."ProductionDueDateTime")
+select * from o {'where "착공_계획대비_일" > 0' if late_start_only else ''} order by "계획시작", "ProductionOrderID" limit {limit + 1}"""
+    try:
+        rows = ledger_rows(ctx, sql)
+    except DbError as e:
+        raise db_error(e)
+    rows, trunc = rows[:limit], len(rows) > limit
+    with_lot = [r for r in rows if r.get("LOT수")]
+    late = [r for r in with_lot if (r.get("착공_계획대비_일") or 0) > 0]
+    summary = {"오더수": len(rows), "LOT가_있는_오더": len(with_lot), "LOT가_없는_오더": len(rows) - len(with_lot),
+               "착공이_계획보다_늦은_오더": len(late), "범위_전체": not (productionOrderID or itemID or f or t)}
+    prov = {"store": "원장 ProductionOrder + Lot + OperationStart·OperationEnd(LOT으로 연결)",
+            "join": "착공·완공 기록에는 생산지시 열이 없다 — Lot.ProductionOrderID(·Sequence)로 오더에 잇는다. 오더에 연결된 LOT이 없으면 실적 없음",
+            "rule": "양품수량 = 생산수량 − 불량수량(결정 #48). 착공_계획대비_일 = 첫 착공일 − 계획 시작일(양수면 늦게 시작, 음수면 먼저 시작)",
+            "summary": summary, "order": productionOrderID, "item": itemID, "late_start_only": bool(late_start_only)}
+    return result(rows, prov, ctx.scope.describe(), trunc)
+
+
 def defect_breakdown(ctx: Context, operationID: str | None = None, itemID: str | None = None, lotID: str | None = None,
                      **kw) -> dict:
     """불량 — 공정별 총계는 완공 불량(OperationEnd.DefectQuantity ← tb_trk_out.ng_qty), 유형별은 불량코드 유형별 기록
@@ -861,4 +928,4 @@ order by 3 limit 500"""
 TOOLS = {"sql_query": sql_query, "get_struct": get_struct, "get_bom_tree": get_bom_tree,
          "get_cleansing_history": get_cleansing_history, "production_output": production_output,
          "lot_quantity": lot_quantity, "defect_breakdown": defect_breakdown,
-         "lot_yield": lot_yield}
+         "lot_yield": lot_yield, "order_progress": order_progress}

@@ -435,6 +435,8 @@ async def run(plan: str, repo: str, which: str, limit: int | None = None, only: 
                # 결정 #144: 단계별 모델·도구 호출 수 — 도구 단계(빠른 모델)와 답 단계를 나눠 본다. 답 길이·출력 토큰(간결화 효과)
                "step_model": [x.get("model") for x in m.get("step_log") or []], "step_calls": [x.get("calls") for x in m.get("step_log") or []],
                "completion_tokens": m.get("completion_tokens"), "answer_chars": len(final.get("answer") or ""),
+               # 결정 #148: 되돌림 사유 — 도구 없이 답함(nudged)·'없음' 답 다시 조회(fixed)·빈 답(emptied)·검사 다시 조회(requeried)·검사 재생성(retries)
+               "rework": {k: m[k] for k in ("nudged", "fixed", "emptied", "requeried", "retries", "salvaged", "last") if m.get(k)},
                "salvaged": m.get("salvaged", 0), "draft_kept": m.get("draft_kept", 0),
                "judge": s.get("judge"), "judge_reason": s.get("judge_reason"),   # 결정 #89 ⑦ 결론 밖 문장 빼고 확정·초안 보존
                "question": q.get("question") if which != "holdout" else None,   # 홀드아웃 질문 원문은 결과 파일에도 남기지 않는다(봉인)
@@ -526,7 +528,8 @@ def measure_env(cc, before: dict | None = None) -> dict:
            "plan_line": bool(getattr(cc.settings, "plan_line", False)), "parallel_tools": bool(getattr(cc.settings, "parallel_tools", False)),
            # 결정 #144(S9 ⑧ 2차): 도구 단계 모델·답 길이·묶음 도구
            "tool_model": getattr(getattr(cc, "tool_llm", None), "model", None), "answer_style": getattr(cc.settings, "answer_style", "full"),
-           "composite_tools": bool(getattr(cc.settings, "composite_tools", False))}
+           "composite_tools": bool(getattr(cc.settings, "composite_tools", False)),
+           "batch_tools": bool(getattr(cc.settings, "batch_tools", False))}
     base = re.sub(r"/v1/?$", "", cc.llm.url.rstrip("/"))
     try:
         with urllib.request.urlopen(base + "/version", timeout=5) as r:
@@ -635,6 +638,11 @@ def latency_summary(res: list[dict]) -> dict:
     out["completion_tokens_med"] = med([r.get("completion_tokens") for r in res])
     models = sorted({x for r in res for x in (r.get("step_model") or []) if x})
     out["models"] = models
+    rw = {}
+    for r in res:                                       # 결정 #148: 되돌림 사유별 문항 수
+        for k in (r.get("rework") or {}):
+            rw[k] = rw.get(k, 0) + 1
+    out["rework"] = rw
     return out
 
 
@@ -659,6 +667,10 @@ def latency_lines(s: dict, f) -> list[str]:
         L += [f"| 도구 단계 호출 p50 · 도구 단계 수(중앙) · 답 단계 호출 p50 | {f(s.get('tool_step_p50'))} · {s.get('tool_steps_med')} · {f(s.get('answer_step_p50'))} |",
               f"| 답 길이(중앙, 글자) · 출력 토큰(중앙, 질문 하나 합계) | {s.get('answer_chars_med')} · {s.get('completion_tokens_med')} |",
               f"| 단계 모델 | {' · '.join(s.get('models') or []) or '—'} |"]
+    if s.get("rework") is not None:                     # 결정 #148
+        names = {"nudged": "도구 없이 답함", "fixed": "'없음' 답 다시 조회", "emptied": "빈 답", "requeried": "검사 다시 조회",
+                 "retries": "검사 재생성", "salvaged": "문장 빼고 확정", "last": "도구 한도"}
+        L.append("| 되돌림(문항 수) | " + (" · ".join(f"{names.get(k, k)} {v}" for k, v in sorted(s["rework"].items())) or "없음") + " |")
     L.append("")
     return L
 

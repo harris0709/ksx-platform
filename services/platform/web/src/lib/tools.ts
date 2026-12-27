@@ -19,12 +19,12 @@ export async function callTool<R = Record<string, unknown>>(server: string, tool
 // AI 에이전트 — 대화 서버 /chat 사건 흐름(SSE)을 그대로 받는다
 export type ChatEvent = { type: string; [k: string]: unknown };
 
-export async function chatStream(question: string, history: { role: string; content: string }[], onEvent: (e: ChatEvent) => void, signal?: AbortSignal) {
+export async function chatStream(question: string, history: { role: string; content: string }[], onEvent: (e: ChatEvent) => void, signal?: AbortSignal, fresh = false) {
   const u = await currentUser();
   const r = await fetch("/api/chat", {
     method: "POST",
     headers: { "Content-Type": "application/json", ...(u ? { Authorization: `Bearer ${u.access_token}` } : {}) },
-    body: JSON.stringify({ question, history }),
+    body: JSON.stringify({ question, history, ...(fresh ? { fresh: true } : {}) }),   // fresh: 저장된 답 대신 다시 조회(결정 #148)
     signal,
   });
   if (!r.ok || !r.body) throw new Error(`${r.status} ${await r.text()}`);

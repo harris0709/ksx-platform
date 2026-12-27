@@ -131,14 +131,14 @@ def test_materialize_delete_limit():
 
 
 def test_tool_schemas_match_contract():
-    """스키마(S4 + S9) 25종 = 구현 = 도구 계약에 나오는 도구, 모든 도구 설명에 범위 주입 문구."""
+    """스키마(S4 + S9) 26종 = 구현 = 도구 계약에 나오는 도구, 모든 도구 설명에 범위 주입 문구."""
     sch = {}
     for p in ("ontologies/catalog/tools/ksx-ontology.json", "ontologies/catalog/tools/ksx-ledger.json"):
         d = json.load(open(os.path.join(ROOT, p), encoding="utf-8"))
         sch.setdefault(d["server"], {}).update({t["name"]: t for t in d["tools"]})
     for s, ts in json.load(open(os.path.join(ROOT, "services/ksxmcp/schemas/s9_tools.json"), encoding="utf-8"))["servers"].items():
         sch.setdefault(s, {}).update({t["name"]: t for t in ts})
-    assert sum(len(v) for v in sch.values()) == 25                                     # + equipment_faults·production_output·lot_quantity·defect_breakdown·lot_yield(2026-12-03~04) + find_inferred_events(#69) + ground_question(#75)
+    assert sum(len(v) for v in sch.values()) == 26                                     # + equipment_faults·production_output·lot_quantity·defect_breakdown·lot_yield(2026-12-03~04) + find_inferred_events(#69) + ground_question(#75)
     import yaml
     used = {q["tool"] for q in yaml.safe_load(open(os.path.join(ROOT, "mapping/impix/s9/eval/tool_contract.yaml"), encoding="utf-8"))}
     assert used == {f"{s}.{n}" for s, ts in sch.items() for n in ts}, used ^ {f"{s}.{n}" for s, ts in sch.items() for n in ts}

@@ -27,6 +27,7 @@ PLAN = "mapping/impix/s9_plan.yaml"
 FULL = "--full" in sys.argv
 os.environ["KSX_LLM_URL"] = mock_llm.start(8799)
 os.environ["KSX_LLM_MODEL"] = "mock"
+os.environ["KSX_ANSWER_CACHE"] = "0"       # 결정 #148: 같은 질문을 여러 시험이 다시 묻는다 — 저장된 답 없이 매번 조회(저장은 test_ksxchat 단위 시험)
 
 
 async def ask(q: str, plants: list[str]) -> dict:

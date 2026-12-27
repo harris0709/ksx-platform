@@ -25,6 +25,7 @@ from starlette.requests import Request
 from starlette.responses import FileResponse, JSONResponse, StreamingResponse
 from starlette.routing import Route
 
+from . import answer_cache as ac
 from .auth import AuthError, Verifier
 from .config import ChatConfig, hint_fn
 from .hub import LocalHub, StdioHub
@@ -38,7 +39,7 @@ CONSOLE_TOOLS = {
     "ksx-ontology": {"get_noun_card", "get_lot_genealogy", "find_affected_orders", "explain_inference", "graph_path",
                      "find_inferred_events", "ground_question", "trace_lot"},
     "ksx-ledger": {"get_struct", "get_bom_tree", "get_cleansing_history", "production_output", "lot_quantity",
-                   "defect_breakdown", "lot_yield"},
+                   "defect_breakdown", "lot_yield", "order_progress"},
     "ksx-kpi": {"get_kpi", "kpi_breakdown"},
     "ksx-timeseries": {"trace_parameter_summary", "spec_out_windows", "alarm_history", "equipment_faults"},
     "ksx-docs": {"search_docs", "get_clause"},
@@ -48,6 +49,7 @@ log = logging.getLogger("ksxchat")
 
 def build(cc: ChatConfig, verifier: Verifier | None = None) -> Starlette:
     ver = verifier or Verifier(cc.issuer, cc.jwks, cc.clients)
+    cache = ac.AnswerCache()                              # 결정 #148: 같은 질문 답 저장(프로세스 메모리, 최근 500건)
     hubs: dict[str, tuple] = {}
     lock = asyncio.Lock()
     hints = None
@@ -149,7 +151,8 @@ def build(cc: ChatConfig, verifier: Verifier | None = None) -> Starlette:
         return JSONResponse({"ok": True}, status_code=202)
 
     async def health(_req: Request):
-        return JSONResponse({"ok": True, "model": cc.llm.model, "llm": cc.llm.url, "hub": cc.hub})
+        return JSONResponse({"ok": True, "model": cc.llm.model, "llm": cc.llm.url, "hub": cc.hub,
+                             "answer_cache": cache.summary() if cc.settings.answer_cache else None})   # 결정 #148: 적중률
 
     async def tool(req: Request):
         auth = req.headers.get("authorization", "")
@@ -291,14 +294,42 @@ def build(cc: ChatConfig, verifier: Verifier | None = None) -> Starlette:
         if not q or len(q) > 2000:
             return JSONResponse({"error": "질문은 1~2,000자"}, status_code=400)
         history = [m for m in (body.get("history") or [])[-6:] if m.get("role") in ("user", "assistant") and isinstance(m.get("content"), str)]
+        t0 = time.time()
         t_hub = time.time()
         hub = await hub_for(claims["user"] or "", claims)
-        p = Pipeline(cc.llm, hub, {"enterprise": claims["enterpriseId"], "site": claims["siteId"], "plants": claims["plants"],
-                                   "user": claims["user"]}, cc.as_of, cc.settings, cc.repo, hints, cc.ent, cc.tool_llm)
+        scope = {"enterprise": claims["enterpriseId"], "site": claims["siteId"], "plants": claims["plants"], "user": claims["user"]}
+        p = Pipeline(cc.llm, hub, scope, cc.as_of, cc.settings, cc.repo, hints, cc.ent, cc.tool_llm)
         p.hub_ms = int((time.time() - t_hub) * 1000)          # 결정 #142: 도구 허브 기동 대기(미리 띄우면 0에 가깝다)
+        # 결정 #148: 같은 질문 답 저장 — 대화 첫 질문만, 범위·데이터 기준·지시문 판이 같을 때. fresh면 다시 조회(새 답으로 바꿔 저장)
+        key, dv = None, None
+        if cc.settings.answer_cache and not history:
+            dv = await asyncio.to_thread(cache.data_version, lambda: ac.read_data_version(cc, claims))
+            if dv:
+                key = ac.AnswerCache.key(q, scope, dv, ac.prompt_version(cc, hub.schemas))
+            if key and not body.get("fresh"):
+                hit = cache.get(key)
+                if hit:
+                    async def again():
+                        for ev in ac.replay(hit, {"type": "scope", "scope": scope, "as_of": cc.as_of}, t0):
+                            yield f"data: {json.dumps(ev, ensure_ascii=False, default=str)}\n\n"
+                    return StreamingResponse(again(), media_type="text/event-stream", headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+            elif key:
+                cache.stats["bypass"] += 1
 
         async def gen():
+            kept, answer, failed = [], "", False
             async for ev in p.run(q, history):
+                if key:
+                    t = ev.get("type")
+                    if ac.keep_event(ev):
+                        kept.append(ev)
+                    elif t == "error":
+                        failed = True
+                    elif t == "final" and ev.get("verified") and not failed:
+                        answer = ev.get("answer") or ""
+                        if answer:
+                            cache.put(key, {"events": kept, "answer": answer, "final": ev, "data_version": dv,
+                                            "at": time.strftime("%Y-%m-%d %H:%M")})
                 yield f"data: {json.dumps(ev, ensure_ascii=False, default=str)}\n\n"
         return StreamingResponse(gen(), media_type="text/event-stream", headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 

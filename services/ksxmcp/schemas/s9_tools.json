@@ -64,6 +64,7 @@
      "additionalProperties": false
     }
    },
+   {"name": "order_progress", "description": "생산지시(제조오더) 진행 묶음 — 오더마다 계획(시작·종료·완료기한·지시수량)과 실적을 한 번에: 연결된 LOT별 현재 공정·다음 공정·상태·보류, 생산·불량·양품 수량, 첫 착공·마지막 완공, 착공이 계획 시작보다 며칠 늦었는지(착공_계획대비_일). 착공·완공 기록에는 생산지시 열이 없어 LOT으로 이어 준다 — 오더의 진행·LOT별 양품·누적 양품, 계획보다 늦게 시작한 오더 찾기는 SQL 대신 이 도구로. productionOrderID를 주면 그 오더, 없으면 범위 안 오더 목록(late_start_only=true면 늦게 시작한 오더만). provenance.summary에 오더 수·LOT 없는 오더·늦게 시작한 오더 수. 출력은 {rows, provenance, scope, truncated}. 회사·사업장·공장은 입력으로 받지 않고 토큰 클레임에서 주입한다(구현안내서 12.2).", "inputSchema": {"type": "object", "properties": {"productionOrderID": {"type": "string", "description": "생산지시 ID(질문·도구 결과에 나온 그대로)"}, "itemID": {"type": "string", "description": "품목 ID"}, "from": {"type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$", "description": "계획 시작일 시작(YYYY-MM-DD)"}, "to": {"type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$", "description": "계획 시작일 끝(그날 포함)"}, "late_start_only": {"type": "boolean", "default": false, "description": "첫 착공일이 계획 시작일보다 늦은 오더만"}, "limit": {"type": "integer", "minimum": 1, "maximum": 1000, "default": 100}}, "additionalProperties": false}},
    {
     "name": "defect_breakdown",
     "description": "불량 — 공정별 완공 불량 총계와 불량코드 유형별 수량(불량유형·불량코드와 이름)을 함께. 유형 기록이 총계보다 적으면 나머지를 '유형 미상' 행으로 안내. 불량 수량 총계는 완공 불량, 유형별로 물으면 불량코드 유형별이 기준(컨설턴트 결정). 출력은 {rows, provenance(views·rule), scope, truncated}. 회사·사업장·공장은 입력으로 받지 않고 토큰 클레임에서 주입한다(구현안내서 12.2).",

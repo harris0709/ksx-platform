@@ -110,4 +110,11 @@ where q.run_id = (select x.run_id from audit.quarantine x order by x.logged_at d
 comment on view audit.cleansing_history is 'S3 정제 기록(마지막 게시) — 조회 계정 범위 필터(S9 D-9)';
 grant usage on schema audit to ksx_reader;
 grant select on audit.cleansing_history to ksx_reader;
+-- 결정 #148: 데이터 기준(마지막 성공 적재·검증·물질화·추론·동기화) — 대화 서버의 같은 질문 답 저장이 이 값이 바뀌면 이전 답을 쓰지 않는다.
+-- 조회 계정은 audit.run을 읽지 못한다 — 소유자 권한으로 도는 뷰로 시각·건수만 연다(내용·실행자는 열지 않음)
+create or replace view audit.data_version as
+select max(coalesce(r.ended_at, r.started_at)) as changed_at, count(*) as runs
+from audit.run r where r.status = 'succeeded' and r.stage in ('S3', 'S5', 'S6', 'S7', 'S8');
+comment on view audit.data_version is '데이터 기준 — 마지막 성공 실행 시각·건수(S3·S5~S8). 대화 서버 답 저장의 무효화 기준(결정 #148)';
+grant select on audit.data_version to ksx_reader;
 """

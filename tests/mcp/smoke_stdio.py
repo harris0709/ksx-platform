@@ -8,7 +8,7 @@ import sys
 from mcp.client.session import ClientSession
 from mcp.client.stdio import StdioServerParameters, stdio_client
 
-EXPECT = {"ksx-ontology": 9, "ksx-ledger": 8, "ksx-kpi": 2, "ksx-timeseries": 4, "ksx-docs": 2}   # + equipment_faults·production_output(2026-12-03) + find_inferred_events(#69) + ground_question(#75, 해석 단계 전용) + trace_lot(#144)
+EXPECT = {"ksx-ontology": 9, "ksx-ledger": 9, "ksx-kpi": 2, "ksx-timeseries": 4, "ksx-docs": 2}   # + equipment_faults·production_output(2026-12-03) + find_inferred_events(#69) + ground_question(#75, 해석 단계 전용) + trace_lot(#144) + order_progress(#148)
 CLAIMS = json.dumps({"enterpriseId": "IMPIX", "siteId": "HQ", "plants": ["P1"]})
 
 
