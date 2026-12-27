@@ -2396,6 +2396,7 @@ def test_s9_8b_answer_style_and_composite_prompt():
     assert texts[("concise", False)] == base.replace(FULL_STYLE, CONCISE_STYLE)          # 다른 규칙은 한 글자도 같다
     for t in ("IMPIX", "'P1'", "LKT-01", "R-020"):                                        # 원칙 G1: 새 문구에 회사 값 없음
         assert t not in CONCISE_STYLE + COMPOSITE_LINE, t
+    assert "전체(합계·평균)" in CONCISE_STYLE and "확인할 점·조치" in CONCISE_STYLE and "원인·이유" in CONCISE_STYLE   # 결정 #146 보완 두 가지
     import yaml as _y
     raw = _y.safe_load(open(os.path.join(ROOT, "mapping", "impix", "s9_plan.yaml"), encoding="utf-8"))
     st = Settings.from_plan(raw, "claude-opus-5.5")
