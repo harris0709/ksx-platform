@@ -766,7 +766,7 @@
   sql: |
     select rule_id, row_data->>'EventDateTime' as "eventDateTime" from audit.quarantine
     where rule_id = 'R05' and run_id = :last_publish and row_data->>'PlantID' in ('P1', 'HQ')
-- id: TC-LED-12
+- id: TC-LED-19
   tool: ksx-ledger.get_cleansing_history
   args: { noun: Lot, rule: R04 }
   scope: { plants: [P1] }
