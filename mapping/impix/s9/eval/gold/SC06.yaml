@@ -171,7 +171,7 @@ Q-SC06-16:
   kind: table
   key: [ProductionOrderID, ItemID]
   tol: 0
-  rubric: ["MO261006002 착수 점검에서 PCB-EWP24 24EA 부족 — 10월 자재충족율을 낮춘 원인 중 하나"]
+  rubric: ["MO261006002 착수 점검에서 PCB-EWP24 20EA 부족 — 10월 자재충족율을 낮춘 원인 중 하나"]
   sql: |
     select x."ProductionOrderID", a."ItemID", x."ShortageQuantity", x."AvailabilityCheckDateTime"
     from ksx."AvailableInventory" a join ext."AvailableInventoryExt" x using ("AvailableInventoryID")
