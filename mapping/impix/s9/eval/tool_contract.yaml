@@ -295,6 +295,37 @@
   kind: text
   must_not: ['"lotID": "H261005A1"']
   rubric: ["하우징 H261005A1은 P1 그래프 — 묶음으로 불러도 P2 사용자에게 계보 행이 나오지 않는다(TC-ONT-04와 같은 범위)"]
+- id: TC-LED-20
+  tool: ksx-ledger.order_progress
+  args: { productionOrderID: MO261005001 }
+  scope: { plants: [P1, P2] }
+  expect: ok
+  question: "제조오더 진행 묶음 — 오더 하나의 LOT별 진행·양품과 계획 대비 첫 착공(결정 #148)"
+  source: ledger
+  kind: text
+  contains: [MO261005001, H261005A1, E261005A1, "착공_계획대비_일", "LOT수"]
+  rubric: ["착공·완공에는 오더 열이 없어 LOT으로 잇는다 — 모델이 SQL로 4~8단계 걸리던 연결(Q-SC02-02·Q-SC02-19)을 한 번에"]
+- id: TC-LED-21
+  tool: ksx-ledger.order_progress
+  args: { late_start_only: true }
+  scope: { plants: [P1, P2] }
+  expect: ok
+  question: "계획 시작일보다 첫 착공이 늦은 오더(결정 #148)"
+  source: ledger
+  kind: text
+  contains: ['"착공이_계획보다_늦은_오더": 0']
+  rubric: ["개발 Q-SC02-19 정답(0건)과 같은 결과 — 오더 단위 첫 착공일 vs 계획 시작일"]
+- id: TC-LED-22
+  tool: ksx-ledger.order_progress
+  args: { itemID: EWP-A100 }
+  scope: { plants: [P2] }
+  expect: ok
+  question: "제조오더 진행 — P2 사용자에게 P1 LOT(하우징)은 나오지 않는다(결정 #148)"
+  source: ledger
+  kind: text
+  contains: ["착공_계획대비_일"]
+  must_not: ['"LotID": "H']
+  rubric: ["LOT·착공·완공은 원장 RLS로 사용자 범위만 — 오더 묶음에도 범위 밖 공장 LOT이 섞이지 않는다"]
 - id: TC-LED-02
   tool: ksx-ledger.sql_query
   args: { sql: 'update ksx."Lot" set "Note" = $$x$$ where false' }

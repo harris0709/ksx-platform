@@ -102,6 +102,12 @@ ANSWER_STYLES = {"full": FULL_STYLE, "concise": CONCISE_STYLE, "brief": BRIEF_ST
 # 결정 #144: 묶음 도구 — 추적 질문이 계보·영향 수주·사건·수량을 차례로 부르던 4~7단계를 한 단계로(도구 목록에 있을 때만 안내)
 COMPOSITE_LINE = ("   LOT 하나의 출하·영향 수주·원인 사건·완제품을 묻는 추적 → ksx_ontology__trace_lot(lotID) 한 번으로 먼저 받는다"
                   "(수량·출고·계보 위아래·영향 수주·추론 사건이 함께 온다). 거기서 모자라는 것만 개별 도구로 더 부른다.")
+# 결정 #148: 제조오더 진행 묶음 — 오더·LOT 진행·계획 대비 착공을 SQL 시행착오(4~8단계) 대신 한 번에(도구 목록에 있을 때만 안내)
+ORDER_LINE = ("   제조오더(생산지시)의 LOT별 진행·양품·누적 양품, 계획 시작보다 늦게 착공한 오더 → ksx_ledger__order_progress"
+              "(productionOrderID 또는 late_start_only) 한 번으로 — 착공·완공 기록에는 오더 열이 없어 이 도구가 LOT으로 이어 준다.")
+# 결정 #148: 조회 묶기 — 진단 질문이 서로 독립인 조회를 1~3개씩 나눠 4~6단계로 부르던 것(D-SC04-20)을 한 단계에 함께(병렬 실행은 #142)
+BATCH_LINE = ("[조회 묶기] 서로의 결과가 필요 없는 조회(다른 원천·다른 측정 항목·다른 설비·SOP)는 한 단계에 함께 부른다. "
+              "앞 결과를 보고 정해야 하는 조회만 다음 단계로 미룬다. 조회를 줄이라는 뜻이 아니다 — 필요한 근거는 모두 모은다.")
 # 결정 #144: 모델 나눔 — 도구를 고르는 단계는 빠른 모델(tool_llm), 답은 기준 모델. 도구 단계 모델이 도구를 더 부르지 않으면 그 글은 버리고 답 모델로
 TOOL_STAGE = ("[도구 단계] 지금은 근거를 모으는 단계입니다. 필요한 도구를 부르세요. 더 조회할 것이 없으면 답을 쓰지 말고 '조회 끝'이라고만 쓰세요 "
               "— 답은 다음 단계에서 씁니다.")
@@ -149,7 +155,9 @@ class Settings:
     plan_line: bool = False           # S9 ⑧(결정 #142): 도구를 부르기 전에 무엇을 조회할지 한 문장 — 첫 토큰(D-6)을 도구 조회 전에. KSX_PLAN_LINE=0/1
     parallel_tools: bool = True       # S9 ⑧: 한 단계의 도구 호출 여러 개를 동시에 실행(결과·근거 번호 순서는 그대로)
     answer_style: str = "full"        # S9 ⑧(결정 #144·#145): full(결론 2~4문장 + 근거 + 조치) | concise(핵심 답 먼저·근거 3~5줄) | brief(표 없이 6줄) | brief_table(3행 이하 표만). KSX_ANSWER_STYLE
-    composite_tools: bool = False     # 결정 #144: 묶음 도구(trace_lot)를 도구 목록·지시문에. KSX_COMPOSITE_TOOLS=0/1
+    composite_tools: bool = False     # 결정 #144: 묶음 도구(trace_lot)를 도구 목록·지시문에. KSX_COMPOSITE_TOOLS=0/1 — #148 order_progress도 같은 스위치
+    batch_tools: bool = False         # 결정 #148: 독립 조회를 한 단계에 함께 부르라는 규칙(BATCH_LINE). KSX_BATCH_TOOLS=0/1
+    answer_cache: bool = False        # 결정 #148: 대화 서버의 같은 질문 답 저장(answer_cache.py). 평가 실행기는 쓰지 않는다. KSX_ANSWER_CACHE=0/1
 
     @classmethod
     def from_plan(cls, raw: dict, model: str = "") -> "Settings":
@@ -167,7 +175,7 @@ class Settings:
             s.prefetch = False
         if os.environ.get("KSX_ANSWER_STYLE") in ("full", "concise", "brief", "brief_table"):
             s.answer_style = os.environ["KSX_ANSWER_STYLE"]
-        for k in ("aux_prompt", "aux_checks", "plan_line", "parallel_tools", "composite_tools"):                       # 원칙 F8: 보조 층을 켜고 끄는 측정용 — 환경으로만 바꾼다
+        for k in ("aux_prompt", "aux_checks", "plan_line", "parallel_tools", "composite_tools", "batch_tools", "answer_cache"):                       # 원칙 F8: 보조 층을 켜고 끄는 측정용 — 환경으로만 바꾼다
             v = os.environ.get("KSX_" + k.upper())
             if v in ("1", "true", "on", "0", "false", "off"):
                 setattr(s, k, v in ("1", "true", "on"))
@@ -285,8 +293,9 @@ class Pipeline:
         self.repo, self.hint_fn, self.ent = repo, hint_fn, ent
         self.tool_llm = tool_llm if tool_llm is not None and getattr(tool_llm, "model", None) != getattr(llm, "model", None) else None
         schemas = hub.schemas
-        if not self.s.composite_tools and "trace_lot" in (schemas.get("ksx-ontology") or {}):     # 결정 #144: 끄면 목록에서도 뺀다(측정 비교)
-            schemas = {k: ({n: v for n, v in t.items() if n != "trace_lot"} if k == "ksx-ontology" else t) for k, t in schemas.items()}
+        if not self.s.composite_tools:                    # 결정 #144·#148: 끄면 묶음 도구를 목록에서도 뺀다(측정 비교)
+            drop = {"ksx-ontology": "trace_lot", "ksx-ledger": "order_progress"}
+            schemas = {k: ({n: v for n, v in t.items() if n != drop.get(k)}) for k, t in schemas.items()}
         self.tools = openai_tools(schemas)
 
     def kpi_lines(self) -> str:
@@ -346,6 +355,10 @@ class Pipeline:
             static = static.replace(FULL_STYLE, ANSWER_STYLES[self.s.answer_style])
         if self.s.composite_tools and "trace_lot" in (self.hub.schemas.get("ksx-ontology") or {}):
             static = static.replace("/ explain_inference / graph_path\n", "/ explain_inference / graph_path\n" + COMPOSITE_LINE + "\n", 1)
+        if self.s.composite_tools and "order_progress" in (self.hub.schemas.get("ksx-ledger") or {}):
+            static = static.replace("/ explain_inference / graph_path\n", "/ explain_inference / graph_path\n" + ORDER_LINE + "\n", 1)
+        if self.s.batch_tools:
+            static = static.rstrip("\n") + "\n" + BATCH_LINE + "\n"
         if self.s.plan_line:
             static = static.rstrip("\n") + "\n" + PLAN_LINE + "\n"
         self._static_len = len(static)
@@ -388,7 +401,7 @@ class Pipeline:
              "prompt_tokens": 0, "completion_tokens": 0, "cached_tokens": 0, "first_visible_ms": None, "model": self.llm.model,
              "api": getattr(self.llm, "api", "chat"), "plan_line": self.s.plan_line, "parallel_tools": self.s.parallel_tools,
              "hub_ms": getattr(self, "hub_ms", 0), "tool_model": getattr(self.tool_llm, "model", None),
-             "answer_style": self.s.answer_style, "composite_tools": self.s.composite_tools}
+             "answer_style": self.s.answer_style, "composite_tools": self.s.composite_tools, "batch_tools": self.s.batch_tools}
         yield {"type": "scope", "scope": self.scope, "as_of": self.as_of}
         hints = []
         t1 = time.time()

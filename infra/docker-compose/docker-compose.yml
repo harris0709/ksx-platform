@@ -471,6 +471,8 @@ services:
       KSX_TOOL_MODEL: ${KSX_TOOL_MODEL:-}   # 도구 단계 모델(결정 #144) — 비우면 계획(chat.llm.tool_model), none이면 한 모델
       KSX_ANSWER_STYLE: ${KSX_ANSWER_STYLE:-}   # 답 길이(결정 #144) — 비우면 계획, concise·full로 비교 측정
       KSX_COMPOSITE_TOOLS: ${KSX_COMPOSITE_TOOLS:-}   # 묶음 도구(결정 #144) — 비우면 계획, 0/1로 비교 측정
+      KSX_BATCH_TOOLS: ${KSX_BATCH_TOOLS:-}   # 조회 묶기(결정 #148) — 비우면 계획, 0/1로 비교 측정
+      KSX_ANSWER_CACHE: ${KSX_ANSWER_CACHE:-}   # 같은 질문 답 저장(결정 #148) — 비우면 계획, 0이면 끔
       KSX_KC_INTERNAL: http://keycloak:8080
     extra_hosts:
       - "host.docker.internal:host-gateway"

@@ -53,7 +53,7 @@ KS X 9101 표준 온톨로지로 정리한 제조 데이터(원장·지식 그�
 | 속성 그래프 | Apache AGE(S8) — 탐색·계보용 |
 | 벡터 색인 | Qdrant(S8) — 노드·명사 카드·문서 등, bge-m3 임베딩 |
 | 범위(scope) | 기업 > 사업장 > 공장. 토큰 클레임 `enterpriseId`·`siteId`·`plants` |
-| 도구 | MCP 도구(서버 5개 · 도구 25종) — AI 에이전트와 콘솔이 함께 씀 |
+| 도구 | MCP 도구(서버 5개 · 도구 26종) — AI 에이전트와 콘솔이 함께 씀 |
 | 근거 [R번호] | 답에 쓴 도구 결과의 번호 |
 | 작업 실행기 | worker — 관리자 화면의 실행 요청을 받아 정해진 명령을 돌리는 서비스 |
 | 모의 LLM | `ksxchat mockllm` — 실제 모델 없이 배관·화면을 시험하는 OpenAI 호환 서버 |
@@ -346,17 +346,17 @@ Keycloak realm 역할을 그대로 쓴다. 메뉴는 `menu.yaml`이 역할별로
 | stt | `GET /health` · `POST /transcribe`(본문 음성, `x-stt-key`) → `{text, audio_s, ms, asr_ms, engine, model, device, candidates}` | 플랫폼만 부른다 | [1차] |
 | worker | `GET /jobs` · `POST /runs {job_id, actor, params}` · `GET /runs/{id}` · `GET /runs/{id}/log`(SSE) · `POST /runs/{id}/cancel` · `GET /health` | 플랫폼만 부른다(공유 키 `KSX_WORKER_KEY`) | [설계] P3 |
 
-### 5.5 MCP 도구(서버 5개 · 도구 25종) [구현]
+### 5.5 MCP 도구(서버 5개 · 도구 26종) [구현]
 
 | 서버 | 도구 | 콘솔 허용 |
 |---|---|---|
 | ksx-ontology | get_noun_card · sparql_query · get_lot_genealogy · find_affected_orders · explain_inference · graph_path · find_inferred_events · ground_question · trace_lot(LOT 추적 묶음, #144) | sparql_query 제외 |
-| ksx-ledger | sql_query · get_struct · get_bom_tree · get_cleansing_history · production_output · lot_quantity · defect_breakdown · lot_yield | sql_query 제외 |
+| ksx-ledger | sql_query · get_struct · get_bom_tree · get_cleansing_history · production_output · lot_quantity · defect_breakdown · lot_yield · order_progress(오더 진행 묶음, #148) | sql_query 제외 |
 | ksx-kpi | get_kpi · kpi_breakdown | 모두 |
 | ksx-timeseries | trace_parameter_summary · spec_out_windows · alarm_history · equipment_faults | 모두 |
 | ksx-docs | search_docs · get_clause | 모두 |
 
-도구 계약 64건(`S9_도구계약결과.md`)이 입력·출력·범위를 고정한다. 범위는 인자로 받지 않는다. 도구가 돌려주는 사람이 쓴 설명 글(정제 규칙 등)의 범위 밖 개체 ID는 가린다(#147).
+도구 계약 67건(`S9_도구계약결과.md`)이 입력·출력·범위를 고정한다. 범위는 인자로 받지 않는다. 도구가 돌려주는 사람이 쓴 설명 글(정제 규칙 등)의 범위 밖 개체 ID는 가린다(#147).
 
 ---
 
@@ -412,6 +412,8 @@ shadcn/ui(Radix)·Tailwind · ECharts · Cytoscape.js(또는 React Flow — 파�
 
 - 지시문은 기업 값을 비운 틀(G1) + 회사 값 파일. 소형 모델 보조 층 `[[aux]]`(F8·#116).
 - 질문 연결(`KSX_GROUND`)·근거 먼저 조회(`KSX_PREFETCH`)는 기본 끔(#75·#77).
+- 응답 속도(S9 ⑧): Anthropic API·프롬프트 캐시·도구 병렬·진행 문장(#142), 답 모양 concise(#146), 묶음 도구 trace_lot·order_progress와 조회 묶기(#144·#148).
+- **같은 질문 답 저장(#148)**: 대화 첫 질문이 질문·범위·데이터 기준(`audit.data_version` — 마지막 성공 S3·S5~S8 실행)·지시문 판까지 같으면 저장된 답을 보낸다(검사 통과만, 대화 서버 메모리 최근 500건). 화면은 '저장된 답 · 데이터 기준' 배지와 '다시 조회'. 적재 뒤에는 다시 조회한다. 평가는 쓰지 않는다. 표 단위 무효화·미리 계산은 PB-010(S11).
 
 ### 7.2 LLM 구성 [구현]
 
@@ -586,7 +588,7 @@ platform(콘솔 API) ──(KSX_WORKER_KEY)──▶ worker :9100 (내부망만)
 | 음성 | p50 ≤ 0.8초 · p95 ≤ 1.5초 · CER ≤ 5% · 코드 ≥ 95% | 8.1 | CPU 3.2초, GPU 측정 예정 |
 | 배치 | S7 추론 ≤ 600초 · S8 반영 지연 p95(E2E-07) 기준 충족 · 데모 전체 실행 시간 기록 | 보고서·`audit.run` | S7 26.3초 |
 | 정확성 | 숫자는 근거 [R]로 검사 통과한 것만 확정 · 도구 계약 전건 통과 · KPI 사유 없는 차이 0 | 검사기·contract·kpi-check | 충족 |
-| 격리 | 다른 공장 값 노출 0 | 격리 세트·OPA 시험·RLS 확인 | 격리 32 전수에서 1건(설명 글의 범위 밖 ID) → 수정(#147), 다시 측정 |
+| 격리 | 다른 공장 값 노출 0 | 격리 세트·OPA 시험·RLS 확인 | 충족 — 격리 32 전수 1건(설명 글의 범위 밖 ID) → 수정(#147) → 재측정 0건(#148) |
 | 가용성 | 단일 서버 — 서비스 재시작으로 복구, 선택 서비스(chat·stt·embed)가 꺼져도 콘솔은 뜨고 안내 | healthcheck | 충족 |
 | 용량(데모 기준) | 원장 76+확장 표·RDF 노드 1.2만·관계 6.8만·데이터 그래프 4개·트리플 약 20만(204,257) · 대화 사용자당 500개 | — | |
 | 브라우저 | 최신 Chrome·Edge(음성 브라우저 엔진은 이 둘만) · 화면 너비 1280px 이상 권장(1840px까지 확장) | 화면 시험 | |
@@ -737,3 +739,4 @@ Grafana는 Keycloak 단일 로그인, 콘솔 메뉴에서 연다. AGPL — 수�
 | 145 | 12-27 | 결정 | S9 ⑧ 3·4회차 — 모델 나눔 끔(빠르지 않고 캐시 손해) · 답 모양 비교 스위치(표 없음·작은 표만) |
 | 146 | 12-27 | 결정 | 답 모양 concise 확정 + 보완(원인 질문의 확인할 점·조치, 설비별 질문의 전체 값) — 표 줄이기는 진단 조회가 얕아져 채택 안 함 |
 | 147 | 12-27 | 측정·수정 | S9 ⑧ 마무리 측정(표본 30·동시 10·인과 25·격리 32) · 격리 위반 1건(정제 규칙 설명 글의 범위 밖 ID) 수정 — 설명 글의 범위 밖 개체 ID 가림 |
+| 148 | 12-27 | 구현 | S9 ⑧ 응답 속도 3차 — 조회 묶기·오더 진행 묶음 도구(order_progress)·되돌림 사유 기록·같은 질문 답 저장 · 격리 32 재측정 위반 0 |

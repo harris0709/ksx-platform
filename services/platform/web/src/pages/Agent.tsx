@@ -16,7 +16,7 @@ const SERVER_ICON: Record<string, typeof Database> = { "ksx-kpi": Gauge, "ksx-le
 const SAMPLES = ["이번 달 추론 사건 중 심각한 것은?", "품질 관련 SOP 조항을 찾아줘", "지난달 KPI 중 목표에 못 미친 것은?"];
 
 type Source = { n: number; server: string; tool: string; args?: Record<string, unknown>; ms?: number; error?: { message?: string } | null; row_count?: number; rows?: Record<string, unknown>[]; done: boolean };
-type Turn = { id: number; q: string; answer: string; sources: Source[]; status: "run" | "ok" | "warn" | "error"; check?: { ok: boolean; problems?: string[] }; ms?: number; first?: number; progress?: string[]; error?: string };
+type Turn = { id: number; q: string; answer: string; sources: Source[]; status: "run" | "ok" | "warn" | "error"; check?: { ok: boolean; problems?: string[] }; ms?: number; first?: number; progress?: string[]; error?: string; cached?: { at: string; data_version: string } };
 
 type Conv = { id: string; title: string; scope: string[]; updated_at: number; n: number };
 type Saved = { question: string; answer: string; sources: Omit<Source, "done">[]; check?: Turn["check"]; ms?: number; status: "ok" | "warn" | "error" };
@@ -79,13 +79,16 @@ export function Agent() {
     setOpen(null);
   }
 
-  async function ask(q: string) {
+  // replaceId: 저장된 답의 "다시 조회" — 같은 자리에서 새로 묻는다(그 앞까지의 대화만 이어 받음, 결정 #148)
+  async function ask(q: string, replaceId?: number) {
     q = q.trim();
     if (!q || busy) return;
-    const id = Date.now();
+    const id = replaceId ?? Date.now();
     const rec: Saved = { question: q, answer: "", sources: [], status: "ok" };   // 저장용 — 화면 상태와 같은 사건을 받아 채운다
-    const history = turns.flatMap((t) => [{ role: "user", content: t.q }, { role: "assistant", content: t.answer }]).slice(-6);
-    setTurns((ts) => [...ts, { id, q, answer: "", sources: [], status: "run" }]);
+    const before = replaceId != null ? turns.slice(0, turns.findIndex((t) => t.id === replaceId)) : turns;
+    const history = before.flatMap((t) => [{ role: "user", content: t.q }, { role: "assistant", content: t.answer }]).slice(-6);
+    if (replaceId != null) update(id, (t) => ({ ...t, answer: "", sources: [], status: "run", check: undefined, ms: undefined, first: undefined, progress: undefined, error: undefined, cached: undefined }));
+    else setTurns((ts) => [...ts, { id, q, answer: "", sources: [], status: "run" }]);
     setDraft("");
     abort.current = new AbortController();
     const on = (e: ChatEvent) => {
@@ -107,7 +110,7 @@ export function Agent() {
         update(id, (t) => ({ ...t, answer: "", progress: e.progress ? [...(t.progress ?? []), e.progress as string] : t.progress }));
       else if (e.type === "final") {
         const m = e.metrics as { total_ms?: number; first_visible_ms?: number; hub_ms?: number } | undefined;
-        update(id, (t) => ({ ...t, answer: (e.answer as string) || t.answer, check: e.check as Turn["check"], status: e.verified ? "ok" : "warn", ms: m?.total_ms, first: m?.first_visible_ms != null ? m.first_visible_ms + (m.hub_ms ?? 0) : undefined }));
+        update(id, (t) => ({ ...t, answer: (e.answer as string) || t.answer, check: e.check as Turn["check"], status: e.verified ? "ok" : "warn", ms: m?.total_ms, first: m?.first_visible_ms != null ? m.first_visible_ms + (m.hub_ms ?? 0) : undefined, cached: (e.cached as Turn["cached"]) ?? undefined }));
       }
       else if (e.type === "error") update(id, (t) => ({ ...t, status: "error", error: e.message as string }));
     };
@@ -122,14 +125,14 @@ export function Agent() {
       conv = null;                                       // 저장이 안 돼도 대화는 한다
     }
     try {
-      await chatStream(q, history, on, abort.current.signal);
+      await chatStream(q, history, on, abort.current.signal, replaceId != null);
       update(id, (t) => (t.status === "run" ? { ...t, status: t.answer ? "ok" : "error", error: t.answer ? undefined : "응답이 끝나지 않았습니다" } : t));
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       update(id, (t) => ({ ...t, status: "error", error: msg.includes("abort") ? "중지했습니다" : msg }));
       Object.assign(rec, { status: "error", answer: rec.answer || (msg.includes("abort") ? "중지했습니다" : `오류: ${msg}`) });
     }
-    if (conv) {
+    if (conv && replaceId == null) {                     // 다시 조회는 같은 질문이라 대화 기록에 새 질문으로 더하지 않는다
       try {
         await api(`/api/conversations/${conv}/turns`, { method: "POST", body: JSON.stringify(rec) });
         setSaveErr(undefined);
@@ -236,6 +239,14 @@ export function Agent() {
                     <Badge>범위 {plants}</Badge>
                     {t.first != null && <span>첫 표시 {(t.first / 1000).toFixed(1)}초 ·</span>}
                     {t.ms && <span>응답 {(t.ms / 1000).toFixed(1)}초</span>}
+                    {t.cached && (
+                      <>
+                        <Badge tone="brand">저장된 답 · 데이터 기준 {t.cached.data_version}</Badge>
+                        <button type="button" disabled={busy} onClick={() => ask(t.q, t.id)} className="rounded-md px-1.5 py-0.5 text-brand-600 hover:bg-brand-500/10 disabled:opacity-50 dark:text-brand-400">
+                          다시 조회
+                        </button>
+                      </>
+                    )}
                   </div>
                 )}
               </div>

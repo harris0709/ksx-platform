@@ -82,4 +82,6 @@ chat:                                # ④ 대화 서버(services/ksxchat)
     plan_line: true                  # S9 ⑧(결정 #142): 도구 전 진행 문장 → 화면 첫 표시(D-6 첫 토큰). 측정으로 켬/끔(KSX_PLAN_LINE)
     parallel_tools: true             # S9 ⑧: 한 단계의 도구 호출을 동시에(근거 번호 순서 그대로). KSX_PARALLEL_TOOLS
     answer_style: concise            # 결정 #144: 핵심 답 먼저(concise) | full. KSX_ANSWER_STYLE
-    composite_tools: true            # 결정 #144: 묶음 도구(trace_lot). KSX_COMPOSITE_TOOLS
+    composite_tools: true            # 결정 #144: 묶음 도구(trace_lot·order_progress). KSX_COMPOSITE_TOOLS
+    batch_tools: true                # 결정 #148: 독립 조회는 한 단계에. KSX_BATCH_TOOLS
+    answer_cache: true               # 결정 #148: 같은 질문 답 저장(대화 서버). KSX_ANSWER_CACHE
