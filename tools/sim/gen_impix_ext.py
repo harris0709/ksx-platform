@@ -95,6 +95,12 @@ BOM = {"EWP-A100": {"IMP-A100": 1, "MTR-12V": 1, "PCB-EWP12": 1, "SEAL-M18": 1, 
                     "BOX-EWP": 0.1, "TRAY-EWP": 0.1}}
 PRICE = {"C001": 68000, "C002": 98000, "C003": 75000}   # 판매단가(원/EA)
 CAST_KG = {"HSG-A100": 0.72, "HSG-B200": 1.02}
+BULK = {"ALDC12", "CLT-W5", "DRA-01"}   # 기준단위 KG·L — 소수 허용. 나머지(EA·개)는 정수로 소모(PB-009)
+
+
+def unit_qty(item, v):
+    """개수 단위 품목의 소모량은 정수로(손실률 1%·포장 0.1입 같은 끝수가 재고에 쌓이지 않게) — PB-009."""
+    return v if item in BULK else round(v)
 
 
 def wh(item):
@@ -320,21 +326,21 @@ def main():
             for item in ("EWP-A100", "EWP-B200"):
                 base = asm_in.get((d, item)) if d >= M0 else fg_rcpt.get((d, item), 0) * 1.01
                 for c, need in BOM[item].items():
-                    use = need * (base or 0)
+                    use = unit_qty(c, need * (base or 0))
                     if use:
                         stock[(wh(c), c)] -= use
                         add_gi(d, "PRD", c, use)
                 hsg = "HSG-A100" if item == "EWP-A100" else "HSG-B200"
                 if base:
-                    stock[("W100", hsg)] -= base
-                    add_gi(d, "PRD", hsg, base)
+                    stock[("W100", hsg)] -= unit_qty(hsg, base)
+                    add_gi(d, "PRD", hsg, unit_qty(hsg, base))
             for hsg in ("HSG-A100", "HSG-B200"):
                 cin = cast_in.get((d, hsg)) if d >= M0 else (400 if hsg == "HSG-A100" else 200)
                 if cin:
                     stock[("W100", "ALDC12")] -= CAST_KG[hsg] * cin
                     add_gi(d, "PRD", "ALDC12", CAST_KG[hsg] * cin)
                 hout = hsg_out.get((d, hsg)) if d >= M0 else cin * 0.985
-                stock[("W100", hsg)] += hout or 0
+                stock[("W100", hsg)] += unit_qty(hsg, hout or 0)
             for c, per in (("CLT-W5", 8), ("DRA-01", 4)):
                 stock[("W100", c)] -= per
                 add_gi(d, "PRD", c, per)

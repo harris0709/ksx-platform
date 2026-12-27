@@ -2109,43 +2109,43 @@
 {
 "ItemID": "MTR-12V",
 "WarehouseID": "W200",
-"amount": 54850320.0
+"amount": 54810000.0
 },
 {
 "ItemID": "MTR-24V",
 "WarehouseID": "W200",
-"amount": 34968000.0
+"amount": 34784000.0
 },
 {
 "ItemID": "PCB-EWP12",
 "WarehouseID": "W200",
-"amount": 18927480.0
+"amount": 18915000.0
 }
 ],
 "D-SC07-11": [
 {
 "VendorID": "V001",
-"qty": 10400.0,
+"qty": 10380.0,
 "receipts": 6.0
 },
 {
 "VendorID": "V002",
-"qty": 10400.0,
+"qty": 10380.0,
 "receipts": 7.0
 },
 {
 "VendorID": "V003",
-"qty": 18430.0,
+"qty": 18400.0,
 "receipts": 10.0
 },
 {
 "VendorID": "V004",
-"qty": 31290.0,
+"qty": 31300.0,
 "receipts": 6.0
 },
 {
 "VendorID": "V005",
-"qty": 57210.0,
+"qty": 57220.0,
 "receipts": 6.0
 },
 {
@@ -5707,7 +5707,7 @@
 "AvailabilityCheckDateTime": "2026-10-06T06:00:00",
 "ItemID": "PCB-EWP24",
 "ProductionOrderID": "MO261006002",
-"ShortageQuantity": 24.25
+"ShortageQuantity": 20.0
 }
 ],
 "Q-SC06-17": [
@@ -5864,14 +5864,14 @@
 ],
 "Q-SC07-05": [
 {
-"detail": "MTR-24V 40.250000",
+"detail": "MTR-24V 36.000000",
 "metric": "short:MO261012002",
-"value": 40.25
+"value": 36.0
 },
 {
-"detail": "PCB-EWP24 24.250000",
+"detail": "PCB-EWP24 20.000000",
 "metric": "short:MO261006002",
-"value": 24.25
+"value": 20.0
 },
 {
 "detail": null,
@@ -5891,7 +5891,7 @@
 {
 "GoodsReceiptDate": "2026-10-12",
 "GoodsReceiptID": "GR2610120142",
-"GoodsReceiptQuantity": 1130.0,
+"GoodsReceiptQuantity": 1120.0,
 "ItemID": "MTR-24V",
 "PurchaseDocumentNumber": "PO261012062",
 "VendorID": "V002"
@@ -5900,11 +5900,11 @@
 "Q-SC07-07": [
 {
 "cls": "자재·반제품",
-"days": 5.65
+"days": 5.63
 },
 {
 "cls": "전체",
-"days": 3.59
+"days": 3.58
 },
 {
 "cls": "제품",
@@ -5914,11 +5914,11 @@
 "Q-SC07-08": [
 {
 "cls": "자재·반제품",
-"turns": 88.3
+"turns": 88.4
 },
 {
 "cls": "전체",
-"turns": 117.4
+"turns": 117.5
 },
 {
 "cls": "제품",
@@ -5975,14 +5975,14 @@
 "ItemID": "EWP-A090",
 "LotID": "OLD-EWP-A090",
 "amt": 7350000.0,
-"pct_of_total": 3.84,
+"pct_of_total": 3.85,
 "qty": 150.0
 },
 {
 "ItemID": "HSG-A090",
 "LotID": "OLD-HSG-A090",
 "amt": 2760000.0,
-"pct_of_total": 1.44,
+"pct_of_total": 1.45,
 "qty": 300.0
 },
 {
@@ -5996,7 +5996,7 @@
 "ItemID": "합계",
 "LotID": null,
 "amt": 12060000.0,
-"pct_of_total": 6.31,
+"pct_of_total": 6.32,
 "qty": null
 }
 ],

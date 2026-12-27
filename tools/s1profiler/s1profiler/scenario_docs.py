@@ -150,7 +150,7 @@ def build(cfg_path, repo):
     _sheet(wb, "명사별 사용", ["명사", "질의 수", "시나리오"],
            sorted(((n, sum(1 for q in qs if n in q["nouns"]),
                     ", ".join(sorted({q["sc"] for q in qs if n in q["nouns"]}))) for n in {n for q in qs for n in q["nouns"]}),
-                  key=lambda r: -r[1]), [30, 8, 30])
+                  key=lambda r: (-r[1], r[0])), [30, 8, 30])   # 같은 수는 명사 이름순(실행마다 같은 순서)
     _sheet(wb, "사건(정답지)", ["ID", "사건", "기간", "내용"],
            [(e["id"], e["name"], e["when"], e["detail"]) for e in sd["events"]], [6, 26, 26, 70], wrap_cols=(4,))
     xlsx = os.path.join(base, f"S1_업무질의서_{ent}.xlsx")
