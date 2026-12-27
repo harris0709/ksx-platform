@@ -2480,11 +2480,11 @@ def test_s9_8b_tool_model_name():
 
     from ksxchat.config import tool_model_name
     raw = _y.safe_load(open(os.path.join(ROOT, "mapping", "impix", "s9_plan.yaml"), encoding="utf-8"))
-    assert tool_model_name(raw, "claude-opus-5.5", {}) == "claude-sonnet-5.5"
-    assert tool_model_name(raw, "claude-opus-5.5", {"KSX_TOOL_MODEL": ""}) == "claude-sonnet-5.5"
+    assert tool_model_name(raw, "claude-opus-5.5", {}) == ""                              # 결정 #145: 계획 기본 끔(3·4회차 측정)
+    assert tool_model_name(raw, "claude-opus-5.5", {"KSX_TOOL_MODEL": "claude-sonnet-5.5"}) == "claude-sonnet-5.5"
     assert tool_model_name(raw, "claude-opus-5.5", {"KSX_TOOL_MODEL": "none"}) == ""
     assert tool_model_name(raw, "claude-opus-5.5", {"KSX_LLM_URL": "http://mockllm:8000/v1"}) == ""
-    assert tool_model_name(raw, "claude-sonnet-5.5", {}) == ""
+    assert tool_model_name(raw, "claude-sonnet-5.5", {"KSX_TOOL_MODEL": "claude-sonnet-5.5"}) == ""
     assert tool_model_name(raw, "claude-opus-5.5", {"KSX_TOOL_MODEL": "claude-fable-5.1"}) == "claude-fable-5.1"
     assert tool_model_name(raw, "claude-opus-5.5", {"KSX_TOOL_MODEL": "없는-모델"}) == ""
     mc = raw["chat"]["llm"]["models"]["claude-sonnet-5.5"]
@@ -2504,6 +2504,31 @@ def test_s9_8b_latency_summary_tool_and_answer_steps():
     s["n"] = 2
     text = "\n".join(latency_lines(s, lambda v: "—" if v is None else f"{v / 1000:.1f}s"))
     assert "도구 단계 호출 p50" in text and "fast · main" in text and "답 길이" in text
+
+
+def test_s9_8c_brief_answer_styles():
+    """결정 #145: 답 모양 brief(표 없음)·brief_table(3행 이하 표만) — 답변 규칙 한 줄만 바뀌고, 목록 질문의 식별값은 빠짐없이."""
+    from ksxchat.pipeline import ANSWER_STYLES, BRIEF_STYLE, BRIEF_TABLE_STYLE, FULL_STYLE, Pipeline, Settings
+
+    class H:
+        schemas = {}
+    base = None
+    for style in ("full", "concise", "brief", "brief_table"):
+        st = _impix_settings()
+        st.answer_style, st.plan_line = style, False
+        sy = Pipeline(None, H(), {"enterprise": "IMPIX", "site": "HQ", "plants": ["P1"]}, "2026-10-20 23:50", st, ROOT, None, "IMPIX").system([], "", "")
+        if style == "full":
+            base = sy
+        assert sy == base.replace(FULL_STYLE, ANSWER_STYLES[style]), style
+    assert "표는 쓰지 않는다" in BRIEF_STYLE and "3개 이하" in BRIEF_TABLE_STYLE
+    assert all("식별값" in x and "근거 칸" in x for x in (BRIEF_STYLE, BRIEF_TABLE_STYLE))
+    for t in ("IMPIX", "'P1'", "LKT-01", "R-020"):
+        assert t not in BRIEF_STYLE + BRIEF_TABLE_STYLE, t
+    os.environ["KSX_ANSWER_STYLE"] = "brief_table"
+    try:
+        assert Settings.from_plan({}).answer_style == "brief_table"
+    finally:
+        del os.environ["KSX_ANSWER_STYLE"]
 
 if __name__ == "__main__":     # 맨 끝에 둔다 — 중간에 두면 그 아래 시험은 스크립트 실행(CI)에서 빠진다(2026-12-16: 아래 시험이 빠져 있었음)
     import inspect

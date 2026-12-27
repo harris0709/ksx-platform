@@ -437,7 +437,8 @@ async def run(plan: str, repo: str, which: str, limit: int | None = None, only: 
                "completion_tokens": m.get("completion_tokens"), "answer_chars": len(final.get("answer") or ""),
                "salvaged": m.get("salvaged", 0), "draft_kept": m.get("draft_kept", 0),
                "judge": s.get("judge"), "judge_reason": s.get("judge_reason"),   # 결정 #89 ⑦ 결론 밖 문장 빼고 확정·초안 보존
-               "answer": (final.get("answer") or "")[:600]}
+               "question": q.get("question") if which != "holdout" else None,   # 홀드아웃 질문 원문은 결과 파일에도 남기지 않는다(봉인)
+               "answer": (final.get("answer") or "")[:4000]}   # 결정 #145: 답 모양 비교 — 답 전체(전에는 600자)
         res.append(rec)
         out(f"  {'OK ' if rec.get('answer_ok') else ('-- ' if rec.get('answer_ok') is None else 'NG ')} {q['id']:<12} "
             f"도구 {'O' if s.get('tool_ok') else 'X'} 검사 {'O' if s['verified'] else 'X'} {rec['total_ms'] / 1000:5.1f}s {' → '.join(used)[:80]}")
@@ -696,5 +697,10 @@ def report(repo: str, cfg, s: dict, res: list[dict]):
             ({"pass": " ·판정✅", "partial": " ·판정◐", "fail": " ·판정❌"}.get(r.get("judge"), ""))
         L.append(f"| {r['id']} | {a} | {'✅' if r.get('tool_ok') else '❌'} | {'✅' if r['verified'] else '❌'} | "
                  f"{' → '.join(x.split('.')[1] for x in r['used'])[:60]} | {r['total_ms'] / 1000:.1f} |")
+    if len(res) <= 12:                                  # 결정 #145: 작은 회차(답 모양 비교)는 답 본문을 보고서에
+        L += ["", f"## 답 본문 — 답 모양 {env.get('answer_style', '—')}", ""]
+        for r in res:
+            L += [f"### {r['id']} · {r['total_ms'] / 1000:.1f}초 · {r.get('answer_chars', len(r.get('answer') or ''))}자", "",
+                  r.get("question") or "", "", "> " + (r.get("answer") or "").replace("\n", "\n> "), ""]
     open(os.path.join(d, tag + ".md"), "w", encoding="utf-8").write("\n".join(L) + "\n")
     print(f"평가 결과: out/eval/{tag}.md")

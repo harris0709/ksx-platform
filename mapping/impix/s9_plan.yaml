@@ -69,7 +69,7 @@ chat:                                # ④ 대화 서버(services/ksxchat, D-10 
   llm:
     url: http://host.docker.internal:8000/v1     # GPU 서버 vLLM(SSH 터널) — KSX_LLM_URL로 바꿈
     model: claude-opus-5.5                       # 결정 #112(D-2, 2026-12-18 컨설턴트): S9 선정 모델 = Claude Opus 5.5(상용 API). 온프레미스 모델 정확도는 별도 과제(PB-005). KSX_LLM_MODEL / --model 로 바꿈
-    tool_model: claude-sonnet-5.5                # 결정 #144(S9 ⑧ 2차): 도구를 고르는 단계는 빠른 모델, 답은 위 model. KSX_TOOL_MODEL(none이면 끔). KSX_LLM_URL(모의·터널)이면 끔
+    tool_model: ""                               # 결정 #145: 끔 — 3·4회차 측정에서 Sonnet 도구 단계가 빠르지 않고(3.9초 vs 3.8초) '조회 끝' 호출·캐시 분리로 손해(#144에서 claude-sonnet-5.5). KSX_TOOL_MODEL로 다시 켜 비교
     temperature: 0
     max_tokens: 1500
     timeout: 120
@@ -121,6 +121,6 @@ chat:                                # ④ 대화 서버(services/ksxchat, D-10 
     # S9 ⑧ 응답 속도(결정 #142, D-6) — 측정으로 켬/끔을 정한다(KSX_PLAN_LINE·KSX_PARALLEL_TOOLS=0/1로 바꿔 같은 표본 비교)
     plan_line: true                  # 도구를 부르기 전에 무엇을 조회할지 한 문장 → 화면 첫 표시(첫 토큰)를 도구 조회 전에
     parallel_tools: true             # 한 단계의 도구 호출 여러 개를 동시에(근거 번호 순서 그대로)
-    answer_style: concise            # 결정 #144: 핵심 답 먼저·근거 3~5줄(full = 결론 2~4문장 + 근거 + 조치). KSX_ANSWER_STYLE
+    answer_style: concise            # 결정 #144: 핵심 답 먼저·근거 3~5줄(full = 결론 2~4문장 + 근거 + 조치). brief·brief_table(#145) 비교 중. KSX_ANSWER_STYLE
     composite_tools: true            # 결정 #144: 묶음 도구(trace_lot — LOT 추적 한 번에). KSX_COMPOSITE_TOOLS
 

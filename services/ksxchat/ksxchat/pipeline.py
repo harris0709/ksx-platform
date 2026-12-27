@@ -86,6 +86,16 @@ FULL_STYLE = "- 결론을 먼저 2~4문장, 그다음 근거(표·목록 가능)
 CONCISE_STYLE = ("- 답은 짧게: 질문에 대한 핵심 답(결론·수치)을 첫 1~2문장에. 그다음 꼭 필요한 근거만 3~5줄 목록으로(행이 4개 이상일 때만 표, 8행까지). "
                  "원인 사슬은 고리마다 한 줄. 조치 제안은 질문이 조치·대안·진단·판단을 물을 때만(SOP 현행 판 조항 인용 — 실행·발신은 하지 않음). "
                  "질문에 없는 배경 설명, 같은 내용의 되풀이, '원하시면 …' 같은 제안 문장은 쓰지 않는다. 전체 12줄 안팎.")
+# 결정 #145: 답을 더 짧게 — 도구 결과 표는 화면 근거 칸에 그대로 보이므로 답에 다시 그리지 않는다(brief) / 작은 표만(brief_table).
+# 목록을 묻는 질문은 행마다 식별값을 빠짐없이(채점·확인용) — 표 대신 한 줄씩
+_BRIEF_HEAD = ("- 답은 아주 짧게: 질문에 대한 핵심 답(결론·수치)을 첫 1~2문장에. 그다음 꼭 필요한 근거만 2~4줄 목록으로. "
+               "도구 결과의 행을 다 옮기지 않는다 — 도구 결과 표는 화면의 근거 칸에 그대로 보인다. 가장 중요한 값 몇 개만 쓰고, 같은 값이 되풀이되면 한 문장으로 묶는다. ")
+_BRIEF_TAIL = ("질문이 목록(무엇무엇이 있나·몇 건인가)을 물으면 행마다 식별값(ID·이름)은 빠짐없이 쓴다. 원인 사슬은 고리마다 한 줄. "
+               "조치 제안은 질문이 조치·대안·진단·판단을 물을 때만(SOP 현행 판 조항 인용 — 실행·발신은 하지 않음). "
+               "질문에 없는 배경 설명, 같은 내용의 되풀이, '원하시면 …' 같은 제안 문장은 쓰지 않는다. 전체 6줄·400자 안팎.")
+BRIEF_STYLE = _BRIEF_HEAD + "표는 쓰지 않는다. " + _BRIEF_TAIL
+BRIEF_TABLE_STYLE = _BRIEF_HEAD + "표는 행이 3개 이하일 때만(열 5개까지) 쓴다. " + _BRIEF_TAIL
+ANSWER_STYLES = {"full": FULL_STYLE, "concise": CONCISE_STYLE, "brief": BRIEF_STYLE, "brief_table": BRIEF_TABLE_STYLE}
 # 결정 #144: 묶음 도구 — 추적 질문이 계보·영향 수주·사건·수량을 차례로 부르던 4~7단계를 한 단계로(도구 목록에 있을 때만 안내)
 COMPOSITE_LINE = ("   LOT 하나의 출하·영향 수주·원인 사건·완제품을 묻는 추적 → ksx_ontology__trace_lot(lotID) 한 번으로 먼저 받는다"
                   "(수량·출고·계보 위아래·영향 수주·추론 사건이 함께 온다). 거기서 모자라는 것만 개별 도구로 더 부른다.")
@@ -135,7 +145,7 @@ class Settings:
     prefetch_max: int = 3
     plan_line: bool = False           # S9 ⑧(결정 #142): 도구를 부르기 전에 무엇을 조회할지 한 문장 — 첫 토큰(D-6)을 도구 조회 전에. KSX_PLAN_LINE=0/1
     parallel_tools: bool = True       # S9 ⑧: 한 단계의 도구 호출 여러 개를 동시에 실행(결과·근거 번호 순서는 그대로)
-    answer_style: str = "full"        # S9 ⑧ 2차(결정 #144): full(결론 2~4문장 + 근거 + 조치) | concise(핵심 답 먼저·근거 3~5줄). KSX_ANSWER_STYLE
+    answer_style: str = "full"        # S9 ⑧(결정 #144·#145): full(결론 2~4문장 + 근거 + 조치) | concise(핵심 답 먼저·근거 3~5줄) | brief(표 없이 6줄) | brief_table(3행 이하 표만). KSX_ANSWER_STYLE
     composite_tools: bool = False     # 결정 #144: 묶음 도구(trace_lot)를 도구 목록·지시문에. KSX_COMPOSITE_TOOLS=0/1
 
     @classmethod
@@ -152,7 +162,7 @@ class Settings:
             s.prefetch = True
         elif os.environ.get("KSX_PREFETCH") in ("0", "false", "off"):
             s.prefetch = False
-        if os.environ.get("KSX_ANSWER_STYLE") in ("full", "concise"):
+        if os.environ.get("KSX_ANSWER_STYLE") in ("full", "concise", "brief", "brief_table"):
             s.answer_style = os.environ["KSX_ANSWER_STYLE"]
         for k in ("aux_prompt", "aux_checks", "plan_line", "parallel_tools", "composite_tools"):                       # 원칙 F8: 보조 층을 켜고 끄는 측정용 — 환경으로만 바꾼다
             v = os.environ.get("KSX_" + k.upper())
@@ -329,8 +339,8 @@ class Pipeline:
         # 결정 #142: {hints}는 지시문 맨 끝 — 앞부분(범위·기준 시각·KPI 목록·규칙)은 사용자·날짜마다 같아 프롬프트 캐시로 재사용, 질문별 힌트만 뒤에
         static = tpl.format(ent=self.ent, site=self.scope.get("site", ""), plants=",".join(plants), plant=(plants or ["<공장 ID>"])[0],
                             as_of=self.as_of, today=today, month=month, prev_month=prev, hints="", kpis=self.kpi_lines())
-        if self.s.answer_style == "concise":
-            static = static.replace(FULL_STYLE, CONCISE_STYLE)
+        if self.s.answer_style in ANSWER_STYLES and self.s.answer_style != "full":
+            static = static.replace(FULL_STYLE, ANSWER_STYLES[self.s.answer_style])
         if self.s.composite_tools and "trace_lot" in (self.hub.schemas.get("ksx-ontology") or {}):
             static = static.replace("/ explain_inference / graph_path\n", "/ explain_inference / graph_path\n" + COMPOSITE_LINE + "\n", 1)
         if self.s.plan_line:
